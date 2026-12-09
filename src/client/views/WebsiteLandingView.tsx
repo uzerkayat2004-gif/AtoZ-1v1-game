@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { motion, useMotionValueEvent, useScroll, useSpring, useTransform } from 'framer-motion';
 import {
   ArrowRight,
   Bot,
@@ -12,10 +12,13 @@ import {
   Swords,
   Timer,
   Trophy,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
 import { TIERS } from '../../shared/elo';
 import type { AudioProfile, ThemeMode } from '../../shared/types';
+import type { ActiveVoiceCaption } from '../engine/soundEngine';
 import type { ShellNavTab } from './HomeView';
 import { LiveDuelPreview } from '../components/LiveDuelPreview';
 import { TierBadge } from '../components/TierBadge';
@@ -31,6 +34,10 @@ type WebsiteLandingViewProps = {
   theme: ThemeMode;
   audioProfile: AudioProfile;
   hapticsEnabled: boolean;
+  soundMuted: boolean;
+  captionsEnabled: boolean;
+  voiceCaption: ActiveVoiceCaption | null;
+  onToggleSound: () => void;
   onToggleTheme: () => void;
   onEnterApp: (target?: WebsiteLaunchTarget) => void;
 };
@@ -64,27 +71,72 @@ export function WebsiteLandingView({
   theme,
   audioProfile,
   hapticsEnabled,
+  soundMuted,
+  captionsEnabled,
+  voiceCaption,
+  onToggleSound,
   onToggleTheme,
   onEnterApp,
 }: WebsiteLandingViewProps) {
+  const [isTyping, setIsTyping] = useState(false);
+  const [heroZoomed, setHeroZoomed] = useState(false);
   const [stageOffscreen, setStageOffscreen] = useState(false);
-  const warmupSectionRef = useRef<HTMLElement>(null);
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
+  );
+
+  const heroFlowRef = useRef<HTMLDivElement>(null);
+  const zoomTrackRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const el = warmupSectionRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry) {
-          setStageOffscreen(!entry.isIntersecting);
-        }
-      },
-      { threshold: 0.1 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = () => setIsDesktopViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
   }, []);
+
+  const { scrollYProgress } = useScroll({
+    target: heroFlowRef,
+    offset: ['start 80px', 'end end'],
+  });
+
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 240,
+    damping: 32,
+    mass: 0.35,
+  });
+
+  useMotionValueEvent(scrollYProgress, 'change', (v) => {
+    setHeroZoomed(v > 0.28);
+    const track = zoomTrackRef.current;
+    if (track) {
+      setStageOffscreen(track.getBoundingClientRect().bottom < 120);
+    }
+  });
+
+  // Hero copy softly recedes as you scroll down into the sticky keyboard theater
+  const copyOpacity = useTransform(smoothProgress, [0, 0.3], [1, 0.12]);
+  const copyScale = useTransform(smoothProgress, [0, 0.32], [1, 0.95]);
+
+  // Original scroll-zoom choreography:
+  // Desktop: compact 0.68x below Hero CTAs -> smoothly zooms to 1.04x center-screen as you scroll!
+  // Mobile: stays thumb-friendly 0.95x -> 1.0x so phone keys are always easy to tap.
+  const kbScaleDesktop = useTransform(smoothProgress, [0, 0.4, 0.88, 1], [0.68, 1.04, 1.04, 0.98]);
+  const kbScaleMobile = useTransform(smoothProgress, [0, 0.4, 0.88, 1], [0.95, 1.0, 1.0, 0.99]);
+  const kbYDesktop = useTransform(smoothProgress, [0, 0.4, 0.88, 1], [0, 22, 22, 8]);
+  const kbYMobile = useTransform(smoothProgress, [0, 0.4, 0.88, 1], [0, 6, 6, 0]);
+  const stageHaloOpacity = useTransform(smoothProgress, [0.15, 0.4], [0, 1]);
+
+  const scrollToZoomedKeyboard = useCallback(() => {
+    const track = zoomTrackRef.current;
+    if (!track) return;
+    const trackTop = window.scrollY + track.getBoundingClientRect().top;
+    const targetY = Math.max(0, trackTop - 76 + (isDesktopViewport ? 140 : 40));
+    if (window.scrollY < trackTop - 85) {
+      window.scrollTo({ top: targetY, behavior: 'smooth' });
+    }
+  }, [isDesktopViewport]);
 
   return (
     <div
@@ -133,6 +185,20 @@ export function WebsiteLandingView({
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
+              onClick={onToggleSound}
+              className="btn btn-ghost btn-sm px-2"
+              aria-label={soundMuted ? 'Unmute sound & voice' : 'Mute sound & voice'}
+              title={soundMuted ? 'Unmute sound & voice' : 'Mute sound & voice'}
+              data-testid="website-sound-toggle"
+            >
+              {soundMuted ? (
+                <VolumeX className="h-4 w-4 text-ink-3" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-accent" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={onToggleTheme}
               className="btn btn-ghost btn-sm px-2"
               aria-label="Toggle theme"
@@ -153,9 +219,14 @@ export function WebsiteLandingView({
         </div>
       </header>
 
-      {/* 1. HERO + INTERACTIVE WARMUP KEYBOARD STAGE */}
-      <div className="relative">
-        <div className="mx-auto max-w-3xl space-y-5 px-4 pb-6 pt-8 text-center sm:space-y-6 sm:px-6 sm:pb-8 sm:pt-12">
+      {/* 1. BALANCED HERO + STICKY SCROLL-ZOOM 3D KEYBOARD ROBOT DUEL STAGE */}
+      <div ref={heroFlowRef} className="relative">
+        <motion.div
+          {...(isDesktopViewport ? { style: { opacity: copyOpacity, scale: copyScale } } : {})}
+          className={`mx-auto max-w-3xl space-y-5 px-4 pb-6 pt-8 text-center transition-opacity duration-300 sm:space-y-6 sm:px-6 sm:pb-8 sm:pt-12 ${
+            isTyping && isDesktopViewport ? 'opacity-25' : ''
+          }`}
+        >
           <motion.div
             initial={{ opacity: 0, y: -10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -209,20 +280,48 @@ export function WebsiteLandingView({
               Duel a Friend
             </button>
           </motion.div>
-        </div>
+        </motion.div>
 
-        {/* Interactive Warmup Keyboard Stage */}
+        {/* Sticky Scroll-Zoom Track: pins the 3D Keyboard in the viewport while zooming to cover screen */}
         <section
-          ref={warmupSectionRef}
-          className="mx-auto max-w-[960px] px-3 pb-14 pt-2 sm:px-6 sm:pb-20"
+          ref={zoomTrackRef}
+          className="relative h-[108vh] md:h-[165vh]"
+          data-testid="website-zoom-track"
         >
-          <div className="relative z-10 w-full">
-            <WebsiteHeroWarmup
-              disabled={stageOffscreen}
-              audioProfile={audioProfile}
-              hapticsEnabled={hapticsEnabled}
-              onEnterGame={() => onEnterApp({ tab: 'today' })}
+          <div className="sticky top-20 flex min-h-[calc(100vh-5rem)] w-full flex-col items-center justify-start overflow-x-clip px-3 pb-8 pt-1 sm:px-6">
+            {/* Ambient Spotlight Halo when Keyboard Zooms to Cover Screen */}
+            <motion.div
+              aria-hidden="true"
+              style={{ opacity: stageHaloOpacity }}
+              className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto h-[480px] max-w-4xl -translate-y-1/2 rounded-full bg-gradient-to-r from-[#5B4CFF]/22 via-[#0EA5E9]/18 to-[#10B981]/18 blur-3xl dark:from-[#EBA87B]/12 dark:via-[#F5E6D3]/6 dark:to-transparent"
             />
+
+            {/* Scaling Interactive Keyboard Theater */}
+            <motion.div
+              style={{
+                scale: isDesktopViewport ? kbScaleDesktop : kbScaleMobile,
+                y: isDesktopViewport ? kbYDesktop : kbYMobile,
+                transformOrigin: 'top center',
+              }}
+              onClick={() => {
+                if (!heroZoomed && isDesktopViewport) {
+                  scrollToZoomedKeyboard();
+                }
+              }}
+              className="relative z-10 mx-auto w-full max-w-[960px] will-change-transform"
+              data-testid="website-zoom-stage"
+            >
+              <WebsiteHeroWarmup
+                disabled={stageOffscreen}
+                audioProfile={audioProfile}
+                hapticsEnabled={hapticsEnabled}
+                voiceCaption={voiceCaption}
+                captionsEnabled={captionsEnabled}
+                onEnterGame={() => onEnterApp({ tab: 'today' })}
+                onActiveChange={setIsTyping}
+                onRaceStart={scrollToZoomedKeyboard}
+              />
+            </motion.div>
           </div>
         </section>
       </div>

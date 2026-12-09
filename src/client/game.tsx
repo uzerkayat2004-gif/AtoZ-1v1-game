@@ -1841,6 +1841,10 @@ export function App() {
             theme={theme}
             audioProfile={audioProfile}
             hapticsEnabled={settings.hapticsEnabled ?? true}
+            soundMuted={settings.masterMuted}
+            captionsEnabled={settings.captionsEnabled}
+            voiceCaption={voiceCaption}
+            onToggleSound={toggleSound}
             onToggleTheme={toggleTheme}
             onEnterApp={handleEnterAppFromWebsite}
           />
