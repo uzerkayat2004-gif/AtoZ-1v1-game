@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { localStore } from '../src/client/engine/localStore';
+import { localStore, setLocalClockOffsetMs } from '../src/client/engine/localStore';
 import { sanitizeDisplayName } from '../src/client/engine/webBridge';
 import type { KeyLogEntry } from '../src/shared/types';
 import {
@@ -170,5 +170,35 @@ describe('Desktop Standalone Store, Voice Catalog Filtering & Anti-Cheat', () =>
     const cup = await localStore.joinCup();
     expect(cup.joined).toBe(true);
     expect(cup.viewerActiveMatch).not.toBeNull();
+  });
+
+  it('keeps local race countdowns aligned when server clock offset is skewed', async () => {
+    setLocalClockOffsetMs(5000);
+    try {
+      const beforeSynced = Date.now() + 5000;
+      const start = await localStore.startRace({ mode: 'sprint' });
+      const go = await localStore.triggerRaceGo(start.raceId);
+      expect(go.serverStartAt).toBeGreaterThanOrEqual(beforeSynced + 1900);
+      expect(go.serverStartAt).toBeLessThanOrEqual(beforeSynced + 4000);
+
+      // Simulate valid 3.8s run finishing after countdown + 3.8s in synced server time
+      const finishSpy = vi.spyOn(Date, 'now').mockReturnValue(go.serverStartAt - 5000 + 3900);
+      try {
+        const res = await localStore.finishSoloRace({
+          raceId: start.raceId,
+          mode: 'sprint',
+          keyLog: makeValidLog(26, 140, 120),
+          mistakes: 0,
+          falseStarted: false,
+          timedOut: false,
+        });
+        expect(res.accepted).toBe(true);
+        expect(res.timeMs).toBe(3620);
+      } finally {
+        finishSpy.mockRestore();
+      }
+    } finally {
+      setLocalClockOffsetMs(0);
+    }
   });
 });

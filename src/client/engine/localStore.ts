@@ -175,6 +175,18 @@ import {
 } from './webBridge';
 
 const STORAGE_KEY = 'atoz:desktop:v1:state';
+
+let localClockOffsetMs = 0;
+
+export function setLocalClockOffsetMs(offsetMs: number): void {
+  if (Number.isFinite(offsetMs)) {
+    localClockOffsetMs = offsetMs;
+  }
+}
+
+function nowSyncedMs(): number {
+  return Date.now() + localClockOffsetMs;
+}
 const CONTINENT_TO_CODE: Record<string, ContinentCode> = {
   'North America': 'NA',
   'South America': 'SA',
@@ -639,7 +651,7 @@ function evaluateRunKeyLog(params: {
   nowMs?: number | undefined;
   mistakeStunMs?: number | undefined;
 }): NormalizedKeyLogResult {
-  const nowMs = params.nowMs ?? Date.now();
+  const nowMs = params.nowMs ?? nowSyncedMs();
   const startedAtMs =
     params.startedAtMs && params.startedAtMs <= nowMs
       ? params.startedAtMs
@@ -1126,7 +1138,7 @@ function buildBotMatchVsPlayer(params: {
     seed: `${matchId}:r1`,
   });
 
-  const now = Date.now();
+  const now = nowSyncedMs();
   const isAway = Boolean(params.away);
   const match: MatchState = {
     matchId,
@@ -1299,7 +1311,7 @@ export const localStore = {
 
     return {
       loggedIn: true,
-      serverNow: Date.now(),
+      serverNow: nowSyncedMs(),
       clientPlatform: 'desktop',
       postId: null,
       postDayKey: todayKey,
@@ -1471,7 +1483,7 @@ export const localStore = {
 
   async triggerRaceGo(raceId: string): Promise<{ serverStartAt: number }> {
     const race = activeSoloRaces.get(raceId);
-    const startAt = Date.now() + LIVE_MATCH_CONFIG.countdownMs;
+    const startAt = nowSyncedMs() + LIVE_MATCH_CONFIG.countdownMs;
     if (race && race.startedAt === null) {
       race.startedAt = startAt;
     }
@@ -1502,7 +1514,7 @@ export const localStore = {
       falseStarted: body.falseStarted,
       timedOut: Boolean(body.timedOut),
       startedAtMs: race?.startedAt ?? null,
-      nowMs: Date.now(),
+      nowMs: nowSyncedMs(),
       mistakeStunMs: rule?.typoTaxMs !== undefined ? 0 : undefined,
     });
 
@@ -1761,7 +1773,7 @@ export const localStore = {
   async getMatchState(matchId: string): Promise<{ match: MatchState; serverNow: number }> {
     const match = activeMatches.get(matchId);
     if (!match) throw new Error('Match session expired.');
-    const now = Date.now();
+    const now = nowSyncedMs();
     if (match.status === 'ready-check' || match.status === 'round-over' || match.status === 'countdown') {
       const next = advanceReadyAndCountdownState({
         state: {
@@ -1852,7 +1864,7 @@ export const localStore = {
       falseStarted: body.falseStarted,
       timedOut: Boolean(body.timedOut),
       startedAtMs: match.roundStartAt,
-      nowMs: Date.now(),
+      nowMs: nowSyncedMs(),
     });
 
     const selfSub: RoundSubmission = {
@@ -1989,8 +2001,8 @@ export const localStore = {
       match.roundStartAt = 0;
     }
 
-    match.updatedAt = Date.now();
-    return { match: cloneMatchSnapshot(match), serverNow: Date.now() };
+    match.updatedAt = nowSyncedMs();
+    return { match: cloneMatchSnapshot(match), serverNow: nowSyncedMs() };
   },
 
   async forfeitMatch(matchId: string): Promise<{ match: MatchState }> {
@@ -2008,7 +2020,7 @@ export const localStore = {
   async readyMatch(matchId: string): Promise<{ match: MatchState; serverNow: number }> {
     const match = activeMatches.get(matchId);
     if (!match) throw new Error('Match session expired.');
-    const now = Date.now();
+    const now = nowSyncedMs();
     const selfId = resolveCurrentPlayerId();
     const next = markPlayerReadyInState({
       state: {
@@ -2047,7 +2059,7 @@ export const localStore = {
   ): Promise<{ match: MatchState; serverNow: number }> {
     const match = activeMatches.get(matchId);
     if (!match) throw new Error('Match session expired.');
-    const now = Date.now();
+    const now = nowSyncedMs();
     const selfId = resolveCurrentPlayerId();
     const next = markPlayerPresenceInState({
       state: {
@@ -2229,7 +2241,7 @@ export const localStore = {
   ): Promise<{ session: CupStartMatchResponse; serverNow: number }> {
     const session = activeCupSessions.get(matchId);
     if (!session) throw new Error('Cup session not found.');
-    const now = Date.now();
+    const now = nowSyncedMs();
     const state = loadPersistedState();
     const selfId = state.profile.userId;
     if (session.sessionStatus === 'round-break') {
@@ -2259,7 +2271,7 @@ export const localStore = {
   ): Promise<{ session: CupStartMatchResponse; serverNow: number }> {
     const session = activeCupSessions.get(matchId);
     if (!session) throw new Error('Cup session not found.');
-    const now = Date.now();
+    const now = nowSyncedMs();
     const state = loadPersistedState();
     const selfId = state.profile.userId;
     const readyBy = { ...(session.readyBy ?? {}) };
@@ -2286,9 +2298,9 @@ export const localStore = {
     session.currentRound = round;
     session.sessionStatus = 'countdown';
     session.roundStartAt =
-      Date.now() +
+      nowSyncedMs() +
       (round > 1 ? LIVE_MATCH_CONFIG.readyCountdownMs : LIVE_MATCH_CONFIG.countdownMs);
-    return { session: cloneCupSnapshot(session), serverNow: Date.now() };
+    return { session: cloneCupSnapshot(session), serverNow: nowSyncedMs() };
   },
 
   async finishCupRound(body: {
@@ -2375,7 +2387,7 @@ export const localStore = {
       pScore >= needed || oScore >= needed || body.round >= session.seriesFormat;
 
     if (!finished) {
-      const now = Date.now();
+      const now = nowSyncedMs();
       session.sessionStatus = 'round-break';
       session.currentRound = body.round + 1;
       session.breakDeadlineAt = now + LIVE_MATCH_CONFIG.interRoundBreakMs;
@@ -2553,7 +2565,7 @@ export const localStore = {
       limitMs: GAME_CONFIG.rankedRoundLimitMs,
       status: 'ready',
       breakDeadlineAt: 0,
-      roundStartAt: Date.now() + LIVE_MATCH_CONFIG.countdownMs,
+      roundStartAt: nowSyncedMs() + LIVE_MATCH_CONFIG.countdownMs,
       readyBy: { [state.profile.userId]: false, [bot.id]: false },
       botReadyAt: 0,
       botSchedule: sched,
@@ -2561,13 +2573,13 @@ export const localStore = {
     };
     activeDojoSessions.set(dojoId, session);
     pendingDojoId = dojoId;
-    return { session: cloneDojoSnapshot(session), serverNow: Date.now() };
+    return { session: cloneDojoSnapshot(session), serverNow: nowSyncedMs() };
   },
 
   async getDojoState(dojoId: string): Promise<{ session: BotDojoSession; serverNow: number }> {
     const session = activeDojoSessions.get(dojoId);
     if (!session) throw new Error('Dojo session expired.');
-    const now = Date.now();
+    const now = nowSyncedMs();
     const state = loadPersistedState();
     const selfId = state.profile.userId;
     if (session.status === 'round-break') {
@@ -2588,7 +2600,7 @@ export const localStore = {
   async readyDojo(dojoId: string): Promise<{ session: BotDojoSession; serverNow: number }> {
     const session = activeDojoSessions.get(dojoId);
     if (!session) throw new Error('Dojo session expired.');
-    const now = Date.now();
+    const now = nowSyncedMs();
     const state = loadPersistedState();
     const selfId = state.profile.userId;
     session.readyBy[selfId] = true;
@@ -2624,9 +2636,9 @@ export const localStore = {
     session.botSchedule = { ...sched, roundNumber: round };
     session.status = 'countdown';
     session.roundStartAt =
-      Date.now() +
+      nowSyncedMs() +
       (round > 1 ? LIVE_MATCH_CONFIG.readyCountdownMs : LIVE_MATCH_CONFIG.countdownMs);
-    return { session: cloneDojoSnapshot(session), serverNow: Date.now() };
+    return { session: cloneDojoSnapshot(session), serverNow: nowSyncedMs() };
   },
 
   async finishDojoRound(body: {
@@ -2679,7 +2691,7 @@ export const localStore = {
       body.round >= session.seriesFormat;
 
     if (!finished) {
-      const now = Date.now();
+      const now = nowSyncedMs();
       const nextRound = body.round + 1;
       const nextSeq = generateSequenceForKind(session.sequenceMode, {
         runs: 1,
@@ -2997,8 +3009,8 @@ export const localStore = {
     const val = validateTrollKeyLog({
       pranks,
       keyLog: body.keyLog,
-      startedAtMs: race?.startedAt ?? Math.max(0, Date.now() - 60_000),
-      serverNowMs: Date.now(),
+      startedAtMs: race?.startedAt ?? Math.max(0, nowSyncedMs() - 60_000),
+      serverNowMs: nowSyncedMs(),
       fakeGoPenaltyMs: body.fakeGoPenaltyMs ?? 0,
       allowIncomplete: Boolean(body.timedOut),
     });

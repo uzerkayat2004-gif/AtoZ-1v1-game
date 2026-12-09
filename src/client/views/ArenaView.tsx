@@ -2098,7 +2098,7 @@ function ArenaRoundRunner({
             watchdogForceFiredRef.current !== deadline
           ) {
             watchdogForceFiredRef.current = deadline;
-            const forcedStart = Date.now() + LIVE_MATCH_CONFIG.readyCountdownMs;
+            const forcedStart = getServerNowMs() + LIVE_MATCH_CONFIG.readyCountdownMs;
             void apiClient.readyMatch(liveMatch.matchId).then((res) => {
               setLiveMatch(res.match);
             }).catch(() => undefined);
@@ -2149,7 +2149,7 @@ function ArenaRoundRunner({
             setCupSessionState({
               ...activeCup,
               sessionStatus: 'countdown',
-              roundStartAt: Date.now() + LIVE_MATCH_CONFIG.readyCountdownMs,
+              roundStartAt: getServerNowMs() + LIVE_MATCH_CONFIG.readyCountdownMs,
             });
             enterCountdownIfNeeded(cupRoundSpec?.sequence ?? typingRef.current.sequence);
           } else if (nowServer - lastBreakSyncAtRef.current >= 450) {
@@ -2185,7 +2185,7 @@ function ArenaRoundRunner({
               setDojoSessionState({
                 ...activeDojo,
                 status: 'countdown',
-                roundStartAt: Date.now() + LIVE_MATCH_CONFIG.readyCountdownMs,
+                roundStartAt: getServerNowMs() + LIVE_MATCH_CONFIG.readyCountdownMs,
               });
               enterCountdownIfNeeded(activeDojo.sequence);
             } else if (nowServer - lastBreakSyncAtRef.current >= 450) {

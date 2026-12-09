@@ -22,7 +22,7 @@ import type {
   TwistFinishResponse,
 } from '../../shared/types';
 import { showToast } from '../utils/toast';
-import { localStore } from './localStore';
+import { localStore, setLocalClockOffsetMs } from './localStore';
 import type {
   MatchSubscriptionHandlers,
   RoomSubscriptionHandlers,
@@ -82,6 +82,7 @@ let serverReachable = true;
 export async function syncServerClock(serverNowMs?: number): Promise<void> {
   if (typeof serverNowMs === 'number' && Number.isFinite(serverNowMs)) {
     serverClockOffsetMs = serverNowMs - Date.now();
+    setLocalClockOffsetMs(serverClockOffsetMs);
   }
 }
 
@@ -273,7 +274,7 @@ export const apiClient = {
 
   async updatePlayerName(rawName: string): Promise<{ profile: PlayerProfile }> {
     const res = await localStore.updatePlayerName(rawName);
-    void syncProfileToD1BestEffort();
+    await syncProfileToD1BestEffort();
     return res;
   },
 
@@ -281,7 +282,7 @@ export const apiClient = {
     countryCode: string
   ): Promise<{ profile: PlayerProfile; standing: import('../../shared/types').RankedStanding }> {
     const res = await localStore.updateCountry(countryCode);
-    void syncProfileToD1BestEffort();
+    await syncProfileToD1BestEffort();
     return res;
   },
 
@@ -291,29 +292,46 @@ export const apiClient = {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
       const boardId = body.mode === 'sprint' ? 'sprint' : 'today-solo';
-      void (async () => {
-        try {
-          const rm = await getRemoteMultiplayer();
-          const claim = localStore.getLocalPlayerClaim();
-          await rm.remoteMultiplayer.submitGlobalScore(
-            {
-              username: profile.username,
-              countryCode: profile.countryCode,
-              raceId: body.raceId,
-              boardId,
-              dayKey,
-              monthKey: dayKey.slice(0, 7),
-              timeMs: res.timeMs ?? undefined,
-              accuracyPct: res.accuracyPct,
-              sprintCandidateMs: profile.sprintPbMs,
-              keyLog: body.keyLog,
-            },
-            claim
-          );
-        } catch {
-          // Best-effort global sync
+      try {
+        const rm = await getRemoteMultiplayer();
+        const claim = localStore.getLocalPlayerClaim();
+        await rm.remoteMultiplayer.submitGlobalScore(
+          {
+            username: profile.username,
+            countryCode: profile.countryCode,
+            raceId: body.raceId,
+            boardId,
+            dayKey,
+            monthKey: dayKey.slice(0, 7),
+            timeMs: res.timeMs ?? undefined,
+            accuracyPct: res.accuracyPct,
+            sprintCandidateMs: profile.sprintPbMs,
+            keyLog: body.keyLog,
+          },
+          claim
+        );
+        const boardsRes = await rm.remoteMultiplayer.fetchGlobalBoards(
+          {
+            dayKey,
+            monthKey: dayKey.slice(0, 7),
+            scope: 'world',
+            countryCode: profile.countryCode,
+            userId: profile.userId,
+          },
+          claim
+        );
+        const remoteBoard = boardsRes.boards[boardId];
+        if (remoteBoard) {
+          return {
+            ...res,
+            updatedBoard: remoteBoard,
+            rank: remoteBoard.currentUserRow?.rank ?? res.rank,
+            totalPlayers: remoteBoard.totalPlayers,
+          };
         }
-      })();
+      } catch {
+        // Best-effort global sync — never block local finish
+      }
     }
     return res;
   },
@@ -323,28 +341,26 @@ export const apiClient = {
     if (isRemoteMultiplayerConfigured() && res.accepted && res.timeMs !== null) {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
-      void (async () => {
-        try {
-          const rm = await getRemoteMultiplayer();
-          const claim = localStore.getLocalPlayerClaim();
-          await rm.remoteMultiplayer.submitGlobalScore(
-            {
-              username: profile.username,
-              countryCode: profile.countryCode,
-              raceId: body.raceId,
-              boardId: 'today-twist',
-              dayKey,
-              monthKey: dayKey.slice(0, 7),
-              timeMs: res.timeMs ?? undefined,
-              accuracyPct: res.accuracyPct,
-              won: res.beatBoss,
-            },
-            claim
-          );
-        } catch {
-          // Best-effort global sync
-        }
-      })();
+      try {
+        const rm = await getRemoteMultiplayer();
+        const claim = localStore.getLocalPlayerClaim();
+        await rm.remoteMultiplayer.submitGlobalScore(
+          {
+            username: profile.username,
+            countryCode: profile.countryCode,
+            raceId: body.raceId,
+            boardId: 'today-twist',
+            dayKey,
+            monthKey: dayKey.slice(0, 7),
+            timeMs: res.timeMs ?? undefined,
+            accuracyPct: res.accuracyPct,
+            won: res.beatBoss,
+          },
+          claim
+        );
+      } catch {
+        // Best-effort global sync
+      }
     }
     return res;
   },
@@ -354,28 +370,26 @@ export const apiClient = {
     if (isRemoteMultiplayerConfigured() && res.accepted && res.timeMs !== null) {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
-      void (async () => {
-        try {
-          const rm = await getRemoteMultiplayer();
-          const claim = localStore.getLocalPlayerClaim();
-          await rm.remoteMultiplayer.submitGlobalScore(
-            {
-              username: profile.username,
-              countryCode: profile.countryCode,
-              raceId: body.raceId,
-              boardId: 'today-troll',
-              dayKey,
-              monthKey: dayKey.slice(0, 7),
-              timeMs: res.timeMs ?? undefined,
-              accuracyPct: res.accuracyPct,
-              won: res.beatGremlin,
-            },
-            claim
-          );
-        } catch {
-          // Best-effort global sync
-        }
-      })();
+      try {
+        const rm = await getRemoteMultiplayer();
+        const claim = localStore.getLocalPlayerClaim();
+        await rm.remoteMultiplayer.submitGlobalScore(
+          {
+            username: profile.username,
+            countryCode: profile.countryCode,
+            raceId: body.raceId,
+            boardId: 'today-troll',
+            dayKey,
+            monthKey: dayKey.slice(0, 7),
+            timeMs: res.timeMs ?? undefined,
+            accuracyPct: res.accuracyPct,
+            won: res.beatGremlin,
+          },
+          claim
+        );
+      } catch {
+        // Best-effort global sync
+      }
     }
     return res;
   },
@@ -386,28 +400,26 @@ export const apiClient = {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
       const wonMatch = res.cup.champion?.userId === profile.userId;
-      void (async () => {
-        try {
-          const rm = await getRemoteMultiplayer();
-          const claim = localStore.getLocalPlayerClaim();
-          await rm.remoteMultiplayer.submitGlobalScore(
-            {
-              username: profile.username,
-              countryCode: profile.countryCode,
-              raceId: `cup_${body.matchId}`,
-              boardId: 'cup-win',
-              dayKey,
-              monthKey: dayKey.slice(0, 7),
-              cupChampion: wonMatch,
-              won: wonMatch,
-            },
-            claim
-          );
-          await syncProfileToD1BestEffort();
-        } catch {
-          // Best-effort global sync
-        }
-      })();
+      try {
+        const rm = await getRemoteMultiplayer();
+        const claim = localStore.getLocalPlayerClaim();
+        await rm.remoteMultiplayer.submitGlobalScore(
+          {
+            username: profile.username,
+            countryCode: profile.countryCode,
+            raceId: `cup_${body.matchId}`,
+            boardId: 'cup-win',
+            dayKey,
+            monthKey: dayKey.slice(0, 7),
+            cupChampion: wonMatch,
+            won: wonMatch,
+          },
+          claim
+        );
+        await syncProfileToD1BestEffort();
+      } catch {
+        // Best-effort global sync
+      }
     }
     return res;
   },
@@ -419,15 +431,13 @@ export const apiClient = {
     if (isRemoteMultiplayerConfigured()) {
       const raw = localStore.getStoredCustomChallengeRaw(res.challengeId);
       if (raw) {
-        void (async () => {
-          try {
-            const rm = await getRemoteMultiplayer();
-            const claim = localStore.getLocalPlayerClaim();
-            await rm.remoteMultiplayer.saveCustomChallenge(raw, claim);
-          } catch {
-            // Best-effort cross-device sync
-          }
-        })();
+        try {
+          const rm = await getRemoteMultiplayer();
+          const claim = localStore.getLocalPlayerClaim();
+          await rm.remoteMultiplayer.saveCustomChallenge(raw, claim);
+        } catch {
+          // Best-effort cross-device sync
+        }
       }
     }
     return res;
@@ -472,19 +482,17 @@ export const apiClient = {
       const profile = localStore.getLocalProfileSnapshot();
       const participant = raw?.participants?.[profile.userId];
       if (raw && participant) {
-        void (async () => {
-          try {
-            const rm = await getRemoteMultiplayer();
-            const claim = localStore.getLocalPlayerClaim();
-            await rm.remoteMultiplayer.syncCustomChallengeAttempt(
-              challengeId,
-              { participant },
-              claim
-            );
-          } catch {
-            // Best-effort sync
-          }
-        })();
+        try {
+          const rm = await getRemoteMultiplayer();
+          const claim = localStore.getLocalPlayerClaim();
+          await rm.remoteMultiplayer.syncCustomChallengeAttempt(
+            challengeId,
+            { participant },
+            claim
+          );
+        } catch {
+          // Best-effort sync
+        }
       }
     }
     return res;
@@ -500,30 +508,28 @@ export const apiClient = {
       const profile = localStore.getLocalProfileSnapshot();
       const myEntry = raw?.entries.find((e) => e.userId === profile.userId);
       if (challengeId && raw && myEntry) {
-        void (async () => {
-          try {
-            const rm = await getRemoteMultiplayer();
-            const claim = localStore.getLocalPlayerClaim();
-            await rm.remoteMultiplayer.syncCustomChallengeAttempt(
-              challengeId,
-              {
-                entry: myEntry,
-                ...(raw.hostUserId === profile.userId
-                  ? {
-                      challengeUpdate: {
-                        status: raw.status,
-                        hostTimeMs: raw.hostTimeMs,
-                        hostGhost: raw.hostGhost,
-                      },
-                    }
-                  : {}),
-              },
-              claim
-            );
-          } catch {
-            // Best-effort sync
-          }
-        })();
+        try {
+          const rm = await getRemoteMultiplayer();
+          const claim = localStore.getLocalPlayerClaim();
+          await rm.remoteMultiplayer.syncCustomChallengeAttempt(
+            challengeId,
+            {
+              entry: myEntry,
+              ...(raw.hostUserId === profile.userId
+                ? {
+                    challengeUpdate: {
+                      status: raw.status,
+                      hostTimeMs: raw.hostTimeMs,
+                      hostGhost: raw.hostGhost,
+                    },
+                  }
+                : {}),
+            },
+            claim
+          );
+        } catch {
+          // Best-effort sync
+        }
       }
     }
     return res;

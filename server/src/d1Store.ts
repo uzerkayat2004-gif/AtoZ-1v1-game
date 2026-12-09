@@ -540,11 +540,24 @@ export async function saveCustomChallengeD1(
   if (!joinCode || joinCode.length < 4) {
     throw new Error('Invalid joinCode.');
   }
+  const createdAt =
+    typeof challenge.createdAt === 'number' && Number.isFinite(challenge.createdAt)
+      ? challenge.createdAt
+      : Date.now();
+  const dayKey =
+    typeof challenge.dayKey === 'string' && VALID_DAY_KEY.test(challenge.dayKey)
+      ? challenge.dayKey
+      : new Date(createdAt).toISOString().slice(0, 10);
   const normalized: CustomChallenge = {
     ...challenge,
     joinCode,
+    dayKey,
+    createdAt,
   };
-  const expiresAt = normalized.expiresAt ?? normalized.createdAt + 7 * 24 * 60 * 60 * 1000;
+  const expiresAt =
+    typeof normalized.expiresAt === 'number' && Number.isFinite(normalized.expiresAt)
+      ? normalized.expiresAt
+      : createdAt + 7 * 24 * 60 * 60 * 1000;
   await db
     .prepare(
       `INSERT INTO custom_challenges (id, join_code, host_user_id, day_key, payload_json, created_at, expires_at)
@@ -557,9 +570,9 @@ export async function saveCustomChallengeD1(
       normalized.id,
       joinCode,
       normalized.hostUserId,
-      normalized.dayKey,
+      dayKey,
       JSON.stringify(normalized),
-      normalized.createdAt,
+      createdAt,
       expiresAt
     )
     .run();
