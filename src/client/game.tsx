@@ -108,11 +108,6 @@ const WebsiteLandingView = lazy(() =>
   import('./views/WebsiteLandingView').then((m) => ({ default: m.WebsiteLandingView }))
 );
 
-type BeforeInstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-};
-
 function isInstalledPwaApp(): boolean {
   if (typeof window === 'undefined') return false;
   const standaloneMq =
@@ -299,28 +294,15 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showWebsite, setShowWebsite] = useState<boolean>(() => shouldStartOnWebsite());
-  const [canInstallApp, setCanInstallApp] = useState(false);
-  const installPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
-  const isIosBrowser =
-    typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent);
   const [screen, setScreen] = useState<ScreenState>({ kind: 'home' });
   const screenHistoryRef = useRef<ScreenState[]>([]);
 
-  // Register minimal PWA service worker & capture native Install App prompt
+  // Register minimal PWA service worker & sync browser Back/Forward with website/game view
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
     }
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      installPromptRef.current = e as BeforeInstallPromptEvent;
-      setCanInstallApp(true);
-    };
-    const onAppInstalled = () => {
-      installPromptRef.current = null;
-      setCanInstallApp(false);
-    };
     const onPopState = () => {
       if (isInstalledPwaApp()) {
         setShowWebsite(false);
@@ -328,30 +310,10 @@ export function App() {
       }
       setShowWebsite(shouldStartOnWebsite());
     };
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    window.addEventListener('appinstalled', onAppInstalled);
     window.addEventListener('popstate', onPopState);
     return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-      window.removeEventListener('appinstalled', onAppInstalled);
       window.removeEventListener('popstate', onPopState);
     };
-  }, []);
-
-  const handleInstallApp = useCallback(async () => {
-    const promptEvt = installPromptRef.current;
-    if (!promptEvt) return;
-    try {
-      await promptEvt.prompt();
-      const choice = await promptEvt.userChoice;
-      if (choice.outcome === 'accepted') {
-        installPromptRef.current = null;
-        setCanInstallApp(false);
-        showToast('AtoZ 1v1 app installed! Open it from your home screen to launch straight into the game.');
-      }
-    } catch {
-      // Ignore canceled install prompt
-    }
   }, []);
 
   useEffect(() => {
@@ -1873,7 +1835,7 @@ export function App() {
   if (showWebsite) {
     return (
       <div className="dot-matrix relative min-h-dvh overflow-x-clip bg-[var(--color-bg)] text-ink">
-        <AmbientAlphabetBg theme={theme} hidden={!settings.showAmbientBg} />
+        <AmbientAlphabetBg theme={theme} hidden={!settings.showAmbientBg} dimmed />
         <Suspense fallback={<div className="min-h-dvh bg-[var(--color-bg)]" />}>
           <WebsiteLandingView
             theme={theme}
@@ -1881,9 +1843,6 @@ export function App() {
             hapticsEnabled={settings.hapticsEnabled ?? true}
             onToggleTheme={toggleTheme}
             onEnterApp={handleEnterAppFromWebsite}
-            canInstallApp={canInstallApp}
-            isIosBrowser={isIosBrowser}
-            onInstallApp={handleInstallApp}
           />
         </Suspense>
       </div>

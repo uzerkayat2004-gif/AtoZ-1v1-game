@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import { Trophy, Zap } from 'lucide-react';
 import { ALPHABET } from '../../shared/sequences';
 
@@ -114,15 +113,13 @@ export function LiveDuelPreview() {
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex min-w-[92px] shrink-0 items-center justify-end gap-1 sm:min-w-[104px]">
               {getTrail(p1).map((ch, idx, arr) => {
                 const isCur = idx === arr.length - 1 && p1 < 26;
                 return (
-                  <motion.span
+                  <span
                     key={`p1-${ch}`}
-                    initial={{ scale: 0.85, opacity: 0.6 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    className={`flex h-7 w-7 items-center justify-center font-mono text-xs font-extrabold sm:h-8 sm:w-8 ${
+                    className={`flex h-7 w-7 items-center justify-center font-mono text-xs font-extrabold transition-transform duration-100 sm:h-8 sm:w-8 ${
                       p1 >= 26 && idx === arr.length - 1
                         ? 'mech-cap-done'
                         : isCur
@@ -131,7 +128,7 @@ export function LiveDuelPreview() {
                     }`}
                   >
                     {ch}
-                  </motion.span>
+                  </span>
                 );
               })}
             </div>
@@ -194,7 +191,7 @@ export function LiveDuelPreview() {
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex min-w-[92px] shrink-0 items-center justify-end gap-1 sm:min-w-[104px]">
               {getTrail(p2).map((ch, idx, arr) => {
                 const isCur = idx === arr.length - 1;
                 return (

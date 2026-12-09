@@ -29,6 +29,12 @@ export function TiltGlassCard({
   const rotateY = useSpring(useTransform(normX, [-0.5, 0.5], [-tiltMax, tiltMax]), springConfig);
 
   const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {
+    if (
+      typeof window !== 'undefined' &&
+      !window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    ) {
+      return;
+    }
     const rect = ref.current?.getBoundingClientRect();
     if (!rect) return;
     const x = e.clientX - rect.left;

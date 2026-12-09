@@ -166,8 +166,14 @@ export function WebsiteHeroWarmup({
           onRaceStart?.();
           startBotRace(selectedBot.preset);
         } else if (fromPointer) {
-          soundEngine.playKeyHit(letter.charCodeAt(0) - 65, audioProfile, now, 0);
-          triggerHaptic('hit', hapticsEnabled);
+          soundEngine.playStun(audioProfile);
+          setWrongLetter(letter);
+          setShakeKey((k) => k + 1);
+          triggerHaptic('mistake', hapticsEnabled);
+          const clearId = window.setTimeout(() => {
+            if (statusRef.current !== 'running') setWrongLetter(null);
+          }, 260);
+          botTimersRef.current.push(clearId);
         }
         return;
       }
@@ -353,7 +359,7 @@ export function WebsiteHeroWarmup({
         {/* Responsive Interactive Keyboard (PhoneQwertyKeyboard on mobile, MechanicalKeyboard3D on desktop) */}
         <KeyRibbon
           sequence={ALPHABET}
-          cursor={cursor}
+          cursor={status === 'done' ? 0 : cursor}
           rivalCursor={status === 'running' ? botCursor : undefined}
           stunned={stunned}
           falseStarted={false}
@@ -361,8 +367,9 @@ export function WebsiteHeroWarmup({
           recentHitLetter={recentHitLetter}
           hitKey={hitKey}
           shakeKey={shakeKey}
-          phase={status === 'running' ? 'racing' : 'ready'}
+          phase="racing"
           showKeyGuide
+          hideRunProgress
           onLetterPress={(ch) => handleLetterInput(ch, true)}
         />
       </div>

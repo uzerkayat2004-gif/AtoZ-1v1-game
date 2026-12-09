@@ -1,14 +1,12 @@
-import { useCallback, useRef, useState } from 'react';
-import { motion, useMotionValueEvent, useScroll, useSpring, useTransform } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   ArrowRight,
   Bot,
   CalendarDays,
-  Download,
   Flame,
   Link2,
   Moon,
-  Smartphone,
   Sparkles,
   Sun,
   Swords,
@@ -35,9 +33,6 @@ type WebsiteLandingViewProps = {
   hapticsEnabled: boolean;
   onToggleTheme: () => void;
   onEnterApp: (target?: WebsiteLaunchTarget) => void;
-  canInstallApp: boolean;
-  isIosBrowser: boolean;
-  onInstallApp: () => Promise<void>;
 };
 
 const REVEAL = {
@@ -71,44 +66,25 @@ export function WebsiteLandingView({
   hapticsEnabled,
   onToggleTheme,
   onEnterApp,
-  canInstallApp,
-  isIosBrowser,
-  onInstallApp,
 }: WebsiteLandingViewProps) {
-  const [isTyping, setIsTyping] = useState(false);
-  const [iosTipOpen, setIosTipOpen] = useState(false);
   const [stageOffscreen, setStageOffscreen] = useState(false);
+  const warmupSectionRef = useRef<HTMLElement>(null);
 
-  const heroFlowRef = useRef<HTMLDivElement>(null);
-  const zoomTrackRef = useRef<HTMLElement>(null);
-
-  const { scrollYProgress } = useScroll({
-    target: heroFlowRef,
-    offset: ['start 80px', 'end end'],
-  });
-
-  const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 240,
-    damping: 32,
-    mass: 0.35,
-  });
-
-  useMotionValueEvent(scrollYProgress, 'change', () => {
-    const track = zoomTrackRef.current;
-    if (track) {
-      setStageOffscreen(track.getBoundingClientRect().bottom < 120);
-    }
-  });
-
-  const kbScale = useTransform(smoothProgress, [0, 0.45, 1], [0.92, 1.0, 0.99]);
-
-  const handleInstallClick = useCallback(() => {
-    if (canInstallApp) {
-      void onInstallApp();
-      return;
-    }
-    setIosTipOpen((v) => !v);
-  }, [canInstallApp, onInstallApp]);
+  useEffect(() => {
+    const el = warmupSectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setStageOffscreen(!entry.isIntersecting);
+        }
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <div
@@ -157,15 +133,6 @@ export function WebsiteLandingView({
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={handleInstallClick}
-              className="hidden cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-white/85 px-3 py-1.5 text-xs font-extrabold text-ink transition hover:border-accent hover:text-accent sm:inline-flex dark:border-white/12 dark:bg-[#262522] dark:text-[#F5F2EB]"
-              data-testid="website-nav-install-btn"
-            >
-              <Download className="h-3.5 w-3.5 text-accent" />
-              <span>Install App</span>
-            </button>
-            <button
-              type="button"
               onClick={onToggleTheme}
               className="btn btn-ghost btn-sm px-2"
               aria-label="Toggle theme"
@@ -187,12 +154,8 @@ export function WebsiteLandingView({
       </header>
 
       {/* 1. HERO + INTERACTIVE WARMUP KEYBOARD STAGE */}
-      <div ref={heroFlowRef} className="relative">
-        <div
-          className={`mx-auto max-w-3xl space-y-5 px-4 pb-6 pt-10 text-center transition-opacity sm:space-y-6 sm:px-6 sm:pb-8 sm:pt-14 ${
-            isTyping ? 'opacity-45' : ''
-          }`}
-        >
+      <div className="relative">
+        <div className="mx-auto max-w-3xl space-y-5 px-4 pb-6 pt-8 text-center sm:space-y-6 sm:px-6 sm:pb-8 sm:pt-12">
           <motion.div
             initial={{ opacity: 0, y: -10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -246,41 +209,21 @@ export function WebsiteLandingView({
               Duel a Friend
             </button>
           </motion.div>
-
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={handleInstallClick}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-3.5 py-1.5 text-xs font-extrabold text-accent transition hover:bg-accent/18"
-              data-testid="website-hero-install-btn"
-            >
-              <Smartphone className="h-3.5 w-3.5" />
-              <span>Download Phone App (Opens Straight Into Game)</span>
-            </button>
-            {iosTipOpen && (
-              <p
-                className="mx-auto mt-2 max-w-md rounded-xl border border-line bg-white/90 px-3 py-2 text-xs font-semibold text-ink-2 shadow-xs dark:bg-[#1E1D1B]"
-                data-testid="website-install-tip"
-              >
-                {isIosBrowser
-                  ? 'On iPhone / iPad Safari: tap the Share button (↑) at the bottom, then tap "Add to Home Screen". The installed icon opens straight into the playable game!'
-                  : 'In Chrome / Edge: open the browser menu (⋮) and tap "Install app" or "Add to Home screen". The installed icon opens straight into the playable game!'}
-              </p>
-            )}
-          </div>
         </div>
 
         {/* Interactive Warmup Keyboard Stage */}
-        <section ref={zoomTrackRef} className="mx-auto max-w-[960px] px-3 pb-14 pt-2 sm:px-6 sm:pb-20">
-          <motion.div style={{ scale: kbScale }} className="relative z-10 w-full will-change-transform">
+        <section
+          ref={warmupSectionRef}
+          className="mx-auto max-w-[960px] px-3 pb-14 pt-2 sm:px-6 sm:pb-20"
+        >
+          <div className="relative z-10 w-full">
             <WebsiteHeroWarmup
               disabled={stageOffscreen}
               audioProfile={audioProfile}
               hapticsEnabled={hapticsEnabled}
               onEnterGame={() => onEnterApp({ tab: 'today' })}
-              onActiveChange={setIsTyping}
             />
-          </motion.div>
+          </div>
         </section>
       </div>
 
@@ -489,15 +432,16 @@ export function WebsiteLandingView({
             </button>
           </div>
 
-          <div className="card rounded-3xl p-5 sm:p-6">
+          <div className="card rounded-3xl p-4 sm:p-5">
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
               {TIERS.map((tier) => (
                 <div
                   key={tier.name}
-                  className="flex flex-col items-start rounded-2xl border border-slate-200/80 bg-white/85 px-3 py-3 dark:border-white/8 dark:bg-[#262522]"
+                  className="flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white/85 px-2 py-3 text-center dark:border-white/8 dark:bg-[#262522]"
                 >
-                  <TierBadge tier={tier.name} size="xs" />
-                  <div className="mt-2 font-mono text-xs font-bold text-ink-3">{tier.minElo}+</div>
+                  <TierBadge tier={tier.name} size="sm" showLabel={false} />
+                  <div className="truncate text-xs font-extrabold text-ink">{tier.name}</div>
+                  <div className="font-mono text-[11px] font-bold text-ink-3">{tier.minElo}+</div>
                 </div>
               ))}
             </div>
@@ -505,7 +449,7 @@ export function WebsiteLandingView({
         </motion.div>
       </section>
 
-      {/* 5. FINAL CTA + INSTALL PHONE APP + FOOTER */}
+      {/* 5. FINAL CTA + FOOTER */}
       <section className="pt-14 sm:pt-20">
         <div className="mx-auto max-w-5xl space-y-12 px-4 sm:px-6">
           <div className="relative overflow-hidden rounded-3xl border-2 border-white bg-gradient-to-r from-[#5B4CFF] via-[#4F46E5] to-[#0EA5E9] p-7 text-white shadow-[0_8px_0_#3730A3,0_28px_60px_-14px_rgba(91,76,255,0.45)] dark:border-white/10 dark:from-[#262420] dark:via-[#211F1C] dark:to-[#1C1A18] dark:shadow-[0_20px_50px_-14px_rgba(0,0,0,0.75)] sm:p-11">
@@ -518,7 +462,7 @@ export function WebsiteLandingView({
                   Ready for Round 1?
                 </h2>
                 <p className="text-sm font-medium text-indigo-100 dark:text-[#A6A096]">
-                  Jump in instantly as a guest — or install the app on your phone to launch straight into the game.
+                  Jump in instantly as a guest — free on phone, tablet, and desktop.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3">

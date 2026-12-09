@@ -30,6 +30,7 @@ type KeyRibbonProps = {
   onToggleShift?: (() => void) | undefined;
   customRows?: string[][] | undefined;
   modeBadge?: string | null | undefined;
+  hideRunProgress?: boolean | undefined;
   onLetterPress?: ((letter: string) => void) | undefined;
 };
 
@@ -177,6 +178,7 @@ export function KeyRibbon({
   onToggleShift,
   customRows,
   modeBadge,
+  hideRunProgress = false,
   onLetterPress,
 }: KeyRibbonProps) {
   const slice = getRunSliceInfo(sequence, cursor);
@@ -203,22 +205,24 @@ export function KeyRibbon({
       }`}
     >
       {/* Run counter + letter progress bar always shown directly above the keyboard */}
-      <div
-        className="mx-auto flex w-full max-w-4xl items-center justify-between px-1 font-mono text-xs font-bold text-ink-2"
-        data-testid="keyboard-run-progress"
-      >
-        <span className="rounded-full bg-indigo-500/12 px-2.5 py-0.5 text-accent dark:bg-[#EBA87B]/18 dark:text-[#F5DFC9]">
-          Run {slice.currentRun}/{slice.totalRuns}
-        </span>
-        {finalStretch && (
-          <span className="hidden text-[11px] font-extrabold text-accent sm:inline">
-            FINAL STRETCH
+      {!hideRunProgress && (
+        <div
+          className="mx-auto flex w-full max-w-4xl items-center justify-between px-1 font-mono text-xs font-bold text-ink-2"
+          data-testid="keyboard-run-progress"
+        >
+          <span className="rounded-full bg-indigo-500/12 px-2.5 py-0.5 text-accent dark:bg-[#EBA87B]/18 dark:text-[#F5DFC9]">
+            Run {slice.currentRun}/{slice.totalRuns}
           </span>
-        )}
-        <span>
-          {cursor} / {slice.total}
-        </span>
-      </div>
+          {finalStretch && (
+            <span className="hidden text-[11px] font-extrabold text-accent sm:inline">
+              FINAL STRETCH
+            </span>
+          )}
+          <span>
+            {cursor} / {slice.total}
+          </span>
+        </div>
+      )}
 
       {requireShift && onToggleShift && (
         <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-2 px-1">
