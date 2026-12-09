@@ -3,16 +3,20 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Check,
+  Copy,
   Crown,
   Flame,
   Image as ImageIcon,
   RotateCcw,
   Sparkles,
   Swords,
+  Target,
   Trophy,
   X,
 } from 'lucide-react';
 import { showToast } from '../utils/toast';
+import { buildWordleEmojiGrid } from '../../shared/communityChallenge';
 import { LIVE_MATCH_CONFIG, MATCH_EMOTES } from '../../shared/config';
 import { formatChallengeGapSeconds } from '../../shared/customChallenge';
 import { formatPlacementLabel, getTierInfo, isPlaced } from '../../shared/elo';
@@ -226,25 +230,134 @@ function ResultPlayBox({
   );
 }
 
+function ChasingRankBanner({
+  rank,
+  timeMs,
+  rows,
+  onPlayAgain,
+}: {
+  rank: number | null;
+  timeMs: number | null;
+  rows?: ReadonlyArray<{ rank: number; username: string; score: number }> | undefined;
+  onPlayAgain: () => void;
+}) {
+  if (rank === null || timeMs === null) return null;
+  if (rank === 1) {
+    return (
+      <div
+        data-testid="result-chasing-hook"
+        className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-500/12 px-3 py-2 text-left text-xs font-bold text-amber-800 dark:text-amber-200"
+      >
+        <span className="flex items-center gap-1.5">
+          <Crown className="h-4 w-4 shrink-0 text-amber-500" />
+          <span>#1 on the Global Board! Share your grid to dare a friend.</span>
+        </span>
+      </div>
+    );
+  }
+  const ahead = rows?.find((r) => r.rank === rank - 1);
+  if (!ahead || ahead.score <= 0 || timeMs <= ahead.score) return null;
+  const gapSec = ((timeMs - ahead.score) / 1000).toFixed(2);
+  return (
+    <button
+      type="button"
+      onClick={onPlayAgain}
+      data-testid="result-chasing-hook"
+      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border border-accent/35 bg-accent/10 px-3 py-2 text-left text-xs font-bold text-ink transition hover:border-accent hover:bg-accent/15"
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        <Target className="h-4 w-4 shrink-0 text-accent" />
+        <span className="truncate">
+          Only <strong className="font-mono text-accent">{gapSec}s</strong> behind{' '}
+          <strong className="text-ink">
+            #{ahead.rank} {ahead.username}
+          </strong>{' '}
+          — beat them?
+        </span>
+      </span>
+      <span className="shrink-0 font-mono text-[11px] font-extrabold text-accent">Retry →</span>
+    </button>
+  );
+}
+
+function buildResultEmojiPayload(params: {
+  sequence?: readonly string[] | undefined;
+  keyLog?: readonly KeyLogEntry[] | undefined;
+  header: string;
+  statsLine: string;
+}): { rows: [string, string]; shareText: string } | undefined {
+  if (!params.sequence?.length || !params.keyLog?.length) return undefined;
+  const grid = buildWordleEmojiGrid({ sequence: params.sequence, keyLog: params.keyLog });
+  const liveUrl =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://atoz-1v1.streamlaughs.workers.dev';
+  return {
+    rows: grid.rows,
+    shareText: `${params.header}\n${params.statsLine}\n${grid.gridString}\n${liveUrl}`,
+  };
+}
+
 function ResultShareBox({
   spec,
   onPreviewCard,
   previewLabel = 'Preview Result Card (1080×1350)',
   copyingCard = false,
+  emojiGrid,
 }: {
   spec: ShareImageCardSpec;
   onPreviewCard?: (() => void) | undefined;
   previewLabel?: string | undefined;
   copyingCard?: boolean | undefined;
+  emojiGrid?: { rows: [string, string]; shareText: string } | undefined;
 }) {
+  const [copiedEmoji, setCopiedEmoji] = useState(false);
+
+  const handleCopyEmoji = async () => {
+    if (!emojiGrid) return;
+    try {
+      await navigator.clipboard.writeText(emojiGrid.shareText);
+      setCopiedEmoji(true);
+      showToast('Emoji speed grid copied! Paste in WhatsApp, Discord, or X.');
+      window.setTimeout(() => setCopiedEmoji(false), 2000);
+    } catch {
+      showToast('Could not copy automatically — try Share or Download.');
+    }
+  };
+
   return (
     <div
-      className="subtile space-y-2 rounded-2xl p-3 text-left"
+      className="subtile space-y-2.5 rounded-2xl p-3 text-left"
       data-testid="result-share-actions"
     >
       <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-ink-3">
         SHARE
       </div>
+      {emojiGrid && (
+        <div
+          className="space-y-2 rounded-xl border border-line bg-white/60 p-2.5 text-center dark:bg-black/25"
+          data-testid="result-emoji-grid-box"
+        >
+          <div className="overflow-x-auto font-mono text-[13px] leading-snug tracking-[0.05em] select-all">
+            <div className="whitespace-nowrap">{emojiGrid.rows[0]}</div>
+            <div className="whitespace-nowrap">{emojiGrid.rows[1]}</div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <span className="whitespace-nowrap font-mono text-[10px] font-semibold text-ink-3">
+              🟩 Fast · 🟨 Steady · 🟥 Miss
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyEmoji()}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg bg-accent/15 px-2.5 py-1 font-mono text-[11px] font-extrabold text-accent transition hover:bg-accent/25"
+              data-testid="result-copy-emoji-btn"
+            >
+              {copiedEmoji ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedEmoji ? 'Copied!' : 'Copy Grid'}
+            </button>
+          </div>
+        </div>
+      )}
       {onPreviewCard && (
         <button
           type="button"
@@ -923,6 +1036,13 @@ export function ResultView({
               </div>
             )}
 
+            <ChasingRankBanner
+              rank={data.rank}
+              timeMs={data.timeMs}
+              rows={data.updatedBoard?.rows}
+              onPlayAgain={onPlayAgain}
+            />
+
             <ResultPlayBox
               onPlayAgain={onPlayAgain}
               onSecondaryAction={onOpenBoards}
@@ -933,6 +1053,12 @@ export function ResultView({
               spec={soloImageSpec}
               onPreviewCard={() => void handleCopyCard()}
               copyingCard={copyingCard}
+              emojiGrid={buildResultEmojiPayload({
+                sequence: result.sequence,
+                keyLog: result.keyLog,
+                header: `AtoZ 1v1 · Day ${result.postNumber} · ${result.challengeName}`,
+                statsLine: `${data.timeMs !== null ? `⏱️ ${formatMs(data.timeMs)}` : 'DNF'} · ${data.accuracyPct}% acc${data.rank !== null ? ` · #${data.rank}` : ''}`,
+              })}
             />
 
             {cardCopyMsg && (
@@ -1283,6 +1409,17 @@ export function ResultView({
               </div>
             </div>
 
+            <ChasingRankBanner
+              rank={data.rank}
+              timeMs={data.timeMs}
+              rows={
+                !data.beatBoss && data.timeMs !== null && data.bossTargetMs > 0 && data.timeMs > data.bossTargetMs
+                  ? [{ rank: (data.rank ?? 2) - 1, username: result.twistSession.boss.name, score: data.bossTargetMs }]
+                  : undefined
+              }
+              onPlayAgain={onPlayAgain}
+            />
+
             <ResultPlayBox
               onPlayAgain={onPlayAgain}
               onSecondaryAction={onOpenBoards}
@@ -1293,6 +1430,12 @@ export function ResultView({
               spec={twistImageSpec}
               onPreviewCard={() => void handleShareTwistCard()}
               copyingCard={copyingCard}
+              emojiGrid={buildResultEmojiPayload({
+                sequence: result.sequence,
+                keyLog: result.keyLog,
+                header: `AtoZ 1v1 · Day ${result.postNumber} · ${result.twistSession.twist.name}`,
+                statsLine: `${data.timeMs !== null ? `⏱️ ${formatMs(data.timeMs)}` : 'DNF'} · ${data.accuracyPct}% acc${data.beatBoss ? ' · 👑 Boss Defeated' : ''}`,
+              })}
             />
           </div>
         </div>
@@ -1452,6 +1595,17 @@ export function ResultView({
               </div>
             </div>
 
+            <ChasingRankBanner
+              rank={data.rank}
+              timeMs={data.timeMs}
+              rows={
+                !data.beatGremlin && data.timeMs !== null && data.gremlinTargetMs > 0 && data.timeMs > data.gremlinTargetMs
+                  ? [{ rank: (data.rank ?? 2) - 1, username: 'The Gremlin', score: data.gremlinTargetMs }]
+                  : undefined
+              }
+              onPlayAgain={onPlayAgain}
+            />
+
             <ResultPlayBox
               onPlayAgain={onPlayAgain}
               onSecondaryAction={onOpenBoards}
@@ -1462,6 +1616,12 @@ export function ResultView({
               spec={trollImageSpec}
               onPreviewCard={() => void runShareCardAction(trollImageSpec.richCardParams)}
               copyingCard={copyingCard}
+              emojiGrid={buildResultEmojiPayload({
+                sequence: result.sequence,
+                keyLog: result.keyLog,
+                header: `AtoZ 1v1 · Day ${result.postNumber} · Daily Troll`,
+                statsLine: `${data.timeMs !== null ? `⏱️ ${formatMs(data.timeMs)}` : 'DNF'} · ${data.accuracyPct}% acc${data.beatGremlin ? ' · 😈 Gremlin Beaten' : ''}`,
+              })}
             />
           </div>
         </div>

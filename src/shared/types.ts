@@ -99,6 +99,7 @@ export type GameSettings = {
   captionsEnabled: boolean;
   audioOffsetMs: number;
   practiceKeyGuide?: boolean | undefined;
+  hapticsEnabled?: boolean | undefined;
 };
 
 /**

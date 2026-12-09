@@ -1261,7 +1261,7 @@ export class SoundEngine {
     return true;
   }
 
-  playKeyHit(index: number, profile: AudioProfile, keyDownTsPerf?: number): void {
+  playKeyHit(index: number, profile: AudioProfile, keyDownTsPerf?: number, comboCount = 0): void {
     if (profile === 'mute' || this.mix.masterMuted) return;
     this.unlockFromGesture();
     const ctx = this.ensureContext();
@@ -1271,7 +1271,8 @@ export class SoundEngine {
     const keyName = `key_correct_${variant}`;
     const baseRate = profile === 'thock' ? 0.92 : profile === 'clicky' ? 1.18 : 1.05;
     const curve = 0.96 + ((index % 6) / 6) * 0.09;
-    const rate = baseRate * curve;
+    const feverLift = comboCount >= 5 ? Math.min(0.14, (comboCount - 4) * 0.007) : 0;
+    const rate = baseRate * (curve + feverLift);
 
     const played = this.playSfxBuffer(keyName, rate, 0.95);
     if (!played && this.fallbackClickBuf) {

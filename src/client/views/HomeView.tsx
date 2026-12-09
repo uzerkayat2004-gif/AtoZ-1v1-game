@@ -890,6 +890,106 @@ export function HomeView({
               );
             })()}
 
+            {/* Daily 4-Mode Grand Slam Checklist Strip */}
+            {(() => {
+              const slamItems = [
+                {
+                  id: 'solo',
+                  label: 'Solo',
+                  done: Boolean(soloStatus.completed),
+                  icon: Timer,
+                  onClick: loggedIn ? onStartSoloDaily : onRequireLogin,
+                },
+                {
+                  id: '1v1',
+                  label: '1v1',
+                  done: Boolean(duelStatus.completed),
+                  icon: Swords,
+                  onClick: loggedIn ? onStartDuelDaily : onRequireLogin,
+                },
+                {
+                  id: 'twist',
+                  label: 'Twist',
+                  done: Boolean(twistStatus.completed),
+                  icon: Zap,
+                  onClick: loggedIn ? onStartTwistDaily : onRequireLogin,
+                },
+                {
+                  id: 'troll',
+                  label: 'Troll',
+                  done: Boolean(trollStatus?.completed),
+                  icon: Flame,
+                  onClick: loggedIn ? onStartTrollDaily : onRequireLogin,
+                },
+              ];
+              const doneCount = slamItems.filter((item) => item.done).length;
+              const isGrandSlam = doneCount === 4;
+              return (
+                <div
+                  className={`card rounded-2xl p-3 sm:p-3.5 ${
+                    isGrandSlam ? 'border-win/40 ring-1 ring-win/25' : ''
+                  }`}
+                  data-testid="today-grand-slam-strip"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-extrabold uppercase tracking-wider text-ink-2">
+                      <Trophy className={`h-3.5 w-3.5 ${isGrandSlam ? 'text-amber-500' : 'text-accent'}`} />
+                      Daily Grand Slam
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                        isGrandSlam
+                          ? 'bg-win/15 text-win'
+                          : 'bg-accent/12 text-accent'
+                      }`}
+                      data-testid="today-grand-slam-count"
+                    >
+                      {isGrandSlam ? '4/4 COMPLETE!' : `${doneCount}/4 today`}
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-4 gap-1.5">
+                    {slamItems.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={item.onClick}
+                          data-testid={`grand-slam-${item.id}`}
+                          className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-[11px] font-extrabold transition select-none ${
+                            item.done
+                              ? 'border-win/35 bg-win/12 text-win'
+                              : 'border-line bg-black/3 text-ink-2 hover:border-accent/40 hover:text-ink dark:bg-white/5'
+                          }`}
+                        >
+                          {item.done ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <Icon className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          )}
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 grid grid-cols-4 gap-1">
+                    {slamItems.map((item) => (
+                      <div
+                        key={`bar-${item.id}`}
+                        className={`h-1 rounded-full transition-colors ${
+                          item.done
+                            ? isGrandSlam
+                              ? 'bg-win'
+                              : 'bg-accent'
+                            : 'bg-black/8 dark:bg-white/10'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* b) Challenge Cards in strict order: Solo hero, 1v1, Twist, Troll, Cup */}
             <div className="card space-y-3 rounded-2xl p-4 sm:p-5" data-testid="today-card-solo">
               <div className="flex flex-wrap items-center justify-between gap-2">

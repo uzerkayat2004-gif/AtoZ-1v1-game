@@ -655,6 +655,11 @@ export function SettingsModal({
                 checked={settings.showAmbientBg}
                 onChange={(v) => onUpdateSetting('showAmbientBg', v)}
               />
+              <CreamySwitch
+                label="Touch haptics (mobile vibration)"
+                checked={settings.hapticsEnabled ?? true}
+                onChange={(v) => onUpdateSetting('hapticsEnabled', v)}
+              />
               <div className="space-y-0.5 rounded-xl bg-black/3 px-1 py-0.5 dark:bg-white/4">
                 <CreamySwitch
                   label="Practice key guide"

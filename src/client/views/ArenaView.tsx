@@ -102,6 +102,7 @@ import { RoundResultOverlay } from '../components/RoundResultOverlay';
 import { TopAudioControls } from '../components/TopAudioControls';
 import { apiClient, getServerNowMs } from '../engine/apiClient';
 import { soundEngine, type ExplainerPlaybackState } from '../engine/soundEngine';
+import { triggerHaptic } from '../utils/haptics';
 import {
   isTabHidden,
   startMatchFoundTitleFlash,
@@ -446,6 +447,7 @@ function ArenaRoundRunner({
   const [hitKey, setHitKey] = useState(0);
   const [comboCount, setComboCount] = useState(0);
   const [liveSplitMs, setLiveSplitMs] = useState<number | null>(null);
+  const [liveSplitLabel, setLiveSplitLabel] = useState<string>('vs PB');
   const [activeEmotes, setActiveEmotes] = useState<
     Record<string, { emote: MatchEmote; seq: number }>
   >({});
@@ -582,6 +584,10 @@ function ArenaRoundRunner({
   const last5BeepRef = useRef<number | null>(null);
   const pendingRetryRef = useRef<(() => Promise<void>) | null>(null);
   const comboRef = useRef(0);
+  const hapticsEnabledRef = useRef(settings.hapticsEnabled ?? true);
+  useEffect(() => {
+    hapticsEnabledRef.current = settings.hapticsEnabled ?? true;
+  }, [settings.hapticsEnabled]);
   const lastHitPerfRef = useRef<number | null>(null);
   const gapSumRef = useRef(0);
   const gapCountRef = useRef(0);
@@ -1048,6 +1054,7 @@ function ArenaRoundRunner({
       terminalNotifiedRef.current = true;
       if (reason === 'finished') {
         soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
       }
       onDismissHint();
       onLiveMatchComplete(
@@ -1092,6 +1099,7 @@ function ArenaRoundRunner({
             setSubmittedTimeMs(res.timeMs);
           }
           soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
           onDismissHint();
           onSoloComplete(res, session.race, stateSnapshot.keyLog);
         } catch (err) {
@@ -1141,6 +1149,7 @@ function ArenaRoundRunner({
             inputMode,
           });
           soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
           onDismissHint();
           onTwistComplete(res, session.twistSession, stateSnapshot.keyLog);
         } catch (err) {
@@ -1248,6 +1257,7 @@ function ArenaRoundRunner({
           });
           if (res.finished && res.finishResponse) {
             soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
             onDismissHint();
             const rr = res.session.roundResults ?? [];
             const validTimes = rr
@@ -1345,6 +1355,7 @@ function ArenaRoundRunner({
           });
           if (res.finished && res.summary) {
             soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
             onDismissHint();
             onDojoComplete(res.summary);
           } else {
@@ -1404,6 +1415,7 @@ function ArenaRoundRunner({
             practiceGuideUsed: showKeyGuide,
           });
           soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
           onDismissHint();
           onTrollComplete?.(res, session.trollSession, stateSnapshot.keyLog);
         } catch (err) {
@@ -1450,6 +1462,7 @@ function ArenaRoundRunner({
             inputMode,
           });
           soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
           onDismissHint();
           onCustomComplete?.(res, session.customSession, stateSnapshot.keyLog);
         } catch (err) {
@@ -1496,6 +1509,7 @@ function ArenaRoundRunner({
             });
           }
           soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
           onDismissHint();
           const won =
             session.mode === 'race' && completed && elapsed !== null && session.friendGhost
@@ -2645,7 +2659,10 @@ function ArenaRoundRunner({
         cleaned !== null &&
         cleaned === current.sequence[current.cursor];
       if (isImmediateHit) {
-        soundEngine.playKeyHit(current.cursor, audioProfile, keyTs);
+        soundEngine.playKeyHit(current.cursor, audioProfile, keyTs, comboRef.current);
+        if (opts?.inputMethod === 'pointer') {
+          triggerHaptic('hit', hapticsEnabledRef.current);
+        }
         window.dispatchEvent(new CustomEvent('atoz:keypulse', { detail: { char: cleaned } }));
       } else {
         soundEngine.unlockFromGesture();
@@ -2724,6 +2741,7 @@ function ArenaRoundRunner({
           comboRef.current = 0;
           setComboCount(0);
           soundEngine.playStun(audioProfile);
+          triggerHaptic('mistake', hapticsEnabledRef.current);
           setStunRatio(0);
           setWrongLetter(outcome.pressedKey);
           setShakeKey((k) => k + 1);
@@ -2743,6 +2761,7 @@ function ArenaRoundRunner({
         comboRef.current = 0;
         setComboCount(0);
         soundEngine.playStun(audioProfile);
+        triggerHaptic('mistake', hapticsEnabledRef.current);
         setStunRatio(typoTaxMs > 0 ? 0 : 1);
         setWrongLetter(outcome.pressedKey);
         setShakeKey((k) => k + 1);
@@ -2920,13 +2939,37 @@ function ArenaRoundRunner({
       if (nextCombo >= 5) {
         soundEngine.playComboTick(nextCombo, audioProfile);
       }
+      if (nextCombo === 10 || nextCombo === 20) {
+        triggerHaptic('combo', hapticsEnabledRef.current);
+      }
 
-      // Live split vs PB (in Solo)
-      if (session.kind === 'solo' && session.race.pbOffsetsMs) {
+      // Live split delta vs PB / #1 Ghost / Boss / Gremlin / Host
+      if (hitState.startTimeMs !== null) {
         const hitIdx = hitState.cursor - 1;
-        const pbTarget = session.race.pbOffsetsMs[hitIdx];
-        if (pbTarget !== undefined && hitState.startTimeMs !== null) {
-          setLiveSplitMs(Math.round(keyTs - hitState.startTimeMs - pbTarget));
+        let targetOffsets: readonly number[] | null = null;
+        let targetLabel = 'vs PB';
+        if (session.kind === 'solo') {
+          if (session.race.pbOffsetsMs && session.race.pbOffsetsMs.length > hitIdx) {
+            targetOffsets = session.race.pbOffsetsMs;
+            targetLabel = 'vs PB';
+          } else if (session.race.ghosts[0]?.offsetsMs && session.race.ghosts[0].offsetsMs.length > hitIdx) {
+            targetOffsets = session.race.ghosts[0].offsetsMs;
+            targetLabel = 'vs #1';
+          }
+        } else if (session.kind === 'twist' && session.twistSession.bossGhost?.offsetsMs) {
+          targetOffsets = session.twistSession.bossGhost.offsetsMs;
+          targetLabel = 'vs Boss';
+        } else if (session.kind === 'troll' && session.trollSession.gremlinGhost?.offsetsMs) {
+          targetOffsets = session.trollSession.gremlinGhost.offsetsMs;
+          targetLabel = 'vs Gremlin';
+        } else if (session.kind === 'custom-challenge' && session.customSession.hostGhost?.offsetsMs) {
+          targetOffsets = session.customSession.hostGhost.offsetsMs;
+          targetLabel = 'vs Host';
+        }
+        const ghostTarget = targetOffsets?.[hitIdx];
+        if (ghostTarget !== undefined) {
+          setLiveSplitMs(Math.round(keyTs - hitState.startTimeMs - ghostTarget));
+          setLiveSplitLabel(targetLabel);
         }
       }
 
@@ -2951,6 +2994,7 @@ function ArenaRoundRunner({
           setElapsedMs(finalKeyMs);
         }
         soundEngine.playFinish(audioProfile);
+        triggerHaptic('finish', hapticsEnabledRef.current);
         if (session.kind === 'solo') {
           void submitSoloAttempt(hitState, false);
         } else if (session.kind === 'twist') {
@@ -3755,9 +3799,18 @@ function ArenaRoundRunner({
           {settings.showLiveStats && (
             <div className="flex items-center gap-2 font-mono text-xs font-bold text-ink-2">
               {comboCount >= 5 && (
-                <span className="animate-combo-flame inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-500">
+                <span
+                  data-testid="combo-fever-pill"
+                  className={`animate-combo-flame inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-extrabold transition-colors ${
+                    comboCount >= 20
+                      ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-black shadow-[0_0_12px_rgba(245,158,11,0.55)]'
+                      : comboCount >= 12
+                        ? 'bg-accent/20 text-accent ring-1 ring-accent/40'
+                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                  }`}
+                >
                   <Flame className="h-3.5 w-3.5" />
-                  {comboCount}x
+                  {comboCount}x{comboCount >= 20 ? ' BLAZING' : comboCount >= 12 ? ' FEVER' : ''}
                 </span>
               )}
               <span>{accuracy}% acc</span>
@@ -4598,11 +4651,18 @@ function ArenaRoundRunner({
         {/* Huge current target letter + live PB split + Emotes bar */}
         {typingState.phase !== 'ready' && (
           <div className="flex items-center justify-between gap-2 px-1">
-            <div className="min-w-[78px] font-mono text-xs font-extrabold">
+            <div className="min-w-[88px] font-mono text-xs font-extrabold">
               {liveSplitMs !== null ? (
-                <span className={liveSplitMs <= 0 ? 'text-win' : 'text-danger'}>
+                <span
+                  data-testid="live-split-delta"
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-extrabold transition-colors ${
+                    liveSplitMs <= 0
+                      ? 'border-emerald-500/35 bg-emerald-500/12 text-win'
+                      : 'border-rose-500/35 bg-rose-500/12 text-danger'
+                  }`}
+                >
                   {liveSplitMs <= 0 ? '' : '+'}
-                  {(liveSplitMs / 1000).toFixed(2)}s vs PB
+                  {(liveSplitMs / 1000).toFixed(2)}s {liveSplitLabel}
                 </span>
               ) : oppPlayer ? (
                 <span className="text-ink-3 sm:hidden">
@@ -4752,9 +4812,15 @@ function ArenaRoundRunner({
       </div>
 
         <div
-          className={`relative mx-auto mt-auto w-full max-w-5xl pb-0.5 transition-transform sm:mt-0 sm:pb-1 ${
+          className={`relative mx-auto mt-auto w-full max-w-5xl rounded-2xl pb-0.5 transition-all sm:mt-0 sm:pb-1 ${
             trollSlowMotion ? 'duration-500 opacity-85' : 'duration-200'
-          } ${trollUpsideDown ? 'rotate-180' : ''}`}
+          } ${trollUpsideDown ? 'rotate-180' : ''} ${
+            typingState.phase === 'racing' && comboCount >= 20
+              ? 'ring-2 ring-amber-400/70 shadow-[0_0_28px_rgba(245,158,11,0.28)]'
+              : typingState.phase === 'racing' && comboCount >= 12
+                ? 'ring-2 ring-accent/55 shadow-[0_0_24px_rgba(91,76,255,0.22)] dark:shadow-[0_0_24px_rgba(235,168,123,0.2)]'
+                : ''
+          }`}
           data-testid="arena-keyboard-stage"
         >
           {trollFakeFinish && (
