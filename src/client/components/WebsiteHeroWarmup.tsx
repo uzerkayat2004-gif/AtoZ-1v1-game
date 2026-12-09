@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Bot, Flame, MessageSquareQuote, Play, RotateCcw, SkipForward, Trophy } from 'lucide-react';
+import {
+  ArrowRight,
+  Bot,
+  Flame,
+  MessageSquareQuote,
+  Play,
+  RotateCcw,
+  SkipForward,
+  Trophy,
+} from 'lucide-react';
+import {
+  resolveCountdownFrameState,
+  type CountdownSchedule,
+} from '../../shared/audioScheduler';
 import { ALPHABET } from '../../shared/sequences';
 import type { AudioProfile } from '../../shared/types';
 import { soundEngine, type ActiveVoiceCaption } from '../engine/soundEngine';
@@ -32,7 +45,11 @@ const HERO_ROBOTS: WarmupRobot[] = [
 ];
 
 const FALSE_START_STUN_MS = 300;
-const COUNTDOWN_STEP_MS = 780;
+const TRIGGER_GRACE_MS = 350;
+const DONE_REMATCH_GUARD_MS = 850;
+const FALLBACK_COUNTDOWN_STEP_MS = 1000;
+
+type WarmupStatus = 'idle' | 'preparing' | 'countdown' | 'running' | 'done';
 
 export function WebsiteHeroWarmup({
   disabled,
@@ -50,8 +67,9 @@ export function WebsiteHeroWarmup({
   const [cursor, setCursor] = useState(0);
   const [botCursor, setBotCursor] = useState(0);
   const [combo, setCombo] = useState(0);
-  const [status, setStatus] = useState<'idle' | 'countdown' | 'running' | 'done'>('idle');
-  const [countdownStep, setCountdownStep] = useState<number>(3);
+  const [status, setStatus] = useState<WarmupStatus>('idle');
+  const [countdownLabel, setCountdownLabel] = useState<string>('3');
+  const [goFlashActive, setGoFlashActive] = useState(false);
   const [winner, setWinner] = useState<'player' | 'bot' | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [finishMs, setFinishMs] = useState<number | null>(null);
@@ -67,15 +85,20 @@ export function WebsiteHeroWarmup({
   const startRef = useRef(0);
   const stunnedUntilRef = useRef(0);
   const doneAtRef = useRef(0);
-  const statusRef = useRef<'idle' | 'countdown' | 'running' | 'done'>('idle');
+  const triggerAtRef = useRef(0);
+  const statusRef = useRef<WarmupStatus>('idle');
   const cursorRef = useRef(0);
   const comboRef = useRef(0);
   const bestWarmupMsRef = useRef<number | null>(null);
+  const countdownTokenRef = useRef(0);
+  const countdownScheduleRef = useRef<CountdownSchedule | null>(null);
+  const fallbackGoAtPerfRef = useRef<number | null>(null);
+  const lastCountdownLabelRef = useRef<string>('');
   const rafRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
-    onActiveChange?.(status === 'running' || status === 'countdown');
+    onActiveChange?.(status === 'running' || status === 'countdown' || status === 'preparing');
   }, [status, onActiveChange]);
 
   const clearAllTimers = useCallback(() => {
@@ -89,16 +112,23 @@ export function WebsiteHeroWarmup({
 
   useEffect(() => {
     return () => {
+      countdownTokenRef.current += 1;
       clearAllTimers();
+      soundEngine.cancelScheduledCountdown({ preserveGo: false });
       soundEngine.cancelResultSequence();
       soundEngine.stopActiveVoice();
     };
   }, [clearAllTimers]);
 
   const reset = useCallback(() => {
+    countdownTokenRef.current += 1;
     clearAllTimers();
+    soundEngine.cancelScheduledCountdown({ preserveGo: false });
     soundEngine.cancelResultSequence();
     soundEngine.stopActiveVoice();
+    countdownScheduleRef.current = null;
+    fallbackGoAtPerfRef.current = null;
+    lastCountdownLabelRef.current = '';
     setCursor(0);
     cursorRef.current = 0;
     setBotCursor(0);
@@ -106,7 +136,8 @@ export function WebsiteHeroWarmup({
     comboRef.current = 0;
     setStatus('idle');
     statusRef.current = 'idle';
-    setCountdownStep(3);
+    setCountdownLabel('3');
+    setGoFlashActive(false);
     setWinner(null);
     setElapsedMs(0);
     setFinishMs(null);
@@ -144,6 +175,7 @@ export function WebsiteHeroWarmup({
             setElapsedMs(total);
             setFinishMs(total);
             setIsNewBest(false);
+            setGoFlashActive(false);
             soundEngine.playFinish(audioProfile);
             triggerHaptic('mistake', hapticsEnabled);
             const closeLoss = cursorRef.current >= 22;
@@ -154,7 +186,7 @@ export function WebsiteHeroWarmup({
                 lostToBot: true,
                 lossDeckKey: 'website_warmup',
               },
-              gapMs: 260,
+              gapMs: 220,
               resumeLobbyAfter: false,
             });
           }
@@ -165,14 +197,20 @@ export function WebsiteHeroWarmup({
     [audioProfile, clearAllTimers, hapticsEnabled]
   );
 
-  // Full 3 -> 2 -> 1 -> GO! countdown with real Announcer voiceover
+  // Sample-accurate 3 -> 2 -> 1 -> GO! countdown synced to Web Audio hardware clock
   const startCountdownRace = useCallback(() => {
+    const token = ++countdownTokenRef.current;
     soundEngine.unlockFromGesture();
     soundEngine.preloadAfterFirstRace();
-    void soundEngine.preloadAllAudioReady();
     clearAllTimers();
+    soundEngine.cancelScheduledCountdown({ preserveGo: false });
     soundEngine.cancelResultSequence();
     soundEngine.stopActiveVoice();
+
+    countdownScheduleRef.current = null;
+    fallbackGoAtPerfRef.current = null;
+    lastCountdownLabelRef.current = '';
+    triggerAtRef.current = performance.now();
 
     setCursor(0);
     cursorRef.current = 0;
@@ -183,59 +221,105 @@ export function WebsiteHeroWarmup({
     setFinishMs(null);
     setIsNewBest(false);
     setElapsedMs(0);
+    setGoFlashActive(false);
     setStunned(false);
     setFalseStarted(false);
     setWrongLetter(null);
     setRecentHitLetter(null);
     stunnedUntilRef.current = 0;
 
-    statusRef.current = 'countdown';
-    setStatus('countdown');
-    setCountdownStep(3);
+    statusRef.current = 'preparing';
+    setStatus('preparing');
+    setCountdownLabel('3');
     onRaceStart?.();
 
-    const triggerTick = (step: number) => {
-      if (statusRef.current !== 'countdown') return;
-      setCountdownStep(step);
-      soundEngine.playCountdownTick(step, audioProfile);
-      triggerHaptic('hit', hapticsEnabled);
-    };
+    void soundEngine.ensureCountdownVoiceReady(1500).then(() => {
+      if (countdownTokenRef.current !== token) return;
 
-    // Small initial settle so AudioContext unlocks cleanly before "3"
-    timersRef.current.push(window.setTimeout(() => triggerTick(3), 80));
-    timersRef.current.push(window.setTimeout(() => triggerTick(2), 80 + COUNTDOWN_STEP_MS));
-    timersRef.current.push(window.setTimeout(() => triggerTick(1), 80 + COUNTDOWN_STEP_MS * 2));
-    timersRef.current.push(
-      window.setTimeout(() => {
-        if (statusRef.current !== 'countdown') return;
-        const goNow = performance.now();
-        startRef.current = goNow;
-        setCountdownStep(0);
-        setElapsedMs(0);
-        statusRef.current = 'running';
-        setStatus('running');
-        soundEngine.playCountdownTick(0, audioProfile);
-        triggerHaptic('finish', hapticsEnabled);
-        startBotRace(selectedBot.targetMs);
-      }, 80 + COUNTDOWN_STEP_MS * 3)
-    );
-  }, [audioProfile, clearAllTimers, hapticsEnabled, onRaceStart, selectedBot.targetMs, startBotRace]);
+      const scheduled = soundEngine.scheduleCountdownAudio({
+        stepCount: 3,
+        profile: audioProfile,
+        leadInSec: 0.12,
+      });
+
+      if (scheduled) {
+        countdownScheduleRef.current = scheduled.schedule;
+        fallbackGoAtPerfRef.current = null;
+      } else {
+        countdownScheduleRef.current = null;
+        fallbackGoAtPerfRef.current = performance.now() + FALLBACK_COUNTDOWN_STEP_MS * 3;
+      }
+
+      lastCountdownLabelRef.current = '3';
+      setCountdownLabel('3');
+      statusRef.current = 'countdown';
+      setStatus('countdown');
+    });
+  }, [audioProfile, clearAllTimers, onRaceStart]);
 
   useEffect(() => {
     if (status !== 'running' && status !== 'countdown') return;
+
+    const beginRunningOnGo = (nowPerf: number) => {
+      if (statusRef.current !== 'countdown') return;
+      startRef.current = nowPerf;
+      setElapsedMs(0);
+      setCountdownLabel('GO!');
+      setGoFlashActive(true);
+      statusRef.current = 'running';
+      setStatus('running');
+      triggerHaptic('finish', hapticsEnabled);
+      startBotRace(selectedBot.targetMs);
+      const clearGoId = window.setTimeout(() => setGoFlashActive(false), 550);
+      timersRef.current.push(clearGoId);
+    };
+
     const tick = () => {
       const now = performance.now();
-      if (statusRef.current === 'running') {
+
+      if (statusRef.current === 'countdown') {
+        const sched = countdownScheduleRef.current;
+        const audioSec = soundEngine.getAudioClockSec();
+        if (sched && audioSec !== null) {
+          const frame = resolveCountdownFrameState(sched, audioSec);
+          if (frame.isGo) {
+            beginRunningOnGo(now);
+          } else {
+            const nextLabel = frame.started ? frame.label : '3';
+            if (nextLabel !== lastCountdownLabelRef.current) {
+              lastCountdownLabelRef.current = nextLabel;
+              setCountdownLabel(nextLabel);
+              triggerHaptic('hit', hapticsEnabled);
+            }
+          }
+        } else if (fallbackGoAtPerfRef.current !== null) {
+          const remainMs = fallbackGoAtPerfRef.current - now;
+          if (remainMs <= 0) {
+            beginRunningOnGo(now);
+          } else {
+            const step = Math.min(3, Math.max(1, Math.ceil(remainMs / FALLBACK_COUNTDOWN_STEP_MS)));
+            const nextLabel = String(step);
+            if (nextLabel !== lastCountdownLabelRef.current) {
+              lastCountdownLabelRef.current = nextLabel;
+              setCountdownLabel(nextLabel);
+              triggerHaptic('hit', hapticsEnabled);
+            }
+          }
+        }
+      } else if (statusRef.current === 'running') {
         setElapsedMs(now - startRef.current);
       }
+
       if (stunnedUntilRef.current > 0 && now >= stunnedUntilRef.current) {
         stunnedUntilRef.current = 0;
         setStunned(false);
         setFalseStarted(false);
         setWrongLetter(null);
       }
+
       rafRef.current = requestAnimationFrame(tick);
     };
+
     rafRef.current = requestAnimationFrame(tick);
     return () => {
       if (rafRef.current !== null) {
@@ -243,16 +327,32 @@ export function WebsiteHeroWarmup({
         rafRef.current = null;
       }
     };
-  }, [status]);
+  }, [hapticsEnabled, selectedBot.targetMs, startBotRace, status]);
 
   const handleLetterInput = useCallback(
     (letter: string, fromPointer = false) => {
       const now = performance.now();
       soundEngine.unlockFromGesture();
-      soundEngine.preloadAfterFirstRace();
 
-      // Jumping early during 3-2-1 countdown triggers real 0.30s false-start freeze
+      // Any letter click/tap/press while idle or done automatically launches the 3-2-1-GO countdown!
+      if (statusRef.current === 'idle') {
+        startCountdownRace();
+        return;
+      }
+
+      if (statusRef.current === 'done') {
+        if (now - doneAtRef.current < DONE_REMATCH_GUARD_MS) return;
+        startCountdownRace();
+        return;
+      }
+
+      if (statusRef.current === 'preparing') {
+        return;
+      }
+
+      // Jumping early during 3-2-1 countdown triggers real 0.30s false-start freeze (after brief trigger grace)
       if (statusRef.current === 'countdown') {
+        if (now - triggerAtRef.current < TRIGGER_GRACE_MS) return;
         stunnedUntilRef.current = now + FALSE_START_STUN_MS;
         setStunned(true);
         setFalseStarted(true);
@@ -260,49 +360,6 @@ export function WebsiteHeroWarmup({
         setShakeKey((k) => k + 1);
         soundEngine.playStun(audioProfile);
         triggerHaptic('mistake', hapticsEnabled);
-        return;
-      }
-
-      if (statusRef.current !== 'running') {
-        if (letter === 'A') {
-          if (statusRef.current === 'done' && now - doneAtRef.current < 360) return;
-          clearAllTimers();
-          soundEngine.cancelResultSequence();
-          soundEngine.stopActiveVoice();
-          void soundEngine.preloadAllAudioReady();
-          startRef.current = now;
-          stunnedUntilRef.current = 0;
-          setStunned(false);
-          setFalseStarted(false);
-          setWrongLetter(null);
-          setWinner(null);
-          setFinishMs(null);
-          setIsNewBest(false);
-          setBotCursor(0);
-          setCursor(1);
-          cursorRef.current = 1;
-          setCombo(1);
-          comboRef.current = 1;
-          setRecentHitLetter('A');
-          setHitKey((k) => k + 1);
-          setElapsedMs(0);
-          statusRef.current = 'running';
-          setStatus('running');
-          soundEngine.playCountdownTick(0, audioProfile);
-          soundEngine.playKeyHit(0, audioProfile, now, 1);
-          if (fromPointer) triggerHaptic('hit', hapticsEnabled);
-          onRaceStart?.();
-          startBotRace(selectedBot.targetMs);
-        } else if (fromPointer) {
-          soundEngine.playStun(audioProfile);
-          setWrongLetter(letter);
-          setShakeKey((k) => k + 1);
-          triggerHaptic('mistake', hapticsEnabled);
-          const clearId = window.setTimeout(() => {
-            if (statusRef.current !== 'running') setWrongLetter(null);
-          }, 260);
-          timersRef.current.push(clearId);
-        }
         return;
       }
 
@@ -332,6 +389,7 @@ export function WebsiteHeroWarmup({
           setFinishMs(total);
           setWinner('player');
           setStatus('done');
+          setGoFlashActive(false);
           const prevBest = bestWarmupMsRef.current;
           const achievedNewBest = prevBest === null || total < prevBest;
           if (achievedNewBest) {
@@ -349,7 +407,7 @@ export function WebsiteHeroWarmup({
               wonDuel: true,
               lossDeckKey: 'website_warmup',
             },
-            gapMs: 260,
+            gapMs: 220,
             resumeLobbyAfter: false,
           });
         }
@@ -365,7 +423,7 @@ export function WebsiteHeroWarmup({
         triggerHaptic('mistake', hapticsEnabled);
       }
     },
-    [audioProfile, clearAllTimers, hapticsEnabled, onRaceStart, selectedBot.targetMs, startBotRace]
+    [audioProfile, clearAllTimers, hapticsEnabled, startCountdownRace]
   );
 
   useEffect(() => {
@@ -383,10 +441,8 @@ export function WebsiteHeroWarmup({
       }
       const letter = extractLetter(e.key);
       if (!letter) return;
-      if (statusRef.current === 'running' || statusRef.current === 'countdown' || letter === 'A') {
-        e.preventDefault();
-        handleLetterInput(letter, false);
-      }
+      e.preventDefault();
+      handleLetterInput(letter, false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -429,7 +485,7 @@ export function WebsiteHeroWarmup({
               data-testid="website-warmup-countdown-btn"
             >
               <Play className="h-3 w-3 fill-current" />
-              <span>3-2-1 Race</span>
+              <span>Start Race</span>
             </button>
           </div>
 
@@ -518,18 +574,23 @@ export function WebsiteHeroWarmup({
         </div>
 
         {/* Countdown, Prompt, or Result Strip */}
-        {status === 'countdown' ? (
+        {status === 'preparing' || status === 'countdown' ? (
           <div
             className="flex items-center justify-between rounded-2xl border border-amber-400/45 bg-amber-500/12 px-3.5 py-2"
             data-testid="website-warmup-countdown-banner"
           >
             <span className="text-xs font-extrabold text-amber-800 sm:text-sm dark:text-amber-200">
-              {falseStarted
-                ? 'False start! Hold steady until GO!'
-                : 'Hands ready — wait for GO!'}
+              {status === 'preparing'
+                ? 'Get ready — syncing voice countdown...'
+                : falseStarted
+                  ? 'False start! Wait for GO! (0.30s freeze)'
+                  : 'Wait for GO! Then type A → Z'}
             </span>
-            <span className="inline-flex h-8 min-w-[2.5rem] items-center justify-center rounded-xl bg-amber-500 px-2.5 font-mono text-base font-extrabold text-white shadow-xs">
-              {countdownStep > 0 ? countdownStep : 'GO!'}
+            <span
+              className="inline-flex h-8 min-w-[2.75rem] items-center justify-center rounded-xl bg-amber-500 px-2.5 font-mono text-base font-extrabold text-white shadow-xs"
+              data-testid="website-warmup-countdown-num"
+            >
+              {status === 'preparing' ? '…' : countdownLabel}
             </span>
           </div>
         ) : status === 'done' ? (
@@ -538,11 +599,11 @@ export function WebsiteHeroWarmup({
               <Trophy className={`h-4 w-4 ${winner === 'player' ? 'text-amber-500' : 'text-ink-3'}`} />
               {winner === 'player'
                 ? `${isNewBest ? 'NEW PB! ' : ''}You beat ${selectedBot.label} in ${formatMs(finishMs ?? elapsedMs)}!`
-                : `${selectedBot.label} edged you out — tap 3-2-1 or A to rematch!`}
+                : `${selectedBot.label} edged you out — tap any key for a rematch!`}
             </div>
             <div className="flex items-center gap-1.5">
               <button type="button" onClick={startCountdownRace} className="btn btn-secondary btn-sm">
-                Rematch 3-2-1
+                Rematch
               </button>
               <button type="button" onClick={onEnterGame} className="btn btn-primary btn-sm">
                 Play Real Match
@@ -554,10 +615,18 @@ export function WebsiteHeroWarmup({
           <div className="flex items-center justify-between px-1 text-xs font-bold text-ink-2">
             <span>
               {status === 'idle'
-                ? 'Tap 3-2-1 Race for voice countdown, or tap/type A right now!'
-                : `Next key: ${currentTarget}`}
+                ? 'Tap or press any letter to start the 3-2-1 countdown!'
+                : goFlashActive
+                  ? 'GO! Type A → Z as fast as you can!'
+                  : `Next key: ${currentTarget}`}
             </span>
-            <span className="font-mono text-lg font-extrabold text-accent">{currentTarget}</span>
+            <span
+              className={`font-mono text-lg font-extrabold ${
+                goFlashActive ? 'text-win' : 'text-accent'
+              }`}
+            >
+              {goFlashActive ? 'GO!' : currentTarget}
+            </span>
           </div>
         )}
 

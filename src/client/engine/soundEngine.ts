@@ -561,6 +561,43 @@ export class SoundEngine {
     return this.audioPreloadPromise;
   }
 
+  /**
+   * Ensures countdown SFX + voice manifest + countdown announcer sprite are decoded
+   * before scheduling a 3-2-1-GO countdown so "Three! Two! One! GO!" lands on exact beats.
+   * Safe-capped by timeoutMs so slow networks never stall a race start.
+   */
+  async ensureCountdownVoiceReady(timeoutMs = 1500): Promise<boolean> {
+    const work = (async () => {
+      await Promise.all([this.preloadAllAudioReady(), this.ensureVoiceManifestLoaded()]);
+      const ctx = this.ensureContext(true);
+      if (!ctx || !this.mix.voiceEnabled || this.mix.masterMuted) return true;
+      const entries = this.voiceManifest ?? [];
+      const pick =
+        entries.find(
+          (e) =>
+            e.category === 'countdown_3' &&
+            e.available &&
+            (!e.characterId || e.characterId === this.activeAnnouncerId)
+        ) ?? entries.find((e) => e.category === 'countdown_3' && e.available);
+      if (!pick) return true;
+      if (this.voiceBuffers.has(pick.file)) return true;
+      const isSprite = typeof pick.startMs === 'number';
+      const res = await this.fetchDecodeBuffer(ctx, pick.file, !isSprite);
+      if (res.buffer) {
+        this.voiceBuffers.set(pick.file, res.buffer);
+        return true;
+      }
+      return false;
+    })().catch(() => false);
+
+    return Promise.race([
+      work,
+      new Promise<boolean>((resolve) => {
+        globalThis.setTimeout(() => resolve(false), Math.max(250, timeoutMs));
+      }),
+    ]);
+  }
+
   getAudioClockSec(): number | null {
     return this.ctx ? this.ctx.currentTime : null;
   }
@@ -2618,6 +2655,27 @@ export class SoundEngine {
     this.preloadAfterFirstRace();
     this.setLobbyMusicWanted(false, 120);
 
+    const resolved = resolveResultVoicePriority(params.voice);
+    // Warm up the voice sprite(s) for this result category while the win/lose sting plays
+    // so the announcer/roaster/hype line lands immediately after the sting with zero dead air.
+    if (resolved && this.ctx && this.voiceManifest && this.mix.voiceEnabled && !this.mix.masterMuted) {
+      const ctxForPrefetch = this.ctx;
+      const files = new Set(
+        this.voiceManifest
+          .filter((e) => e.category === resolved.category && e.available)
+          .map((e) => e.file)
+      );
+      for (const file of files) {
+        if (!this.voiceBuffers.has(file)) {
+          void this.fetchDecodeBuffer(ctxForPrefetch, file, false)
+            .then((res) => {
+              if (res.buffer) this.voiceBuffers.set(file, res.buffer);
+            })
+            .catch(() => undefined);
+        }
+      }
+    }
+
     let stingPlayed = false;
     let scheduledVoiceAtSec: number | null = null;
     if (params.sting && this.isMusicAudible()) {
@@ -2649,7 +2707,6 @@ export class SoundEngine {
     }
 
     let voiceOutcome: VoicePlayOutcome | null = null;
-    const resolved = resolveResultVoicePriority(params.voice);
     if (resolved) {
       const opts = {
         ...(resolved.promotedTier ? { promotedTier: resolved.promotedTier } : {}),
