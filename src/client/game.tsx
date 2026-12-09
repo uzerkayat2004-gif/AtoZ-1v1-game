@@ -104,6 +104,44 @@ const QueueOverlay = lazy(() =>
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
+const WebsiteLandingView = lazy(() =>
+  import('./views/WebsiteLandingView').then((m) => ({ default: m.WebsiteLandingView }))
+);
+
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+};
+
+function isInstalledPwaApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const standaloneMq =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
+  const iosStandalone = Boolean(
+    (window.navigator as { standalone?: boolean }).standalone
+  );
+  const appParam = new URLSearchParams(window.location.search).get('app') === '1';
+  return standaloneMq || iosStandalone || appParam;
+}
+
+function shouldStartOnWebsite(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isInstalledPwaApp()) return false;
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (path.startsWith('/play')) return false;
+  const params = new URLSearchParams(window.location.search);
+  if (
+    params.has('join') ||
+    params.has('room') ||
+    params.has('c') ||
+    params.has('challenge') ||
+    params.has('friend')
+  ) {
+    return false;
+  }
+  return path === '/';
+}
 
 type ScreenState =
   | { kind: 'home' }
@@ -260,8 +298,61 @@ export function App() {
   const [cupStartingMatch, setCupStartingMatch] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [showWebsite, setShowWebsite] = useState<boolean>(() => shouldStartOnWebsite());
+  const [canInstallApp, setCanInstallApp] = useState(false);
+  const installPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const isIosBrowser =
+    typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent);
   const [screen, setScreen] = useState<ScreenState>({ kind: 'home' });
   const screenHistoryRef = useRef<ScreenState[]>([]);
+
+  // Register minimal PWA service worker & capture native Install App prompt
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    }
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      installPromptRef.current = e as BeforeInstallPromptEvent;
+      setCanInstallApp(true);
+    };
+    const onAppInstalled = () => {
+      installPromptRef.current = null;
+      setCanInstallApp(false);
+    };
+    const onPopState = () => {
+      if (isInstalledPwaApp()) {
+        setShowWebsite(false);
+        return;
+      }
+      setShowWebsite(shouldStartOnWebsite());
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
+
+  const handleInstallApp = useCallback(async () => {
+    const promptEvt = installPromptRef.current;
+    if (!promptEvt) return;
+    try {
+      await promptEvt.prompt();
+      const choice = await promptEvt.userChoice;
+      if (choice.outcome === 'accepted') {
+        installPromptRef.current = null;
+        setCanInstallApp(false);
+        showToast('AtoZ 1v1 app installed! Open it from your home screen to launch straight into the game.');
+      }
+    } catch {
+      // Ignore canceled install prompt
+    }
+  }, []);
 
   useEffect(() => {
     if (screen.kind !== 'arena') {
@@ -288,12 +379,35 @@ export function App() {
   }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
+  const handleCloseHowToPlay = useCallback(() => setHowToPlayOpen(false), []);
   const [countryPickerOpen, setCountryPickerOpen] = useState(false);
   const [pendingRankedQueue, setPendingRankedQueue] = useState(false);
   const [activeQueue, setActiveQueue] = useState<QueueType | null>(null);
   const [voiceCaption, setVoiceCaption] = useState<ActiveVoiceCaption | null>(null);
   const [initialUrlTokens] = useState(() => readInitialUrlAndShareTokens());
   const [friendOpen, setFriendOpen] = useState(false);
+
+  const handleEnterAppFromWebsite = useCallback(
+    (target?: { tab?: ShellNavTab | undefined; action?: 'friend' | 'sprint' | 'ranked' | 'dojo' | undefined }) => {
+      soundEngine.unlockFromGesture();
+      setShowWebsite(false);
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/play')) {
+        try {
+          window.history.pushState({}, '', '/play');
+        } catch {
+          // ignore history errors
+        }
+      }
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      if (target?.tab) {
+        setHomeTab(target.tab);
+      }
+      if (target?.action === 'friend') {
+        setFriendOpen(true);
+      }
+    },
+    []
+  );
   const [autoCreateFriendRoom, setAutoCreateFriendRoom] = useState(false);
   const [refreshingBoards, setRefreshingBoards] = useState(false);
   const [lastDojo, setLastDojo] = useState<{
@@ -575,9 +689,9 @@ export function App() {
     }
   }, [init]);
 
-  // First-ever visit: play the 10-second welcome explaining AtoZ once ever on first gesture (unless click already triggered an explainer/race)
+  // First-ever visit: play the 10-second welcome explaining AtoZ once ever on first gesture (once inside the playable game)
   useEffect(() => {
-    if (!init || screen.kind !== 'home' || welcomeTriggeredRef.current) return;
+    if (showWebsite || !init || screen.kind !== 'home' || welcomeTriggeredRef.current) return;
     const seenInServer = Boolean(init.voiceState?.welcomeSeen);
     let seenLocal: boolean;
     try {
@@ -611,7 +725,7 @@ export function App() {
       window.removeEventListener('touchstart', triggerOnce, { capture: true });
       window.removeEventListener('keydown', triggerOnce, { capture: true });
     };
-  }, [init, markWelcomeSeenEverywhere, screen.kind]);
+  }, [init, markWelcomeSeenEverywhere, screen.kind, showWebsite]);
 
   const refreshCup = useCallback(async (dayKey?: string) => {
     setCupLoading(true);
@@ -1756,6 +1870,26 @@ export function App() {
     [handleLiveMatchFound]
   );
 
+  if (showWebsite) {
+    return (
+      <div className="dot-matrix relative min-h-dvh overflow-x-clip bg-[var(--color-bg)] text-ink">
+        <AmbientAlphabetBg theme={theme} hidden={!settings.showAmbientBg} />
+        <Suspense fallback={<div className="min-h-dvh bg-[var(--color-bg)]" />}>
+          <WebsiteLandingView
+            theme={theme}
+            audioProfile={audioProfile}
+            hapticsEnabled={settings.hapticsEnabled ?? true}
+            onToggleTheme={toggleTheme}
+            onEnterApp={handleEnterAppFromWebsite}
+            canInstallApp={canInstallApp}
+            isIosBrowser={isIosBrowser}
+            onInstallApp={handleInstallApp}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+
   if (loading && !init) {
     return (
       <div className="dot-matrix flex min-h-dvh flex-col items-center justify-center gap-3 bg-[var(--color-bg)] text-ink">
@@ -2469,7 +2603,7 @@ export function App() {
         <Suspense fallback={null}>
           <HowToPlayModal
             open={howToPlayOpen}
-            onClose={() => setHowToPlayOpen(false)}
+            onClose={handleCloseHowToPlay}
             daily={init.daily}
             twist={init.twistStatus.twist}
           />

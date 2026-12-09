@@ -1,0 +1,568 @@
+import { useCallback, useRef, useState } from 'react';
+import { motion, useMotionValueEvent, useScroll, useSpring, useTransform } from 'framer-motion';
+import {
+  ArrowRight,
+  Bot,
+  CalendarDays,
+  Download,
+  Flame,
+  Link2,
+  Moon,
+  Smartphone,
+  Sparkles,
+  Sun,
+  Swords,
+  Timer,
+  Trophy,
+  Zap,
+} from 'lucide-react';
+import { TIERS } from '../../shared/elo';
+import type { AudioProfile, ThemeMode } from '../../shared/types';
+import type { ShellNavTab } from './HomeView';
+import { LiveDuelPreview } from '../components/LiveDuelPreview';
+import { TierBadge } from '../components/TierBadge';
+import { TiltGlassCard } from '../components/TiltGlassCard';
+import { WebsiteHeroWarmup } from '../components/WebsiteHeroWarmup';
+
+export type WebsiteLaunchTarget = {
+  tab?: ShellNavTab | undefined;
+  action?: 'friend' | 'sprint' | 'ranked' | 'dojo' | undefined;
+};
+
+type WebsiteLandingViewProps = {
+  theme: ThemeMode;
+  audioProfile: AudioProfile;
+  hapticsEnabled: boolean;
+  onToggleTheme: () => void;
+  onEnterApp: (target?: WebsiteLaunchTarget) => void;
+  canInstallApp: boolean;
+  isIosBrowser: boolean;
+  onInstallApp: () => Promise<void>;
+};
+
+const REVEAL = {
+  initial: { opacity: 0, y: 20 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, amount: 0.15 },
+  transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] as const },
+};
+
+function BrandLogo() {
+  return (
+    <span className="group inline-flex items-center gap-2">
+      <span className="relative flex h-8 items-center rounded-xl border border-[#8E82FF] border-b-[3px] border-b-[#3A2CD4] bg-gradient-to-b from-[#7E70FF] to-[#5B4CFF] px-2 font-mono text-xs font-extrabold tracking-tight text-white shadow-[0_6px_16px_-3px_rgba(91,76,255,0.45),inset_0_1.5px_0_rgba(255,255,255,0.42)] dark:border-[#F7CBA9] dark:border-b-[#9A5C34] dark:from-[#F2B78E] dark:to-[#E49D70] dark:text-[#1B130C]">
+        A→Z
+      </span>
+      <span className="flex items-baseline gap-1">
+        <span className="text-base font-extrabold tracking-tight text-ink sm:text-[17px]">
+          AtoZ
+        </span>
+        <span className="rounded-md bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-accent dark:bg-[#EBA87B]/18 dark:text-[#F5DFC9]">
+          1v1
+        </span>
+      </span>
+    </span>
+  );
+}
+
+export function WebsiteLandingView({
+  theme,
+  audioProfile,
+  hapticsEnabled,
+  onToggleTheme,
+  onEnterApp,
+  canInstallApp,
+  isIosBrowser,
+  onInstallApp,
+}: WebsiteLandingViewProps) {
+  const [isTyping, setIsTyping] = useState(false);
+  const [iosTipOpen, setIosTipOpen] = useState(false);
+  const [stageOffscreen, setStageOffscreen] = useState(false);
+
+  const heroFlowRef = useRef<HTMLDivElement>(null);
+  const zoomTrackRef = useRef<HTMLElement>(null);
+
+  const { scrollYProgress } = useScroll({
+    target: heroFlowRef,
+    offset: ['start 80px', 'end end'],
+  });
+
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 240,
+    damping: 32,
+    mass: 0.35,
+  });
+
+  useMotionValueEvent(scrollYProgress, 'change', () => {
+    const track = zoomTrackRef.current;
+    if (track) {
+      setStageOffscreen(track.getBoundingClientRect().bottom < 120);
+    }
+  });
+
+  const kbScale = useTransform(smoothProgress, [0, 0.45, 1], [0.92, 1.0, 0.99]);
+
+  const handleInstallClick = useCallback(() => {
+    if (canInstallApp) {
+      void onInstallApp();
+      return;
+    }
+    setIosTipOpen((v) => !v);
+  }, [canInstallApp, onInstallApp]);
+
+  return (
+    <div
+      className="relative z-10 min-h-dvh overflow-x-clip pb-12"
+      data-testid="website-landing-view"
+    >
+      {/* Floating Glass Pill Navbar */}
+      <header className="sticky top-3 z-30 px-3 sm:top-4 sm:px-6">
+        <div className="glass-dock mx-auto flex h-14 max-w-[1100px] items-center justify-between gap-2 rounded-full px-3 sm:h-16 sm:px-4">
+          <div className="flex items-center gap-2.5 pl-0.5">
+            <BrandLogo />
+            <span
+              aria-hidden="true"
+              className="hidden h-4 w-[1px] bg-slate-200/90 dark:bg-white/10 md:block"
+            />
+            <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/90 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-500/12 dark:text-emerald-300 md:inline-flex">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+              LIVE
+            </span>
+          </div>
+
+          <nav className="hidden items-center gap-1 rounded-full border border-slate-200/85 bg-slate-100/85 p-1 text-xs font-bold dark:border-white/8 dark:bg-[#141312] md:flex">
+            <button
+              type="button"
+              onClick={() => onEnterApp({ tab: 'today' })}
+              className="cursor-pointer rounded-full px-3.5 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
+            >
+              Daily Arena
+            </button>
+            <button
+              type="button"
+              onClick={() => onEnterApp({ tab: 'modes' })}
+              className="cursor-pointer rounded-full px-3.5 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
+            >
+              Modes
+            </button>
+            <button
+              type="button"
+              onClick={() => onEnterApp({ tab: 'rankings' })}
+              className="cursor-pointer rounded-full px-3.5 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
+            >
+              Rankings
+            </button>
+          </nav>
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={handleInstallClick}
+              className="hidden cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-white/85 px-3 py-1.5 text-xs font-extrabold text-ink transition hover:border-accent hover:text-accent sm:inline-flex dark:border-white/12 dark:bg-[#262522] dark:text-[#F5F2EB]"
+              data-testid="website-nav-install-btn"
+            >
+              <Download className="h-3.5 w-3.5 text-accent" />
+              <span>Install App</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="btn btn-ghost btn-sm px-2"
+              aria-label="Toggle theme"
+              title="Toggle theme"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => onEnterApp({ tab: 'today' })}
+              className="btn btn-primary btn-sm px-3.5 sm:px-4"
+              data-testid="website-nav-play-btn"
+            >
+              <span>Play Now</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* 1. HERO + INTERACTIVE WARMUP KEYBOARD STAGE */}
+      <div ref={heroFlowRef} className="relative">
+        <div
+          className={`mx-auto max-w-3xl space-y-5 px-4 pb-6 pt-10 text-center transition-opacity sm:space-y-6 sm:px-6 sm:pb-8 sm:pt-14 ${
+            isTyping ? 'opacity-45' : ''
+          }`}
+        >
+          <motion.div
+            initial={{ opacity: 0, y: -10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+            className="inline-flex items-center gap-2 rounded-full border-2 border-white bg-white/92 px-3.5 py-1 text-xs font-bold text-slate-800 shadow-[0_6px_20px_-6px_rgba(91,76,255,0.25)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1E1D1B] dark:text-[#F5F2EB] dark:shadow-xs"
+          >
+            <Flame className="h-3.5 w-3.5 text-[#F59E0B]" />
+            Free Web &amp; Mobile Game · Live 1v1 Alphabet Racing
+          </motion.div>
+
+          <motion.h1
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.06, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            className="text-3xl font-extrabold tracking-tight text-ink sm:text-5xl sm:leading-[1.08] lg:text-[4rem]"
+          >
+            Type A to Z <span className="playful-gradient-text">faster than your rival.</span>
+          </motion.h1>
+
+          <motion.p
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.12, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            className="mx-auto max-w-xl text-sm font-medium leading-relaxed text-ink-2 sm:text-base"
+          >
+            26 letters. Split-second battles. Play Daily Solo, live 1v1 duels, Boss Twists,
+            Gremlin Troll pranks, and 24-hour Daily Cups on phone, tablet, or desktop.
+          </motion.p>
+
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.18, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            className="flex flex-wrap items-center justify-center gap-3 pt-1"
+          >
+            <button
+              type="button"
+              onClick={() => onEnterApp({ tab: 'today' })}
+              className="btn btn-primary btn-lg"
+              data-testid="website-hero-play-btn"
+            >
+              Play Now
+              <ArrowRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onEnterApp({ tab: 'modes', action: 'friend' })}
+              className="btn btn-secondary btn-lg"
+              data-testid="website-hero-friend-btn"
+            >
+              Duel a Friend
+            </button>
+          </motion.div>
+
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={handleInstallClick}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-3.5 py-1.5 text-xs font-extrabold text-accent transition hover:bg-accent/18"
+              data-testid="website-hero-install-btn"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span>Download Phone App (Opens Straight Into Game)</span>
+            </button>
+            {iosTipOpen && (
+              <p
+                className="mx-auto mt-2 max-w-md rounded-xl border border-line bg-white/90 px-3 py-2 text-xs font-semibold text-ink-2 shadow-xs dark:bg-[#1E1D1B]"
+                data-testid="website-install-tip"
+              >
+                {isIosBrowser
+                  ? 'On iPhone / iPad Safari: tap the Share button (↑) at the bottom, then tap "Add to Home Screen". The installed icon opens straight into the playable game!'
+                  : 'In Chrome / Edge: open the browser menu (⋮) and tap "Install app" or "Add to Home screen". The installed icon opens straight into the playable game!'}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Interactive Warmup Keyboard Stage */}
+        <section ref={zoomTrackRef} className="mx-auto max-w-[960px] px-3 pb-14 pt-2 sm:px-6 sm:pb-20">
+          <motion.div style={{ scale: kbScale }} className="relative z-10 w-full will-change-transform">
+            <WebsiteHeroWarmup
+              disabled={stageOffscreen}
+              audioProfile={audioProfile}
+              hapticsEnabled={hapticsEnabled}
+              onEnterGame={() => onEnterApp({ tab: 'today' })}
+              onActiveChange={setIsTyping}
+            />
+          </motion.div>
+        </section>
+      </div>
+
+      {/* 2. THREE SIMPLE RULES + LIVE BROADCAST PREVIEW */}
+      <section className="band-sky py-14 sm:py-20">
+        <motion.div
+          {...REVEAL}
+          className="mx-auto grid max-w-5xl grid-cols-1 items-center gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:gap-10"
+        >
+          <div className="space-y-5 lg:col-span-5">
+            <div className="space-y-1.5">
+              <div className="eyebrow">How it works</div>
+              <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+                Three simple rules.
+              </h2>
+              <p className="text-sm font-medium leading-relaxed text-ink-2">
+                Every round finishes in seconds — clean rhythm beats mashing keys.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div className="card flex items-center justify-between gap-3 rounded-2xl p-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-indigo-100 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-accent dark:bg-[#EBA87B]/18 dark:text-[#F5DFC9]">
+                      01
+                    </span>
+                    <span className="text-sm font-extrabold text-ink">Wait for GO</span>
+                  </div>
+                  <p className="mt-1 text-xs font-medium text-ink-2">
+                    Jumping early freezes you for 0.30s.
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1 rounded-xl border border-indigo-100 bg-indigo-50/80 px-2.5 py-1.5 dark:border-white/8 dark:bg-[#262522]">
+                  <span className="h-2 w-2 rounded-full bg-amber-400" />
+                  <span className="h-2 w-2 rounded-full bg-amber-400" />
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                  <span className="ml-0.5 font-mono text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                    GO!
+                  </span>
+                </div>
+              </div>
+
+              <div className="card flex items-center justify-between gap-3 rounded-2xl p-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-rose-100 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-danger dark:bg-rose-500/22 dark:text-rose-300">
+                      02
+                    </span>
+                    <span className="text-sm font-extrabold text-ink">Stay accurate</span>
+                  </div>
+                  <p className="mt-1 text-xs font-medium text-ink-2">
+                    One wrong key freezes you for 0.25s.
+                  </p>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-rose-100 px-2.5 py-1 font-mono text-[11px] font-extrabold text-danger dark:bg-rose-500/20 dark:text-rose-300">
+                  <Zap className="h-3 w-3" />
+                  0.25s
+                </span>
+              </div>
+
+              <div className="card flex items-center justify-between gap-3 rounded-2xl p-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-emerald-700 dark:bg-emerald-500/22 dark:text-emerald-300">
+                      03
+                    </span>
+                    <span className="text-sm font-extrabold text-ink">Climb global boards</span>
+                  </div>
+                  <p className="mt-1 text-xs font-medium text-ink-2">
+                    Every run is server-verified for World &amp; Country ranks.
+                  </p>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] font-extrabold text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/12 dark:text-emerald-300">
+                  <Trophy className="h-3 w-3 text-[#F59E0B]" />
+                  ELO
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7">
+            <LiveDuelPreview />
+          </div>
+        </motion.div>
+      </section>
+
+      {/* 3. GAME MODES BENTO */}
+      <section className="py-14 sm:py-20">
+        <motion.div {...REVEAL} className="mx-auto max-w-5xl space-y-8 px-4 sm:px-6">
+          <div className="space-y-1.5">
+            <div className="eyebrow">Game Modes</div>
+            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              Six ways to race every day.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <TiltGlassCard onClick={() => onEnterApp({ tab: 'today' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                  <CalendarDays className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">Daily Grand Slam</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    Fresh daily rules across Solo, 1v1, Boss Twists, and Gremlin Troll pranks.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+
+            <TiltGlassCard onClick={() => onEnterApp({ tab: '1v1', action: 'ranked' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 text-accent">
+                  <Swords className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">Live Ranked 1v1</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    Real-time Best-of-3 duels with Elo ratings and World &amp; Country ladders.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+
+            <TiltGlassCard onClick={() => onEnterApp({ tab: 'modes', action: 'friend' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/15 text-danger">
+                  <Link2 className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">Friend Duel &amp; Challenges</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    Share a room code or challenge link — friends jump straight into the race.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+
+            <TiltGlassCard onClick={() => onEnterApp({ tab: 'cup' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
+                  <Trophy className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">24-Hour Daily Cup</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    GSL group stage + Bo3 playoffs &amp; Bo5 Grand Final tournament every day.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+
+            <TiltGlassCard onClick={() => onEnterApp({ tab: 'modes', action: 'dojo' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-win">
+                  <Bot className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">Bot Dojo &amp; Solo Sprint</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    Train against 7 tiered bots from Bronze to Grandmaster or chase your PB ghost.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+
+            <TiltGlassCard onClick={() => onEnterApp({ tab: 'today' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/15 text-purple-500">
+                  <Sparkles className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">7-Actor Voice Cast</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    Live studio announcers, roasters, hype callouts, and custom soundtrack loops.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+          </div>
+        </motion.div>
+      </section>
+
+      {/* 4. 7 COMPETITIVE TIERS */}
+      <section className="band-lavender py-14 sm:py-20">
+        <motion.div {...REVEAL} className="mx-auto max-w-5xl space-y-6 px-4 sm:px-6">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="eyebrow">Competitive Ladder</div>
+              <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+                7 Competitive Tiers.
+              </h2>
+              <p className="text-sm font-medium text-ink-2">
+                Climb from Bronze to Grandmaster across Country, Continent, and World leaderboards.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onEnterApp({ tab: 'rankings' })}
+              className="btn btn-secondary btn-sm"
+            >
+              View Live Rankings
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="card rounded-3xl p-5 sm:p-6">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+              {TIERS.map((tier) => (
+                <div
+                  key={tier.name}
+                  className="flex flex-col items-start rounded-2xl border border-slate-200/80 bg-white/85 px-3 py-3 dark:border-white/8 dark:bg-[#262522]"
+                >
+                  <TierBadge tier={tier.name} size="xs" />
+                  <div className="mt-2 font-mono text-xs font-bold text-ink-3">{tier.minElo}+</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </motion.div>
+      </section>
+
+      {/* 5. FINAL CTA + INSTALL PHONE APP + FOOTER */}
+      <section className="pt-14 sm:pt-20">
+        <div className="mx-auto max-w-5xl space-y-12 px-4 sm:px-6">
+          <div className="relative overflow-hidden rounded-3xl border-2 border-white bg-gradient-to-r from-[#5B4CFF] via-[#4F46E5] to-[#0EA5E9] p-7 text-white shadow-[0_8px_0_#3730A3,0_28px_60px_-14px_rgba(91,76,255,0.45)] dark:border-white/10 dark:from-[#262420] dark:via-[#211F1C] dark:to-[#1C1A18] dark:shadow-[0_20px_50px_-14px_rgba(0,0,0,0.75)] sm:p-11">
+            <div className="relative z-10 flex flex-col items-center justify-between gap-6 text-center sm:flex-row sm:text-left">
+              <div className="space-y-2">
+                <div className="font-mono text-xs font-bold uppercase tracking-widest text-indigo-100 dark:text-[#EBA87B]">
+                  Enter the Arena
+                </div>
+                <h2 className="text-2xl font-extrabold tracking-tight text-white dark:text-[#F5F2EB] sm:text-4xl">
+                  Ready for Round 1?
+                </h2>
+                <p className="text-sm font-medium text-indigo-100 dark:text-[#A6A096]">
+                  Jump in instantly as a guest — or install the app on your phone to launch straight into the game.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onEnterApp({ tab: 'today' })}
+                  className="btn btn-secondary btn-lg shrink-0"
+                  data-testid="website-footer-play-btn"
+                >
+                  <Timer className="h-4 w-4" />
+                  Play Now
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/90 pt-6 text-xs font-semibold text-ink-2 dark:border-white/10 sm:text-sm">
+            <BrandLogo />
+            <div className="flex flex-wrap items-center gap-5">
+              <button
+                type="button"
+                onClick={() => onEnterApp({ tab: 'today' })}
+                className="cursor-pointer transition hover:text-ink"
+              >
+                Play
+              </button>
+              <button
+                type="button"
+                onClick={() => onEnterApp({ tab: 'rankings' })}
+                className="cursor-pointer transition hover:text-ink"
+              >
+                Rankings
+              </button>
+              <a href="/privacy.html" className="transition hover:text-ink">
+                Privacy
+              </a>
+              <a href="/terms.html" className="transition hover:text-ink">
+                Terms
+              </a>
+            </div>
+          </footer>
+        </div>
+      </section>
+    </div>
+  );
+}

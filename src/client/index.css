@@ -442,6 +442,43 @@ html.dark {
     background-image: radial-gradient(rgba(245, 230, 211, 0.05) 1px, transparent 1px);
   }
 
+  .band-sky {
+    background: linear-gradient(
+      180deg,
+      rgba(224, 235, 255, 0.72) 0%,
+      rgba(235, 245, 255, 0.76) 50%,
+      rgba(237, 233, 254, 0.62) 100%
+    );
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1.5px solid rgba(255, 255, 255, 0.95);
+    border-bottom: 1.5px solid rgba(255, 255, 255, 0.95);
+  }
+  html.dark .band-sky {
+    background: #181715;
+    backdrop-filter: none;
+    border-top: 1px solid rgba(255, 246, 235, 0.07);
+    border-bottom: 1px solid rgba(255, 246, 235, 0.07);
+  }
+
+  .band-lavender {
+    background: linear-gradient(
+      180deg,
+      rgba(238, 234, 255, 0.7) 0%,
+      rgba(230, 249, 243, 0.66) 100%
+    );
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1.5px solid rgba(255, 255, 255, 0.95);
+    border-bottom: 1.5px solid rgba(255, 255, 255, 0.95);
+  }
+  html.dark .band-lavender {
+    background: #171614;
+    backdrop-filter: none;
+    border-top: 1px solid rgba(255, 246, 235, 0.07);
+    border-bottom: 1px solid rgba(255, 246, 235, 0.07);
+  }
+
   .playful-gradient-text {
     background: linear-gradient(135deg, #5B4CFF 0%, #0EA5E9 52%, #10B981 100%);
     -webkit-background-clip: text;

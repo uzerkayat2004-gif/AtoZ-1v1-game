@@ -17,6 +17,28 @@ import type { DailyMetadata, TwistSpec } from '../../shared/types';
 import { soundEngine } from '../engine/soundEngine';
 
 const OVERVIEW_AUDIO_SRC = '/audio/voice/how-to-play-overview.mp3';
+let cachedOverviewBlobUrl: string | null = null;
+let overviewBlobPromise: Promise<string> | null = null;
+
+async function getOverviewAudioUrl(): Promise<string> {
+  if (cachedOverviewBlobUrl) return cachedOverviewBlobUrl;
+  if (!overviewBlobPromise) {
+    overviewBlobPromise = fetch(OVERVIEW_AUDIO_SRC)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.blob();
+      })
+      .then((blob) => {
+        cachedOverviewBlobUrl = URL.createObjectURL(blob);
+        return cachedOverviewBlobUrl;
+      })
+      .catch(() => {
+        overviewBlobPromise = null;
+        return OVERVIEW_AUDIO_SRC;
+      });
+  }
+  return overviewBlobPromise;
+}
 const OVERVIEW_TRANSCRIPT =
   "Welcome to AtoZ 1v1! Here is how to play in twenty seconds. When the countdown hits GO, race through the alphabet from A to Z as fast as you can — using your physical keyboard on desktop, or tapping the on-screen keys on your phone or tablet. Watch out for wrong keys: every mistake freezes you for a quarter second, and Mirror or Blackout rounds use on-screen keys only. Play Today's Daily Solo and 1v1, battle Boss Twists and Gremlin Troll pranks, enter the 24-hour Daily Cup, or challenge friends live with a room link. Ready? Jump in and set your fastest time!";
 
@@ -37,7 +59,13 @@ type HowToPlayModalProps = {
 
 export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   const [isPlaying, setIsPlaying] = useState(false);
+  const [loadingAudio, setLoadingAudio] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(41);
   const [audioError, setAudioError] = useState<string | null>(null);
@@ -54,13 +82,14 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
     soundEngine.setExternalVoiceDucking(false);
   }, []);
 
+  // Only bind Escape and clean up when `open` changes — NEVER on parent re-renders!
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         stopOverviewAudio();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -73,7 +102,37 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
       }
       soundEngine.setExternalVoiceDucking(false);
     };
-  }, [open, onClose, stopOverviewAudio]);
+  }, [open, stopOverviewAudio]);
+
+  // Warm the in-memory Blob URL as soon as the modal opens (still lazy — never loaded at app startup!)
+  // so tapping Listen calls el.play() synchronously inside the iOS Safari / Android touch gesture.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getOverviewAudioUrl().then((url) => {
+      if (cancelled) return;
+      const el = audioRef.current;
+      if (el && !el.src && el.paused) {
+        el.src = url;
+        el.dataset.blobLoaded = '1';
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const ensureAudioReadySyncOrFallback = useCallback((el: HTMLAudioElement): void => {
+    if (el.dataset.blobLoaded === '1' && el.src) return;
+    if (cachedOverviewBlobUrl) {
+      el.src = cachedOverviewBlobUrl;
+      el.dataset.blobLoaded = '1';
+      return;
+    }
+    if (!el.src) {
+      el.src = OVERVIEW_AUDIO_SRC;
+    }
+  }, []);
 
   const handleTogglePlay = useCallback(async () => {
     const el = audioRef.current;
@@ -92,15 +151,19 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
     el.volume = mix.masterMuted ? 0 : Math.max(0.15, Math.min(1, mix.voiceVolume));
     soundEngine.stopActiveVoice();
     soundEngine.setExternalVoiceDucking(true);
+    ensureAudioReadySyncOrFallback(el);
     try {
+      setLoadingAudio(true);
       await el.play();
       setIsPlaying(true);
     } catch {
       soundEngine.setExternalVoiceDucking(false);
       setIsPlaying(false);
       setAudioError('Audio could not start — check your device sound or read the guide below.');
+    } finally {
+      setLoadingAudio(false);
     }
-  }, [isPlaying]);
+  }, [ensureAudioReadySyncOrFallback, isPlaying]);
 
   const handleReplay = useCallback(async () => {
     const el = audioRef.current;
@@ -109,19 +172,23 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
     soundEngine.unlockFromGesture();
     const mix = soundEngine.getMix();
     el.volume = mix.masterMuted ? 0 : Math.max(0.15, Math.min(1, mix.voiceVolume));
-    el.currentTime = 0;
-    setCurrentTime(0);
     soundEngine.stopActiveVoice();
     soundEngine.setExternalVoiceDucking(true);
+    ensureAudioReadySyncOrFallback(el);
     try {
+      setLoadingAudio(true);
+      el.currentTime = 0;
+      setCurrentTime(0);
       await el.play();
       setIsPlaying(true);
     } catch {
       soundEngine.setExternalVoiceDucking(false);
       setIsPlaying(false);
       setAudioError('Audio could not start — check your device sound or read the guide below.');
+    } finally {
+      setLoadingAudio(false);
     }
-  }, []);
+  }, [ensureAudioReadySyncOrFallback]);
 
   const handleSeek = useCallback((nextSec: number) => {
     const el = audioRef.current;
@@ -179,8 +246,8 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
           >
             <audio
               ref={audioRef}
-              src={OVERVIEW_AUDIO_SRC}
               preload="none"
+              playsInline
               onLoadedMetadata={(e) => {
                 const dur = e.currentTarget.duration;
                 if (Number.isFinite(dur) && dur > 0) setDuration(dur);
@@ -191,9 +258,11 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
                 setCurrentTime(0);
                 soundEngine.setExternalVoiceDucking(false);
               }}
-              onPause={() => {
-                setIsPlaying(false);
-                soundEngine.setExternalVoiceDucking(false);
+              onPause={(e) => {
+                if (!e.currentTarget.ended) {
+                  setIsPlaying(false);
+                  soundEngine.setExternalVoiceDucking(false);
+                }
               }}
               onError={() => {
                 setIsPlaying(false);
@@ -223,12 +292,15 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={loadingAudio}
                   onClick={() => void handleTogglePlay()}
                   className="btn btn-primary btn-sm gap-1.5 px-3"
                   data-testid="how-to-play-audio-toggle"
                 >
                   {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                  <span>{isPlaying ? 'Pause' : currentTime > 0 ? 'Resume' : 'Listen'}</span>
+                  <span>
+                    {loadingAudio ? 'Loading...' : isPlaying ? 'Pause' : currentTime > 0 ? 'Resume' : 'Listen'}
+                  </span>
                 </button>
                 <button
                   type="button"

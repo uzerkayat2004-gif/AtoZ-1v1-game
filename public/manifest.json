@@ -1,8 +1,10 @@
 {
-  "name": "AtoZ 1v1 — Alphabet Speed-Racing",
+  "id": "/play",
+  "name": "AtoZ 1v1",
   "short_name": "AtoZ 1v1",
   "description": "Race A to Z across daily challenges, Boss Twists, Gremlin Troll pranks, Daily Cups, and live 1v1 duels.",
-  "start_url": "/",
+  "start_url": "/play?app=1",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#141312",
   "theme_color": "#5B4CFF",
