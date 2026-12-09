@@ -1,0 +1,235 @@
+import { DurableObject } from 'cloudflare:workers';
+import { FRIEND_ROOM_CONFIG } from '../../src/shared/config';
+import type { FriendRoom, MatchState, QueueParticipant } from '../../src/shared/types';
+import {
+  MAX_WS_FOULS,
+  MAX_WS_FRAME_BYTES,
+  internalJson,
+  readBoundedJson,
+  verifyPlayerToken,
+} from './security';
+import type { Env, MatchInitPayload, RoomInitPayload, WsClientMsg, WsServerMsg } from './types';
+
+type RoomWsAttachment = {
+  userId: string | null;
+  fouls: number;
+};
+
+export class RoomDO extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+  }
+
+  private async loadRoom(): Promise<FriendRoom | null> {
+    const room = await this.ctx.storage.get<FriendRoom>('room');
+    if (!room) return null;
+    if (room.expiresAt && Date.now() > room.expiresAt) {
+      await this.ctx.storage.deleteAll();
+      return null;
+    }
+    return room;
+  }
+
+  private broadcast(msg: WsServerMsg): void {
+    const raw = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta = ws.deserializeAttachment() as RoomWsAttachment | null;
+      if (!meta?.userId) continue;
+      try {
+        ws.send(raw);
+      } catch {
+        // Ignore broken sockets
+      }
+    }
+  }
+
+  override async alarm(): Promise<void> {
+    const room = await this.ctx.storage.get<FriendRoom>('room');
+    if (room?.expiresAt && Date.now() >= room.expiresAt) {
+      await this.ctx.storage.deleteAll();
+    }
+  }
+
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const meta = (ws.deserializeAttachment() as RoomWsAttachment | null) ?? {
+      userId: null,
+      fouls: 0,
+    };
+    const byteLen =
+      typeof message === 'string' ? new TextEncoder().encode(message).byteLength : message.byteLength;
+    if (byteLen > MAX_WS_FRAME_BYTES || typeof message !== 'string') {
+      meta.fouls += 1;
+      ws.serializeAttachment(meta);
+      if (meta.fouls >= MAX_WS_FOULS) ws.close(1008, 'invalid_frame');
+      return;
+    }
+
+    let parsed: WsClientMsg;
+    try {
+      parsed = JSON.parse(message) as WsClientMsg;
+    } catch {
+      meta.fouls += 1;
+      ws.serializeAttachment(meta);
+      if (meta.fouls >= MAX_WS_FOULS) ws.close(1008, 'invalid_json');
+      return;
+    }
+
+    if (parsed.type === 'ping') {
+      ws.send(JSON.stringify({ type: 'pong', serverNow: Date.now() } satisfies WsServerMsg));
+      return;
+    }
+
+    if (parsed.type === 'auth') {
+      const claims = await verifyPlayerToken(parsed.token, this.env);
+      if (!claims) {
+        ws.close(1008, 'unauthorized');
+        return;
+      }
+      meta.userId = claims.userId;
+      ws.serializeAttachment(meta);
+      ws.send(JSON.stringify({ type: 'authed', userId: claims.userId, serverNow: Date.now() } satisfies WsServerMsg));
+
+      const room = await this.loadRoom();
+      if (room) {
+        ws.send(JSON.stringify({ type: 'room', room, serverNow: Date.now() } satisfies WsServerMsg));
+        if (room.matchId) {
+          const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(room.matchId));
+          const mRes = await matchStub.fetch('http://do/state');
+          if (mRes.ok) {
+            const { match } = (await mRes.json()) as { match: MatchState };
+            ws.send(JSON.stringify({ type: 'matched', match, serverNow: Date.now() } satisfies WsServerMsg));
+          }
+        }
+      }
+    }
+  }
+
+  override async webSocketClose(ws: WebSocket): Promise<void> {
+    try {
+      ws.close();
+    } catch {
+      // Ignore already-closed sockets
+    }
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/ws' && request.headers.get('Upgrade') === 'websocket') {
+      const pair = new WebSocketPair();
+      const [client, server] = [pair[0], pair[1]];
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ userId: null, fouls: 0 } satisfies RoomWsAttachment);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (url.pathname === '/init' && request.method === 'POST') {
+      const parsed = await readBoundedJson<RoomInitPayload>(request);
+      if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);
+
+      const existing = await this.loadRoom();
+      if (existing && existing.host.userId !== parsed.data.host.userId) {
+        return internalJson({ error: 'Room code collision; retrying cleanly.' }, 409);
+      }
+
+      const now = Date.now();
+      const expiresAt = now + FRIEND_ROOM_CONFIG.ttlSec * 1000;
+      const room: FriendRoom = {
+        code: parsed.data.code,
+        host: parsed.data.host,
+        sequenceMode: parsed.data.sequenceMode,
+        seriesFormat: parsed.data.seriesFormat,
+        matchId: null,
+        createdAt: now,
+        expiresAt,
+        ...(parsed.data.taunts ? { taunts: parsed.data.taunts } : {}),
+      };
+      await this.ctx.storage.put('room', room);
+      await this.ctx.storage.setAlarm(expiresAt);
+      return internalJson({ room }, 201);
+    }
+
+    if (url.pathname === '/status' && request.method === 'GET') {
+      const room = await this.loadRoom();
+      if (!room) return internalJson({ room: null, match: null });
+      let match: MatchState | null = null;
+      if (room.matchId) {
+        const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(room.matchId));
+        const mRes = await matchStub.fetch('http://do/state');
+        if (mRes.ok) {
+          match = ((await mRes.json()) as { match: MatchState }).match;
+        }
+      }
+      return internalJson({ room, match });
+    }
+
+    if (url.pathname === '/leave' && request.method === 'POST') {
+      const callerId = request.headers.get('X-Verified-User');
+      const room = await this.loadRoom();
+      if (room && room.host.userId === callerId && !room.matchId) {
+        await this.ctx.storage.deleteAll();
+      }
+      return internalJson({ ok: true });
+    }
+
+    if (url.pathname === '/join' && request.method === 'POST') {
+      const parsed = await readBoundedJson<{ guest: QueueParticipant }>(request);
+      if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);
+
+      const room = await this.loadRoom();
+      if (!room) {
+        return internalJson({ error: 'Friend room expired or not found.' }, 404);
+      }
+
+      const guest = parsed.data.guest;
+      if (room.matchId) {
+        const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(room.matchId));
+        const mRes = await matchStub.fetch('http://do/state');
+        if (mRes.ok) {
+          const { match: existingMatch } = (await mRes.json()) as { match: MatchState };
+          if (existingMatch.playerIds.includes(guest.userId)) {
+            return internalJson({ match: existingMatch });
+          }
+        }
+        return internalJson({ error: 'This Friend Duel room is already full.' }, 409);
+      }
+
+      if (guest.userId === room.host.userId) {
+        return internalJson(
+          { error: 'You created this room — share the invite link or code with a friend.' },
+          409
+        );
+      }
+
+      const matchId = `fr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+      const initPayload: MatchInitPayload = {
+        matchId,
+        mode: 'friend',
+        queueOrigin: 'friend',
+        unrankedBotFallback: false,
+        players: [room.host, guest],
+        sequenceMode: room.sequenceMode,
+        seriesFormat: room.seriesFormat,
+        taunts: room.taunts,
+      };
+      const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(matchId));
+      const mRes = await matchStub.fetch('http://do/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(initPayload),
+      });
+      if (!mRes.ok) {
+        return internalJson({ error: 'Failed to start Friend Duel match room.' }, 500);
+      }
+      const { match } = (await mRes.json()) as { match: MatchState };
+
+      room.matchId = match.matchId;
+      await this.ctx.storage.put('room', room);
+      this.broadcast({ type: 'matched', match, serverNow: Date.now() });
+
+      return internalJson({ match });
+    }
+
+    return internalJson({ error: 'Not found' }, 404);
+  }
+}

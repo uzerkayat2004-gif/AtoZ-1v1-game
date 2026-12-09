@@ -1,0 +1,36 @@
+name = "atoz-1v1"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+[assets]
+directory = "../dist"
+run_worker_first = ["/api/*", "/health"]
+not_found_handling = "single-page-application"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[vars]
+# Exact comma-separated browser origins allowed to call HTTP APIs and open WebSockets.
+ALLOWED_ORIGINS = "https://atoz-1v1.streamlaughs.workers.dev,http://localhost:5173"
+
+[durable_objects]
+bindings = [
+  { name = "MATCHMAKER", class_name = "MatchmakerDO" },
+  { name = "ROOM", class_name = "RoomDO" },
+  { name = "MATCH", class_name = "MatchDO" },
+]
+
+# SQLite-backed Durable Objects work on Cloudflare Workers Free tier.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MatchmakerDO", "RoomDO", "MatchDO"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "atoz-web-db"
+database_id = "c080bd36-d7b4-45c4-a2e0-572755489029"
+migrations_dir = "migrations"

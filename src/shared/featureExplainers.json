@@ -1,0 +1,51 @@
+[
+  {
+    "featureId": "ranked",
+    "name": "Ranked 1v1",
+    "explainerClipId": "explain_feature_ranked",
+    "explainerScript": "Quick Match 1v1. Race another challenger, best of three. Win to climb the ranks."
+  },
+  {
+    "featureId": "invite",
+    "name": "Invite a friend",
+    "explainerClipId": "explain_feature_invite",
+    "explainerScript": "Invite a friend. Get a private room code, share it, and race your friend head to head."
+  },
+  {
+    "featureId": "challenges",
+    "name": "Challenges",
+    "explainerClipId": "explain_feature_challenges",
+    "explainerScript": "Challenges. Make your own A to Z race, set the rules, and dare others to beat your time."
+  },
+  {
+    "featureId": "dojo",
+    "name": "Bot Dojo",
+    "explainerClipId": "explain_feature_dojo",
+    "explainerScript": "Bot Dojo. Practice against seven bots from Bronze to Grandmaster. Nothing to lose, so warm up here."
+  },
+  {
+    "featureId": "sprint",
+    "name": "Solo Sprint",
+    "explainerClipId": "explain_feature_sprint",
+    "explainerScript": "Solo Sprint. Just you and the clock. Type A to Z as fast as you can and beat your best."
+  },
+  {
+    "featureId": "cup",
+    "name": "Daily Cup",
+    "explainerClipId": "explain_cup_daily",
+    "explainerScript": "Daily Cup. Async 1v1 tournament bracket: race your opponent's ghost to advance.",
+    "reusesRuleClip": true
+  },
+  {
+    "featureId": "rankings",
+    "name": "Rankings",
+    "explainerClipId": "explain_feature_rankings",
+    "explainerScript": "Rankings. See today's top players. Finish a race to get on the board."
+  },
+  {
+    "featureId": "career",
+    "name": "Career",
+    "explainerClipId": "explain_feature_career",
+    "explainerScript": "Career. Your stats, best times and rank history, all in one place."
+  }
+]
