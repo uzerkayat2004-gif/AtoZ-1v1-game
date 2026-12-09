@@ -677,6 +677,12 @@ export class SoundEngine {
     void this.ensureVoiceManifestLoaded();
   }
 
+  setExternalVoiceDucking(active: boolean): void {
+    if (this.voiceDuckActive === active) return;
+    this.voiceDuckActive = active;
+    this.syncGains();
+  }
+
   private getEffectiveMusicVolume(): number {
     if (!this.isBgmAudible() || this.tabHidden || this.previewTrackId !== null || this.stingDuckActive) {
       return 0;

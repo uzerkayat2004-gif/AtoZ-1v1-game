@@ -518,35 +518,9 @@ export function HomeView({
         </div>
       </aside>
 
-      {/* Right Column: Persistent Desktop Top Bar + Scrollable Main Content */}
+      {/* Right Column: Persistent Top Bar + Scrollable Main Content (+ Fixed Mobile Bottom Nav) */}
       <div className="flex min-w-0 flex-1 flex-col h-full overflow-x-hidden">
-        {/* Compact mobile/narrow tab bar (< 768px) */}
-        <nav
-          className="flex md:hidden items-center justify-between gap-1 overflow-x-auto border-b border-line/60 px-2 py-1.5"
-          aria-label="Primary navigation"
-        >
-          {NAV_ITEMS.map((item) => {
-            const active = activeTab === item.id;
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => switchTab(item.id)}
-                className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                  active
-                    ? 'bg-accent/15 text-accent'
-                    : 'text-ink-2 hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Desktop Persistent Top Bar */}
+        {/* Persistent Top Utility Bar */}
         <div
           className="today-desktop-topbar flex items-center justify-between gap-2 border-b border-line/60 px-3 py-2 sm:px-6 lg:px-8"
           data-testid="desktop-top-bar"
@@ -564,7 +538,7 @@ export function HomeView({
             <button
               type="button"
               onClick={onOpenHowToPlay}
-              className="btn btn-secondary btn-sm px-2.5 text-xs"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line-strong bg-white/90 px-2.5 py-1.5 text-xs font-extrabold text-ink shadow-xs transition hover:border-accent hover:text-accent dark:border-white/12 dark:bg-[#262522] dark:text-[#F5F2EB] dark:hover:border-accent"
               data-testid="how-to-play-btn"
             >
               <HelpCircle className="h-3.5 w-3.5 text-accent" />
@@ -598,7 +572,7 @@ export function HomeView({
         </div>
 
         {/* Main Content Area */}
-        <main className="today-main-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 pt-4 pb-6 lg:px-8">
+        <main className="today-main-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-4 md:pb-6 lg:px-8">
         {activeTab !== 'today' && (
           <div className="mx-auto mb-2.5 w-full max-w-3xl">
             <ScreenNavBar
@@ -821,12 +795,12 @@ export function HomeView({
                     role="tablist"
                     aria-label="Today's Top 3 board"
                     data-testid="today-podium-switch"
-                    className="relative grid h-[52px] w-full shrink-0 grid-cols-2 rounded-2xl border border-black/15 bg-[#1B1A18] p-[2px] shadow-sm dark:border-white/12"
+                    className="relative grid h-[52px] w-full shrink-0 grid-cols-2 rounded-2xl border border-line-strong bg-white/95 p-[2px] shadow-sm dark:border-white/12 dark:bg-[#1B1A18]"
                   >
                     <span
                       aria-hidden="true"
                       data-testid="today-podium-switch-thumb"
-                      className={`pointer-events-none absolute top-[2px] bottom-[2px] left-[2px] w-[calc(50%-2px)] rounded-[14px] bg-gradient-to-b from-[#F1B68D] to-[#E49E70] shadow-[0_2px_8px_rgba(235,168,123,0.35)] transition-transform duration-150 ease-out ${
+                      className={`pointer-events-none absolute top-[2px] bottom-[2px] left-[2px] w-[calc(50%-2px)] rounded-[14px] bg-gradient-to-b from-[#6C5EFF] to-[#5B4CFF] shadow-[0_2px_10px_rgba(91,76,255,0.35)] transition-transform duration-150 ease-out dark:from-[#F1B68D] dark:to-[#E49E70] dark:shadow-[0_2px_8px_rgba(235,168,123,0.35)] ${
                         podiumTab === 'solo' ? 'translate-x-full' : 'translate-x-0'
                       }`}
                     />
@@ -846,8 +820,10 @@ export function HomeView({
                           onClick={() => selectPodiumTab(col.id)}
                           onKeyDown={handlePodiumSwitchKeyDown}
                           data-testid={`today-podium-switch-${col.id}`}
-                          className={`relative z-10 flex h-12 min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] text-[17px] font-extrabold tracking-tight transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EBA87B] ${
-                            selected ? 'text-[#1C130C]' : 'text-[#F5F2EB] hover:text-white'
+                          className={`relative z-10 flex h-12 min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] text-[17px] font-extrabold tracking-tight transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                            selected
+                              ? 'text-white dark:text-[#1C130C]'
+                              : 'text-ink-2 hover:text-ink dark:text-[#F5F2EB] dark:hover:text-white'
                           }`}
                         >
                           <Icon className="h-[18px] w-[18px] shrink-0" />
@@ -1948,6 +1924,35 @@ export function HomeView({
         )}
         <div className="h-5 shrink-0" aria-hidden="true" />
         </main>
+
+        {/* Fixed Mobile Bottom Navigation Bar (< 768px) — all 6 tabs visible with thumb reach */}
+        <nav
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-line/80 bg-[var(--color-surface)]/95 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)] backdrop-blur-lg md:hidden dark:shadow-[0_-4px_24px_rgba(0,0,0,0.45)]"
+          aria-label="Primary navigation"
+          data-testid="mobile-bottom-nav"
+        >
+          {NAV_ITEMS.map((item) => {
+            const active = activeTab === item.id;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => switchTab(item.id)}
+                aria-current={active ? 'page' : undefined}
+                data-testid={`mobile-nav-${item.id}`}
+                className={`flex min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-extrabold transition select-none ${
+                  active
+                    ? 'bg-accent/14 text-accent'
+                    : 'text-ink-2 active:bg-black/5 dark:active:bg-white/5'
+                }`}
+              >
+                <Icon className="h-[18px] w-[18px] shrink-0" />
+                <span className="max-w-full truncate px-0.5 leading-tight">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       {ruleDebugEnabled && (
