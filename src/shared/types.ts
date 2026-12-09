@@ -1038,7 +1038,7 @@ export type VoiceSessionState = {
   seenFeatureExplainers?: Record<string, boolean> | undefined;
 };
 
-export type ClientPlatform = 'desktop' | 'unknown';
+export type ClientPlatform = 'mobile' | 'desktop' | 'unknown';
 
 export type InitPayload = {
   loggedIn: boolean;

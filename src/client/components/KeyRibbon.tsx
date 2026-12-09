@@ -125,7 +125,7 @@ function PhoneQwertyKeyboard({
                   {...(onLetterPress
                     ? {
                         onPointerDown: (e) => {
-                          if (!e.isPrimary) return;
+                          if (e.pointerType !== 'touch' && !e.isPrimary) return;
                           if (e.pointerType === 'mouse' && e.button !== 0) return;
                           e.preventDefault();
                           onLetterPress(letter);

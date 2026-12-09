@@ -42,7 +42,7 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
               <div>
                 <h2 className="text-lg font-extrabold text-ink">How to Play AtoZ 1v1</h2>
                 <p className="text-xs font-medium text-ink-2">
-                  Desktop keyboard sprint game — speed, precision, and daily rules.
+                  Play on phone, tablet, or desktop — speed, precision, and daily rules.
                 </p>
               </div>
             </div>
@@ -65,10 +65,10 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
               </div>
               <ul className="space-y-1 text-xs leading-relaxed text-ink-2">
                 <li>
-                  Type the target letter sequence (<strong className="text-ink">A → Z</strong> or daily rule) on your physical keyboard as fast as you can.
+                  Type the target letter sequence (<strong className="text-ink">A → Z</strong> or daily rule) on your physical keyboard or tap the on-screen QWERTY keyboard.
                 </li>
                 <li>
-                  <strong className="text-ink">Mirror &amp; Blackout modes:</strong> Mouse only. Your real keyboard won&apos;t work in this one. Click the keys on screen instead.
+                  <strong className="text-ink">Mirror &amp; Blackout modes:</strong> On-screen keys only — tap or click the keys on screen (physical keyboard disabled).
                 </li>
                 <li>
                   Press <kbd className="rounded border border-line px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">Enter</kbd> or <kbd className="rounded border border-line px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">Space</kbd> to start the countdown once you enter an arena.
@@ -159,7 +159,7 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
           <div className="flex items-center justify-between gap-3 pt-1">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-3">
               <Trophy className="h-3.5 w-3.5 text-amber-500" />
-              Desktop keyboard &amp; mouse required
+              Playable on phone, tablet &amp; desktop
             </span>
             <button
               type="button"

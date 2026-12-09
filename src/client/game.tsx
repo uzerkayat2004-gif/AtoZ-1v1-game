@@ -288,14 +288,6 @@ export function App() {
   }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
-  const [touchOnlyNotice, setTouchOnlyNotice] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return (
-      window.matchMedia('(pointer: coarse)').matches &&
-      !window.matchMedia('(any-pointer: fine)').matches
-    );
-  });
-  const [touchNoticeDismissed, setTouchNoticeDismissed] = useState(false);
   const [countryPickerOpen, setCountryPickerOpen] = useState(false);
   const [pendingRankedQueue, setPendingRankedQueue] = useState(false);
   const [activeQueue, setActiveQueue] = useState<QueueType | null>(null);
@@ -553,22 +545,6 @@ export function App() {
     nextAction?.();
   }, [activeFeatureExplainer]);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const coarseMq = window.matchMedia('(pointer: coarse)');
-    const fineMq = window.matchMedia('(any-pointer: fine)');
-    const syncTouchOnly = () => {
-      setTouchOnlyNotice(coarseMq.matches && !fineMq.matches);
-    };
-    syncTouchOnly();
-    coarseMq.addEventListener?.('change', syncTouchOnly);
-    fineMq.addEventListener?.('change', syncTouchOnly);
-    return () => {
-      coarseMq.removeEventListener?.('change', syncTouchOnly);
-      fineMq.removeEventListener?.('change', syncTouchOnly);
-    };
-  }, []);
-
   // Defer audio preloading until after first user interaction or mode entry so initial first-frame boot is lightweight.
 
   // Trigger Cup Winner / Podium Ceremony once per finished Cup day on first open
@@ -628,9 +604,11 @@ export function App() {
     };
 
     window.addEventListener('pointerdown', triggerOnce, { capture: true, once: true, passive: true });
+    window.addEventListener('touchstart', triggerOnce, { capture: true, once: true, passive: true });
     window.addEventListener('keydown', triggerOnce, { capture: true, once: true });
     return () => {
       window.removeEventListener('pointerdown', triggerOnce, { capture: true });
+      window.removeEventListener('touchstart', triggerOnce, { capture: true });
       window.removeEventListener('keydown', triggerOnce, { capture: true });
     };
   }, [init, markWelcomeSeenEverywhere, screen.kind]);
@@ -699,9 +677,13 @@ export function App() {
   useEffect(() => {
     const unlock = () => soundEngine.unlockFromGesture();
     window.addEventListener('pointerdown', unlock, { capture: true, once: true, passive: true });
+    window.addEventListener('touchstart', unlock, { capture: true, once: true, passive: true });
+    window.addEventListener('touchend', unlock, { capture: true, once: true, passive: true });
     window.addEventListener('keydown', unlock, { capture: true, once: true });
     return () => {
       window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('touchstart', unlock, { capture: true });
+      window.removeEventListener('touchend', unlock, { capture: true });
       window.removeEventListener('keydown', unlock, { capture: true });
     };
   }, []);
@@ -1855,7 +1837,7 @@ export function App() {
         <div
           className={
             screen.kind === 'arena'
-              ? 'pointer-events-none fixed bottom-2 left-1/2 z-50 w-full max-w-md -translate-x-1/2 px-3 sm:bottom-4'
+              ? 'pointer-events-none fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 w-full max-w-md -translate-x-1/2 px-3 sm:bottom-4'
               : 'sticky top-0 z-40 mx-auto w-full max-w-4xl px-3 pt-2'
           }
           data-testid="voice-caption-banner"
@@ -1864,7 +1846,7 @@ export function App() {
             <MessageSquareQuote className="h-4 w-4 shrink-0 text-accent" />
             <div className="min-w-0 flex-1 leading-snug">
               {voiceCaption.characterName && (
-                <span className="mr-1.5 font-mono text-[10px] font-extrabold uppercase tracking-wider text-accent">
+                <span className="mr-1.5 hidden font-mono text-[10px] font-extrabold uppercase tracking-wider text-accent sm:inline">
                   {voiceCaption.characterName}:
                 </span>
               )}
@@ -2492,33 +2474,6 @@ export function App() {
             twist={init.twistStatus.twist}
           />
         </Suspense>
-      )}
-
-      {touchOnlyNotice && !touchNoticeDismissed && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Desktop Keyboard Required"
-          data-testid="touch-only-notice"
-        >
-          <div className="glass-bezel w-full max-w-md">
-            <div className="glass-chamber space-y-4 p-6 text-center">
-              <h2 className="text-lg font-extrabold text-ink">Desktop Browser &amp; Keyboard Required</h2>
-              <p className="text-xs leading-relaxed text-ink-2">
-                AtoZ 1v1 Desktop is designed for physical keyboards and desktop screens. Touch-only devices cannot type accurately enough for competitive timed runs.
-              </p>
-              <button
-                type="button"
-                onClick={() => setTouchNoticeDismissed(true)}
-                className="btn btn-secondary w-full"
-                data-testid="touch-notice-dismiss-btn"
-              >
-                Continue anyway (physical keyboard attached)
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

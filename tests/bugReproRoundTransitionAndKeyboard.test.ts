@@ -325,7 +325,13 @@ describe('Regression & Verification Suite: Bug 1, Bug 2 & Bug 3', () => {
       path.resolve(process.cwd(), 'src', 'client', 'components', 'HowToPlayModal.tsx'),
       'utf8'
     );
-    expect(modalSrc).toContain("Mouse only. Your real keyboard won&apos;t work in this one.");
+    expect(modalSrc).toContain('On-screen keys only — tap or click the keys on screen (physical keyboard disabled).');
+
+    const gameSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src', 'client', 'game.tsx'),
+      'utf8'
+    );
+    expect(gameSrc).not.toContain('touch-only-notice');
   });
 
   it('Bug 3 (Troll Key Remapping): mirror, key-swap, and shuffle remap physical QWERTY keys to match on-screen keys while keeping anti-cheat valid', () => {

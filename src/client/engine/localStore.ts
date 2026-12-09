@@ -187,6 +187,19 @@ export function setLocalClockOffsetMs(offsetMs: number): void {
 function nowSyncedMs(): number {
   return Date.now() + localClockOffsetMs;
 }
+
+function detectClientPlatform(): 'mobile' | 'desktop' {
+  if (typeof window === 'undefined') return 'desktop';
+  const narrow = window.innerWidth < 768;
+  const coarseOnly =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches &&
+    !window.matchMedia('(any-pointer: fine)').matches;
+  const mobileUa =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  return narrow || coarseOnly || mobileUa ? 'mobile' : 'desktop';
+}
 const CONTINENT_TO_CODE: Record<string, ContinentCode> = {
   'North America': 'NA',
   'South America': 'SA',
@@ -1312,7 +1325,7 @@ export const localStore = {
     return {
       loggedIn: true,
       serverNow: nowSyncedMs(),
-      clientPlatform: 'desktop',
+      clientPlatform: detectClientPlatform(),
       postId: null,
       postDayKey: todayKey,
       todayKey,
