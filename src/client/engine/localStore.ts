@@ -1155,8 +1155,20 @@ function buildBotMatchVsPlayer(params: {
   const isAway = Boolean(params.away);
   const match: MatchState = {
     matchId,
-    ruleId: rule?.ruleId ?? `local:${params.mode}`,
-    explainerClipId: rule?.explainerClipId ?? 'explain_duel_first_to_3',
+    ruleId:
+      rule?.ruleId ??
+      (params.mode === 'ranked'
+        ? 'duel:ranked'
+        : params.seriesFormat === 5 && params.sequenceMode === 'classic'
+          ? 'duel:first-to-3'
+          : `local:${params.mode}`),
+    explainerClipId:
+      rule?.explainerClipId ??
+      (params.mode === 'ranked'
+        ? 'explain_duel_ranked'
+        : params.seriesFormat === 5 && params.sequenceMode === 'classic'
+          ? 'explain_duel_first_to_3'
+          : 'explain_feature_invite'),
     dayKey: params.dayKey,
     postNumber: getDayNumber(params.dayKey),
     mode: params.mode,
@@ -1435,7 +1447,7 @@ export const localStore = {
       raceId,
       mode: body.mode,
       dayKey,
-      ruleId: isSprint ? 'sprint_classic' : soloSpec.ruleId,
+      ruleId: isSprint ? 'solo:classic-sprint' : soloSpec.ruleId,
       sequence: seq,
       limitMs,
       challengeName,
@@ -1469,7 +1481,7 @@ export const localStore = {
 
     return {
       raceId,
-      ruleId: isSprint ? 'sprint_classic' : soloSpec.ruleId,
+      ruleId: isSprint ? 'solo:classic-sprint' : soloSpec.ruleId,
       explainerClipId: isSprint ? 'explain_solo_classic_sprint' : soloSpec.explainerClipId,
       mode: body.mode,
       dayKey,
@@ -2990,7 +3002,7 @@ export const localStore = {
     });
     return {
       raceId,
-      ruleId: 'troll_daily',
+      ruleId: 'troll:gremlin',
       explainerClipId: 'explain_troll_daily',
       dayKey: dk,
       postNumber: getDayNumber(dk),

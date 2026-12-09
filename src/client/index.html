@@ -8,7 +8,25 @@
       name="description"
       content="Race A to Z in seconds! Play daily solo challenges, Boss Twists, Gremlin Troll pranks, 24-hour Daily Cups, and live 1v1 ranked or friend duels right in your browser on phone or desktop."
     />
-    <meta name="theme-color" content="#4338ca" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#5B4CFF" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('atoz:ui:theme');
+          var dark = t === 'dark' || (!t && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (dark) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+            if (m) m.setAttribute('content', '#141312');
+          } else {
+            document.documentElement.style.colorScheme = 'light';
+            if (m) m.setAttribute('content', '#5B4CFF');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="AtoZ 1v1" />

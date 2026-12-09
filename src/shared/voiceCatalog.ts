@@ -53,7 +53,7 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
   },
   {
     "id": "announcer:explain_duel_random_letters:1",
-    "text": "Random Letters. Best of 3 rounds with the same shared seeded shuffle each round."
+    "text": "Random Letters. One-round showdown with the same shared seeded letter shuffle."
   },
   {
     "id": "announcer:explain_duel_sudden_death:1",
@@ -61,7 +61,7 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
   },
   {
     "id": "announcer:explain_duel_relay:1",
-    "text": "Relay 52. 52 letters: A to Z forward, then straight back Z to A."
+    "text": "Relay 52. One-round showdown, 52 letters: A to Z forward, then straight back Z to A."
   },
   {
     "id": "announcer:explain_duel_tug_of_war:1",
@@ -273,7 +273,7 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
   },
   {
     "id": "cohost:explain_duel_mirror:1",
-    "text": "Mirror Duel. Best of 3 with a flipped left-to-right keyboard."
+    "text": "Mirror Duel. One-round showdown with a flipped left-to-right keyboard. Click or tap only."
   },
   {
     "id": "cohost:explain_duel_handicap:1",

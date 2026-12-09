@@ -4,8 +4,8 @@
   "description": "Race A to Z across daily challenges, Boss Twists, Gremlin Troll pranks, Daily Cups, and live 1v1 duels.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b1020",
-  "theme_color": "#4338ca",
+  "background_color": "#141312",
+  "theme_color": "#5B4CFF",
   "orientation": "any",
   "categories": ["games", "entertainment"],
   "icons": [

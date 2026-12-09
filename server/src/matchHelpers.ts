@@ -187,8 +187,20 @@ export function createInitialMatchState(payload: MatchInitPayload): MatchState {
 
   return {
     matchId: payload.matchId,
-    ruleId: dailyDuel?.ruleId ?? `desktop:${payload.mode}`,
-    explainerClipId: dailyDuel?.explainerClipId ?? 'explain_duel_first_to_3',
+    ruleId:
+      dailyDuel?.ruleId ??
+      (payload.mode === 'ranked'
+        ? 'duel:ranked'
+        : seriesFormat === 5 && sequenceMode === 'classic'
+          ? 'duel:first-to-3'
+          : `web:${payload.mode}`),
+    explainerClipId:
+      dailyDuel?.explainerClipId ??
+      (payload.mode === 'ranked'
+        ? 'explain_duel_ranked'
+        : seriesFormat === 5 && sequenceMode === 'classic'
+          ? 'explain_duel_first_to_3'
+          : 'explain_feature_invite'),
     dayKey,
     postNumber: getDayNumber(dayKey),
     mode: payload.mode,

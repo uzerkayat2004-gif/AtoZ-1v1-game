@@ -204,12 +204,11 @@ export function getSoloChallengeByRuleId(ruleId: string, dayKey: string): SoloCh
 
 export function getDuelChallengeByRuleId(
   ruleId: string,
-  soloRuleId?: string | undefined
+  _soloRuleId?: string | undefined
 ): DuelChallengeSpec {
   const found = getRuleById(ruleId);
   const rule = found && found.mode === '1v1' ? found : DUEL_RULES[0]!;
-  const soloRule = soloRuleId ? getRuleById(soloRuleId) : undefined;
-  return ruleDefinitionToDuelSpec(rule, soloRule ? [soloRule] : undefined);
+  return ruleDefinitionToDuelSpec(rule);
 }
 
 export function getSoloChallengeForDay(dayKey: string): SoloChallengeSpec {
@@ -220,8 +219,8 @@ export function getSoloChallengeForDay(dayKey: string): SoloChallengeSpec {
 
 export function getDuelChallengeForDay(dayKey: string): DuelChallengeSpec {
   const dayNumber = getDayNumber(dayKey);
-  const { solo, duel } = pickDailyRulesForDayNumber(dayNumber);
-  return ruleDefinitionToDuelSpec(duel, [solo]);
+  const { duel } = pickDailyRulesForDayNumber(dayNumber);
+  return ruleDefinitionToDuelSpec(duel);
 }
 
 export const SOLO_TROLL_BANK: Record<SoloDailyKind, readonly [string, string, string]> = {

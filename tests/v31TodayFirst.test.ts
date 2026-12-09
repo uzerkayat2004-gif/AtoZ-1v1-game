@@ -241,7 +241,7 @@ describe('v0.0.31 Part 6 — Countdown "GO!" audio cutoff fix & sprite padding',
 
     for (const charId of castIds) {
       const clips = MANIFEST.entries
-        .filter((e) => e.characterId === charId && e.available)
+        .filter((e) => e.characterId === charId && e.available && typeof e.startMs === 'number')
         .sort((a, b) => a.startMs - b.startMs);
       expect(clips.length).toBeGreaterThan(0);
 

@@ -327,4 +327,33 @@ describe('AtoZ v0.0.17 — Result Image Capabilities & Layout (Section 10)', () 
       'share',
     ]);
   });
+
+  it('keeps every 1v1 duel rule seriesFormat and voiceover script aligned across all 365 days', () => {
+    for (const rule of RULE_REGISTRY.filter((r) => r.mode === '1v1' || r.mode === '1v1-ranked')) {
+      const script = rule.explainerScript.toLowerCase();
+      if (rule.seriesFormat === 1) {
+        expect(script, `${rule.ruleId} is 1 round but script mentions multi-round`).not.toMatch(
+          /best of [357]|first to [34]/
+        );
+        expect(script, `${rule.ruleId} should announce one-round`).toMatch(/one-round/);
+      } else if (rule.seriesFormat === 3) {
+        expect(script, `${rule.ruleId} should announce Best of 3`).toMatch(/best of 3/);
+      } else if (rule.seriesFormat === 5) {
+        expect(script, `${rule.ruleId} should announce Best of 5`).toMatch(/best of 5/);
+      } else if (rule.seriesFormat === 7) {
+        expect(script, `${rule.ruleId} should announce Best of 7`).toMatch(/best of 7/);
+      }
+    }
+
+    // Across 365 consecutive calendar days, Daily 1v1 seriesFormat must always match its own rule definition
+    const startMs = parseDayKeyToUtcMs('2026-01-01');
+    for (let i = 0; i < 365; i++) {
+      const dayKey = formatUtcDayKeyFromDate(new Date(startMs + i * 86_400_000));
+      const duel = getDuelChallengeForDay(dayKey);
+      const def = getRuleById(duel.ruleId)!;
+      expect(duel.seriesFormat, `Day ${dayKey} (${duel.ruleId}) seriesFormat mismatch`).toBe(
+        def.seriesFormat
+      );
+    }
+  });
 });
