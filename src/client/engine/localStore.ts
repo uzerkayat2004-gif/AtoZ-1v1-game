@@ -972,8 +972,8 @@ function buildCupTournamentView(state: LocalPersistedState, dayKey: string): Cup
       phase === 'finished'
         ? 'Daily Cup Complete'
         : dayState.joined
-          ? 'Live Offline Bracket'
-          : 'Open Offline Cup',
+          ? 'Live Cup Bracket'
+          : 'Open Daily Cup',
     bracketSize,
     entrants: dayState.entrants,
     groups: dayState.groups,

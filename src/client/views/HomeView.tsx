@@ -76,6 +76,7 @@ type HomeViewProps = {
   cupJoining: boolean;
   cupStartingMatch: boolean;
   activeTab: ShellNavTab;
+  initialModesSub?: 'grid' | 'dojo' | undefined;
   onSelectTab: (tab: ShellNavTab) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -138,6 +139,7 @@ export function HomeView({
   cupJoining,
   cupStartingMatch,
   activeTab,
+  initialModesSub = 'grid',
   onSelectTab,
   theme,
   onToggleTheme,
@@ -169,7 +171,7 @@ export function HomeView({
   onTriggerFeature,
   onReplayFeatureExplainer,
 }: HomeViewProps) {
-  const [modesSub, setModesSub] = useState<'grid' | 'dojo'>('grid');
+  const [modesSub, setModesSub] = useState<'grid' | 'dojo'>(() => initialModesSub);
   const [tabHistory, setTabHistory] = useState<ShellNavTab[]>([]);
   const [dojoSeq, setDojoSeq] = useState<SequenceMode>('classic');
   const [dojoFmt, setDojoFmt] = useState<SeriesFormat>(3);
@@ -526,10 +528,13 @@ export function HomeView({
           data-testid="desktop-top-bar"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-xs font-semibold text-ink-3">
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-line bg-white/70 px-2.5 py-0.5 font-mono text-[11px] font-bold text-ink-2 dark:bg-[#1E1D1B]">
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-line bg-white/70 px-2 py-0.5 font-mono text-[11px] font-bold text-ink-2 sm:gap-1.5 sm:px-2.5 dark:bg-[#1E1D1B]">
               <span className="shrink-0">🎙️</span>
-              <span className="truncate">
-                {announcerName} · {announcerArchetype}
+              <span className="whitespace-nowrap sm:hidden">{announcerName}</span>
+              <span className="hidden truncate sm:inline">
+                {announcerArchetype.toLowerCase().includes(announcerName.toLowerCase())
+                  ? announcerArchetype
+                  : `${announcerName} · ${announcerArchetype}`}
               </span>
             </span>
           </div>

@@ -642,9 +642,17 @@ export function CupView({
               <span>{statusChip === 'SIGN-UPS OPEN' ? "Today's Cup · Sign-ups Open" : 'Next Cup'}</span>
             </div>
             <div className="text-lg font-extrabold leading-snug text-ink sm:text-xl">
-              {statusChip === 'SIGN-UPS OPEN'
-                ? `${cup.entrants.length} players entered · Locks in ${formatRemainingTimeShort((cup.windows.find((w) => w.phase === 'joining')?.endAt ?? nextCupStartMs) - nowMs)}`
-                : `Starts ${nextCupLocalStart}`}
+              {(() => {
+                if (statusChip !== 'SIGN-UPS OPEN') return `Starts ${nextCupLocalStart}`;
+                const lockRemainMs =
+                  (cup.windows.find((w) => w.phase === 'joining')?.endAt ?? nextCupStartMs) - nowMs;
+                if (lockRemainMs > 0) {
+                  return `${cup.entrants.length} players entered · Locks in ${formatRemainingTimeShort(lockRemainMs)}`;
+                }
+                return cup.entrants.length === 0
+                  ? "Today's bracket is ready — tap Join to start"
+                  : `${cup.entrants.length} players entered · Ready to start`;
+              })()}
             </div>
             <p className="max-w-md font-mono text-xs font-bold leading-relaxed text-ink-2">
               {statusChip === 'SIGN-UPS OPEN' ? (

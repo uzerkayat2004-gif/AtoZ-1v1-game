@@ -348,6 +348,7 @@ export function App() {
   const [voiceCaption, setVoiceCaption] = useState<ActiveVoiceCaption | null>(null);
   const [initialUrlTokens] = useState(() => readInitialUrlAndShareTokens());
   const [friendOpen, setFriendOpen] = useState(false);
+  const [initialModesSub, setInitialModesSub] = useState<'grid' | 'dojo'>('grid');
 
   const handleEnterAppFromWebsite = useCallback(
     (target?: { tab?: ShellNavTab | undefined; action?: 'friend' | 'sprint' | 'ranked' | 'dojo' | undefined }) => {
@@ -366,6 +367,12 @@ export function App() {
       }
       if (target?.action === 'friend') {
         setFriendOpen(true);
+      }
+      if (target?.action === 'dojo') {
+        setHomeTab('modes');
+        setInitialModesSub('dojo');
+      } else {
+        setInitialModesSub('grid');
       }
     },
     []
@@ -701,6 +708,20 @@ export function App() {
       setCupLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (showWebsite || homeTab !== 'cup' || !init?.postDayKey || cup) return;
+    let active = true;
+    void apiClient
+      .getCupState(init.postDayKey)
+      .then((view) => {
+        if (active) setCup(view);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [cup, homeTab, init?.postDayKey, showWebsite]);
 
   const refreshInit = useCallback(async () => {
     try {
@@ -1973,6 +1994,7 @@ export function App() {
             cupJoining={cupJoining}
             cupStartingMatch={cupStartingMatch}
             activeTab={homeTab}
+            initialModesSub={initialModesSub}
             onSelectTab={(t) => {
               setHomeTab(t);
               if (t === 'cup') void refreshCup(init.postDayKey);

@@ -385,7 +385,9 @@ export function CareerView({
               </div>
               <p className="mt-0.5 font-mono text-xs font-semibold text-ink-3">
                 {country.name} · {country.continent}
-                {rankedStanding?.worldRank ? ` · World #${rankedStanding.worldRank}` : ''}
+                {totalRanked > 0 && rankedStanding?.worldRank
+                  ? ` · World #${rankedStanding.worldRank}`
+                  : ''}
               </p>
             </div>
           </div>
@@ -526,9 +528,11 @@ export function CareerView({
             <Flame className="h-3 w-3 text-amber-500" />
             Daily Play
           </div>
-          <div className="mt-1 font-mono text-lg font-extrabold text-ink">
-            {profile.streak}d{' '}
-            <span className="text-[11px] font-bold text-ink-3">(best {profile.bestStreak}d)</span>
+          <div className="mt-1 flex items-baseline gap-1.5 font-mono">
+            <span className="text-lg font-extrabold text-ink">{profile.streak}d</span>
+            <span className="whitespace-nowrap text-[10px] font-bold text-ink-3">
+              best {profile.bestStreak}d
+            </span>
           </div>
         </div>
       </div>
