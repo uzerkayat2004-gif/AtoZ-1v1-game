@@ -21,6 +21,7 @@ import type { AudioProfile, ThemeMode } from '../../shared/types';
 import type { ActiveVoiceCaption } from '../engine/soundEngine';
 import type { ShellNavTab } from './HomeView';
 import { LiveDuelPreview } from '../components/LiveDuelPreview';
+import { Logo } from '../components/Logo';
 import { TierBadge } from '../components/TierBadge';
 import { TiltGlassCard } from '../components/TiltGlassCard';
 import { WebsiteHeroWarmup } from '../components/WebsiteHeroWarmup';
@@ -48,24 +49,6 @@ const REVEAL = {
   viewport: { once: true, amount: 0.15 },
   transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] as const },
 };
-
-function BrandLogo() {
-  return (
-    <span className="group inline-flex items-center gap-2">
-      <span className="relative flex h-8 items-center rounded-xl border border-[#8E82FF] border-b-[3px] border-b-[#3A2CD4] bg-gradient-to-b from-[#7E70FF] to-[#5B4CFF] px-2 font-mono text-xs font-extrabold tracking-tight text-white shadow-[0_6px_16px_-3px_rgba(91,76,255,0.45),inset_0_1.5px_0_rgba(255,255,255,0.42)] dark:border-[#F7CBA9] dark:border-b-[#9A5C34] dark:from-[#F2B78E] dark:to-[#E49D70] dark:text-[#1B130C]">
-        A→Z
-      </span>
-      <span className="flex items-baseline gap-1">
-        <span className="text-base font-extrabold tracking-tight text-ink sm:text-[17px]">
-          AtoZ
-        </span>
-        <span className="rounded-md bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-accent dark:bg-[#EBA87B]/18 dark:text-[#F5DFC9]">
-          1v1
-        </span>
-      </span>
-    </span>
-  );
-}
 
 export function WebsiteLandingView({
   theme,
@@ -147,7 +130,7 @@ export function WebsiteLandingView({
       <header className="sticky top-3 z-30 px-3 sm:top-4 sm:px-6">
         <div className="glass-dock mx-auto flex h-14 max-w-[1100px] items-center justify-between gap-2 rounded-full px-3 sm:h-16 sm:px-4">
           <div className="flex items-center gap-2.5 pl-0.5">
-            <BrandLogo />
+            <Logo compact />
             <span
               aria-hidden="true"
               className="hidden h-4 w-[1px] bg-slate-200/90 dark:bg-white/10 md:block"
@@ -580,7 +563,7 @@ export function WebsiteLandingView({
           </div>
 
           <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/90 pt-6 text-xs font-semibold text-ink-2 dark:border-white/10 sm:text-sm">
-            <BrandLogo />
+            <Logo compact />
             <div className="flex flex-wrap items-center gap-5">
               <button
                 type="button"
