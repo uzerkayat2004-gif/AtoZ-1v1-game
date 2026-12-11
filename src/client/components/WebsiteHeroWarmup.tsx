@@ -15,6 +15,7 @@ import {
 } from '../../shared/audioScheduler';
 import { ALPHABET } from '../../shared/sequences';
 import type { AudioProfile } from '../../shared/types';
+import { apiClient } from '../engine/apiClient';
 import { soundEngine, type ActiveVoiceCaption } from '../engine/soundEngine';
 import { extractLetter, formatMs, MISTAKE_STUN_MS } from '../engine/typingEngine';
 import { triggerHaptic } from '../utils/haptics';
@@ -177,6 +178,7 @@ export function WebsiteHeroWarmup({
             setIsNewBest(false);
             setGoFlashActive(false);
             soundEngine.playFinish(audioProfile);
+            apiClient.trackFunnelEvent('warmup_finish');
             triggerHaptic('mistake', hapticsEnabled);
             const closeLoss = cursorRef.current >= 22;
             void soundEngine.playResultAudioSequence({
@@ -231,6 +233,7 @@ export function WebsiteHeroWarmup({
     statusRef.current = 'preparing';
     setStatus('preparing');
     setCountdownLabel('3');
+    apiClient.trackFunnelEvent('warmup_start');
     onRaceStart?.();
 
     void soundEngine.ensureCountdownVoiceReady(1500).then(() => {
@@ -399,6 +402,7 @@ export function WebsiteHeroWarmup({
           const playPbVoice = prevBest !== null && total < prevBest;
           setIsNewBest(playPbVoice);
           soundEngine.playFinish(audioProfile);
+          apiClient.trackFunnelEvent('warmup_finish');
           triggerHaptic('finish', hapticsEnabled);
           void soundEngine.playResultAudioSequence({
             sting: playPbVoice ? 'pb' : 'win',
@@ -606,7 +610,7 @@ export function WebsiteHeroWarmup({
                 Rematch
               </button>
               <button type="button" onClick={onEnterGame} className="btn btn-primary btn-sm">
-                Play Real Match
+                {winner === 'player' ? "Lock Time on Today's Board" : 'Play Full Game'}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>

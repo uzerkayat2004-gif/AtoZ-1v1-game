@@ -1045,3 +1045,132 @@ html.dark .splash-letter-lit {
     animation: none !important;
   }
 }
+
+/* ============================================================
+   UNLOCKABLE KEYBOARD SKINS (Desktop 3D + Mobile Phone Keyboards)
+   ============================================================ */
+
+/* 1. Midnight Carbon */
+html[data-kb-skin='midnight'] .mech-case-outer {
+  background: linear-gradient(180deg, #242320 0%, #191816 78%, #121110 100%) !important;
+  border-color: rgba(255, 246, 235, 0.14) !important;
+  box-shadow: 0 8px 0 #0B0A09, 0 24px 50px -12px rgba(0, 0, 0, 0.7) !important;
+}
+html[data-kb-skin='midnight'] .mech-cap {
+  background: linear-gradient(180deg, #33312E 0%, #262522 100%) !important;
+  border-color: rgba(255, 246, 235, 0.12) !important;
+  box-shadow: 0 4px 0 #11100F !important;
+  color: #F5F2EB !important;
+}
+html[data-kb-skin='midnight'] .mech-cap-active,
+html[data-kb-skin='midnight'] .phone-key-active {
+  background: linear-gradient(180deg, #F5DFC9 0%, #EBA87B 100%) !important;
+  border-color: #FFF3E6 !important;
+  box-shadow: 0 4px 0 #9E5E36, 0 0 0 3px rgba(235, 168, 123, 0.28) !important;
+  color: #1C120B !important;
+}
+html[data-kb-skin='midnight'] .phone-kb-dock {
+  background: rgba(20, 19, 18, 0.96) !important;
+}
+html[data-kb-skin='midnight'] .phone-key {
+  background: #2D2B28 !important;
+  border-color: rgba(255, 246, 235, 0.1) !important;
+  box-shadow: 0 2px 0 #11100F !important;
+  color: #F5F2EB !important;
+}
+
+/* 2. Sakura Matcha */
+html[data-kb-skin='sakura'] .mech-case-outer {
+  background: linear-gradient(180deg, #FFF1F7 0%, #FCE7F3 78%, #FBCFE8 100%) !important;
+  border-color: #FFFFFF !important;
+  box-shadow: 0 8px 0 #F472B6, 0 24px 50px -12px rgba(236, 72, 153, 0.25) !important;
+}
+html[data-kb-skin='sakura'] .mech-cap,
+html[data-kb-skin='sakura'] .phone-key {
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFF5F8 100%) !important;
+  border-color: #FBCFE8 !important;
+  box-shadow: 0 3px 0 #F9A8D4 !important;
+  color: #831843 !important;
+}
+html[data-kb-skin='sakura'] .mech-cap-active,
+html[data-kb-skin='sakura'] .phone-key-active {
+  background: linear-gradient(180deg, #F472B6 0%, #EC4899 100%) !important;
+  border-color: #FDE8F3 !important;
+  box-shadow: 0 4px 0 #BE185D, 0 0 0 3px rgba(236, 72, 153, 0.3) !important;
+  color: #FFFFFF !important;
+}
+html[data-kb-skin='sakura'] .phone-kb-dock {
+  background: rgba(252, 231, 243, 0.96) !important;
+}
+
+/* 3. Cyber Gold */
+html[data-kb-skin='cyber-gold'] .mech-case-outer {
+  background: linear-gradient(180deg, #1E293B 0%, #0F172A 80%, #090E1A 100%) !important;
+  border-color: rgba(251, 191, 36, 0.35) !important;
+  box-shadow: 0 8px 0 #020617, 0 24px 52px -12px rgba(245, 158, 11, 0.25) !important;
+}
+html[data-kb-skin='cyber-gold'] .mech-cap,
+html[data-kb-skin='cyber-gold'] .phone-key {
+  background: linear-gradient(180deg, #273449 0%, #1E293B 100%) !important;
+  border-color: rgba(251, 191, 36, 0.22) !important;
+  box-shadow: 0 3px 0 #0B1120 !important;
+  color: #FEF3C7 !important;
+}
+html[data-kb-skin='cyber-gold'] .mech-cap-active,
+html[data-kb-skin='cyber-gold'] .phone-key-active {
+  background: linear-gradient(180deg, #FDE047 0%, #F59E0B 100%) !important;
+  border-color: #FEF9C3 !important;
+  box-shadow: 0 4px 0 #B45309, 0 0 0 3px rgba(245, 158, 11, 0.35) !important;
+  color: #1C1917 !important;
+}
+html[data-kb-skin='cyber-gold'] .phone-kb-dock {
+  background: rgba(15, 23, 42, 0.96) !important;
+}
+
+/* 4. Gremlin Neon */
+html[data-kb-skin='gremlin'] .mech-case-outer {
+  background: linear-gradient(180deg, #2A1944 0%, #1B102E 80%, #120920 100%) !important;
+  border-color: rgba(74, 222, 128, 0.38) !important;
+  box-shadow: 0 8px 0 #0C0617, 0 24px 52px -12px rgba(34, 197, 94, 0.28) !important;
+}
+html[data-kb-skin='gremlin'] .mech-cap,
+html[data-kb-skin='gremlin'] .phone-key {
+  background: linear-gradient(180deg, #372259 0%, #261640 100%) !important;
+  border-color: rgba(74, 222, 128, 0.25) !important;
+  box-shadow: 0 3px 0 #120920 !important;
+  color: #DCFCE7 !important;
+}
+html[data-kb-skin='gremlin'] .mech-cap-active,
+html[data-kb-skin='gremlin'] .phone-key-active {
+  background: linear-gradient(180deg, #4ADE80 0%, #16A34A 100%) !important;
+  border-color: #DCFCE7 !important;
+  box-shadow: 0 4px 0 #166534, 0 0 0 3px rgba(74, 222, 128, 0.38) !important;
+  color: #052E16 !important;
+}
+html[data-kb-skin='gremlin'] .phone-kb-dock {
+  background: rgba(26, 16, 43, 0.96) !important;
+}
+
+/* 5. Grandmaster Prism */
+html[data-kb-skin='prism'] .mech-case-outer {
+  background: linear-gradient(135deg, #312E81 0%, #4C1D95 50%, #0E7490 100%) !important;
+  border-color: rgba(186, 230, 253, 0.45) !important;
+  box-shadow: 0 8px 0 #1E1B4B, 0 24px 56px -10px rgba(56, 189, 248, 0.35) !important;
+}
+html[data-kb-skin='prism'] .mech-cap,
+html[data-kb-skin='prism'] .phone-key {
+  background: linear-gradient(180deg, #3730A3 0%, #1E1B4B 100%) !important;
+  border-color: rgba(165, 243, 252, 0.28) !important;
+  box-shadow: 0 3px 0 #0F0D2E !important;
+  color: #F0F9FF !important;
+}
+html[data-kb-skin='prism'] .mech-cap-active,
+html[data-kb-skin='prism'] .phone-key-active {
+  background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #F472B6 100%) !important;
+  border-color: #FFFFFF !important;
+  box-shadow: 0 4px 0 #312E81, 0 0 0 3px rgba(56, 189, 248, 0.42) !important;
+  color: #FFFFFF !important;
+}
+html[data-kb-skin='prism'] .phone-kb-dock {
+  background: linear-gradient(135deg, rgba(49, 46, 129, 0.96), rgba(14, 116, 144, 0.96)) !important;
+}

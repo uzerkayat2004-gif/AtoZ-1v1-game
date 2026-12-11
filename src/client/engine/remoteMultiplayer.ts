@@ -7,6 +7,7 @@ import type {
   FriendRoomCreateRequest,
   KeyLogEntry,
   LeaderboardResponse,
+  LivePulseData,
   MatchEmote,
   MatchState,
   QueueStatusResponse,
@@ -691,5 +692,55 @@ export const remoteMultiplayer = {
       `/api/challenges/${encodeURIComponent(challengeId)}/attempt`,
       { method: 'POST', body: payload, claim }
     );
+  },
+
+  async fetchLivePulse(
+    params: { dayKey: string; userId?: string | undefined },
+    claim: RemotePlayerClaim
+  ): Promise<{ pulse: LivePulseData; serverNow: number }> {
+    const qs = new URLSearchParams({
+      dayKey: params.dayKey,
+      ...(params.userId ? { userId: params.userId } : {}),
+    });
+    return workerFetch<{ pulse: LivePulseData; serverNow: number }>(
+      `/api/pulse?${qs.toString()}`,
+      { method: 'GET', claim, authRequired: false }
+    );
+  },
+
+  async saveSyncProfile(
+    payload: { profile: Record<string, unknown>; settings?: Record<string, unknown> | undefined },
+    claim: RemotePlayerClaim
+  ): Promise<{ ok: boolean; syncCode: string; updatedAt: number }> {
+    return workerFetch<{ ok: boolean; syncCode: string; updatedAt: number }>('/api/sync/save', {
+      method: 'POST',
+      body: payload,
+      claim,
+    });
+  },
+
+  async restoreSyncProfile(syncCode: string): Promise<{
+    ok: boolean;
+    profile?: Record<string, unknown>;
+    settings?: Record<string, unknown>;
+    updatedAt?: number;
+    error?: string;
+  }> {
+    return workerFetch('/api/sync/restore', {
+      method: 'POST',
+      body: { syncCode },
+      authRequired: false,
+    });
+  },
+
+  trackMetricEvent(event: string): void {
+    const base = getMultiplayerServerUrl();
+    if (!base || typeof fetch !== 'function') return;
+    void fetch(`${base}/api/metrics/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event }),
+      keepalive: true,
+    }).catch(() => undefined);
   },
 };

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Bot,
   CalendarDays,
+  ChevronDown,
   Flame,
   Link2,
   Moon,
@@ -50,6 +51,29 @@ const REVEAL = {
   transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] as const },
 };
 
+const WEBSITE_FAQS: Array<{ q: string; a: string }> = [
+  {
+    q: 'How do you play AtoZ 1v1?',
+    a: 'Type or tap the alphabet from A to Z as fast as possible. Every wrong letter triggers a brief 0.25s freeze, so clean rhythm beats frantic mashing. Play solo sprints, daily modifiers, Boss Twists, Gremlin Troll pranks, or live 1v1 duels.',
+  },
+  {
+    q: 'Does AtoZ 1v1 work on phones as well as desktop keyboards?',
+    a: 'Yes! On desktop you race on a tactile 3D mechanical keyboard layout using your physical keys; on phones and tablets you get a custom zero-lag on-screen QWERTY keyboard tuned for thumb speed and zero zoom.',
+  },
+  {
+    q: 'How do I challenge a friend directly?',
+    a: 'After any run, tap "Challenge Friend to Beat My Time" to copy a live split-for-split ghost link, or open Friend Duel to generate a 5-letter room code for an instant live Best-of-3 match.',
+  },
+  {
+    q: 'How does the Daily Cup and Weekly Speed League work?',
+    a: 'Every day at 00:00 UTC (5:30 AM IST), a new Daily Challenge and 24-hour Daily Cup open with GSL group stages and Best-of-3 / Best-of-5 playoffs. Your fastest daily runs also earn Weekly Speed League points (Mon–Sun UTC).',
+  },
+  {
+    q: 'Can I keep my streak, Elo, and unlocked keyboard skins across devices?',
+    a: 'Yes — no email or password needed. Open Settings and generate an 8-character Cross-Device Sync Code to restore your profile, Elo rating, Streak Freezes, and keyboard skins on any phone or computer.',
+  },
+];
+
 export function WebsiteLandingView({
   theme,
   audioProfile,
@@ -92,11 +116,24 @@ export function WebsiteLandingView({
 
   useMotionValueEvent(scrollYProgress, 'change', (v) => {
     setHeroZoomed(v > 0.28);
-    const track = zoomTrackRef.current;
-    if (track) {
-      setStageOffscreen(track.getBoundingClientRect().bottom < 120);
-    }
   });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const updateStageOffscreen = () => {
+      const track = zoomTrackRef.current;
+      if (track) {
+        setStageOffscreen(track.getBoundingClientRect().bottom < 120);
+      }
+    };
+    updateStageOffscreen();
+    window.addEventListener('scroll', updateStageOffscreen, { passive: true });
+    window.addEventListener('resize', updateStageOffscreen, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateStageOffscreen);
+      window.removeEventListener('resize', updateStageOffscreen);
+    };
+  }, []);
 
   // Hero copy softly recedes as you scroll down into the sticky keyboard theater
   const copyOpacity = useTransform(smoothProgress, [0, 0.3], [1, 0.12]);
@@ -531,6 +568,35 @@ export function WebsiteLandingView({
         </motion.div>
       </section>
 
+      {/* 4B. FREQUENTLY ASKED QUESTIONS (SEO + Quick Answers) */}
+      <section className="py-12 sm:py-16" data-testid="website-faq-section">
+        <motion.div {...REVEAL} className="mx-auto max-w-3xl space-y-5 px-4 sm:px-6">
+          <div className="space-y-1 text-center">
+            <div className="eyebrow">Quick Answers</div>
+            <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              Frequently Asked Questions
+            </h2>
+          </div>
+
+          <div className="space-y-2.5">
+            {WEBSITE_FAQS.map((item) => (
+              <details
+                key={item.q}
+                className="group card rounded-2xl border border-slate-200/80 px-4 py-3.5 transition dark:border-white/8"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-left text-sm font-extrabold text-ink">
+                  <span>{item.q}</span>
+                  <ChevronDown className="h-4 w-4 shrink-0 text-ink-3 transition-transform duration-200 group-open:rotate-180" />
+                </summary>
+                <p className="mt-2.5 text-xs leading-relaxed font-medium text-ink-2 sm:text-sm">
+                  {item.a}
+                </p>
+              </details>
+            ))}
+          </div>
+        </motion.div>
+      </section>
+
       {/* 5. FINAL CTA + FOOTER */}
       <section className="pt-14 sm:pt-20">
         <div className="mx-auto max-w-5xl space-y-12 px-4 sm:px-6">
@@ -589,6 +655,25 @@ export function WebsiteLandingView({
           </footer>
         </div>
       </section>
+
+      {/* Mobile-only Sticky Play CTA once scrolled past the warmup stage */}
+      {stageOffscreen && (
+        <div
+          className="fixed inset-x-0 bottom-3 z-40 flex justify-center px-4 sm:hidden"
+          data-testid="website-mobile-sticky-play"
+        >
+          <button
+            type="button"
+            onClick={() => onEnterApp({ tab: 'today' })}
+            className="btn btn-primary btn-lg w-full max-w-xs shadow-[0_12px_32px_rgba(91,76,255,0.45)]"
+            data-testid="website-mobile-sticky-play-btn"
+          >
+            <Timer className="h-4 w-4" />
+            Play Full Game
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

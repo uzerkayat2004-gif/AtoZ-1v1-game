@@ -1,5 +1,17 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Crown, Globe, Home, MapPin, Medal, RefreshCw, Swords, Trophy, Zap } from 'lucide-react';
+import {
+  ArrowLeft,
+  Crown,
+  Flame,
+  Globe,
+  Home,
+  MapPin,
+  Medal,
+  RefreshCw,
+  Swords,
+  Trophy,
+  Zap,
+} from 'lucide-react';
 import { CONTINENTS, COUNTRIES, getCountryByCode } from '../../shared/countries';
 import { TIERS, formatPlacementLabel, getTierInfo, isPlaced } from '../../shared/elo';
 import type {
@@ -8,6 +20,7 @@ import type {
   CupSummary,
   LeaderboardResponse,
   LeaderboardRow,
+  LivePulseData,
   PlayerProfile,
   RankedStanding,
   RankingScope,
@@ -17,11 +30,12 @@ import { AvatarBadge, AvatarCircle } from './AvatarBadge';
 import { CountryFlag } from './CountryFlag';
 import { TierBadge } from './TierBadge';
 
-type TopTab = 'daily' | 'ranked' | 'records';
+type TopTab = 'daily' | 'weekly' | 'ranked' | 'records';
 
 type BoardsViewProps = {
   boards: Record<BoardTabId, LeaderboardResponse>;
   cupSummary?: CupSummary | undefined;
+  livePulse?: LivePulseData | null | undefined;
   dayKey: string;
   profile: PlayerProfile | null;
   rankedStanding: RankedStanding | null;
@@ -218,6 +232,7 @@ function RankedPodium({ rows }: { rows: LeaderboardRow[] }) {
 export function BoardsView({
   boards,
   cupSummary,
+  livePulse,
   dayKey,
   profile,
   rankedStanding,
@@ -397,11 +412,12 @@ export function BoardsView({
         </div>
       </div>
 
-      {/* 3 Top Tabs: Daily | Ranked | Records */}
-      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-white/70 p-1 dark:bg-[#1A1917]">
+      {/* 4 Top Tabs: Daily | Weekly | Ranked | Records */}
+      <div className="grid grid-cols-4 gap-1 rounded-2xl border border-line bg-white/70 p-1 dark:bg-[#1A1917]">
         {(
           [
             { id: 'daily', label: 'Daily' },
+            { id: 'weekly', label: 'Weekly' },
             { id: 'ranked', label: 'Ranked' },
             { id: 'records', label: 'Records' },
           ] as Array<{ id: TopTab; label: string }>
@@ -410,6 +426,7 @@ export function BoardsView({
             key={t.id}
             type="button"
             onClick={() => setTopTab(t.id)}
+            data-testid={`boards-tab-${t.id}`}
             className={`cursor-pointer rounded-xl py-2 text-xs font-extrabold transition ${
               topTab === t.id
                 ? 'bg-accent text-[var(--color-accent-ink)] shadow-xs'
@@ -420,6 +437,90 @@ export function BoardsView({
           </button>
         ))}
       </div>
+
+      {/* Weekly Speed League Panel */}
+      {topTab === 'weekly' && (
+        <div className="space-y-3" data-testid="weekly-league-panel">
+          <div className="card flex flex-wrap items-center justify-between gap-2 rounded-2xl p-3.5">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                <Flame className="h-3.5 w-3.5" />
+                Weekly Speed League · {livePulse?.weekKey ?? 'This Week'}
+              </div>
+              <p className="text-xs font-medium text-ink-2">
+                Mon–Sun UTC · Fastest daily runs score points. Top 3 earn Promotion Zone. Resets Monday.
+              </p>
+            </div>
+            {livePulse && livePulse.runsToday > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1 font-mono text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {livePulse.runsToday.toLocaleString()} runs today
+              </span>
+            )}
+          </div>
+
+          <div className="glass-bezel">
+            <div className="glass-chamber space-y-1.5 p-3 sm:p-4">
+              {!livePulse || livePulse.weeklyLeagueTop10.length === 0 ? (
+                <div className="py-8 text-center text-sm font-semibold text-ink-2">
+                  No weekly league scores posted yet — finish a Daily Solo or 1v1 run to claim #1!
+                </div>
+              ) : (
+                livePulse.weeklyLeagueTop10.map((entry) => {
+                  const isYou = Boolean(profile && entry.userId === profile.userId);
+                  const inPromoZone = entry.rank <= 3;
+                  return (
+                    <div
+                      key={entry.userId}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm transition ${rowAccent(
+                        entry.rank,
+                        isYou
+                      )}`}
+                      data-testid={`weekly-league-row-${entry.rank}`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`inline-flex w-7 shrink-0 items-center justify-center font-mono text-xs font-extrabold ${
+                            entry.rank === 1
+                              ? 'text-amber-600 dark:text-amber-300'
+                              : entry.rank === 2
+                                ? 'text-slate-500 dark:text-slate-300'
+                                : entry.rank === 3
+                                  ? 'text-orange-600 dark:text-orange-300'
+                                  : 'text-ink-3'
+                          }`}
+                        >
+                          #{entry.rank}
+                        </span>
+                        <CountryFlag code={entry.countryCode} size="inline" />
+                        <AvatarBadge username={entry.username} size="xs" />
+                        {isYou && (
+                          <span className="shrink-0 whitespace-nowrap rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-accent">
+                            YOU
+                          </span>
+                        )}
+                        {inPromoZone && (
+                          <span className="hidden shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase text-emerald-700 sm:inline-flex dark:text-emerald-300">
+                            PROMO
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2.5 font-mono text-xs">
+                        <span className="hidden text-[11px] font-semibold text-ink-2 sm:inline">
+                          {entry.runs} {entry.runs === 1 ? 'run' : 'runs'}
+                        </span>
+                        <span className="font-extrabold text-ink">
+                          {entry.displayBest}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Daily Top-3 Summary Boxes (moved from Today to keep Today clean) */}
       {topTab === 'daily' && !archiveDateLabel && (
@@ -846,35 +947,37 @@ export function BoardsView({
       )}
 
       {/* Board Rows */}
-      <div className="glass-bezel">
-        <div className="glass-chamber space-y-1.5 p-3 sm:p-4">
-          {loadingScope ? (
-            <div className="py-8 text-center text-xs font-semibold text-ink-3">
-              Loading regional rankings...
-            </div>
-          ) : activeBoard.rows.length === 0 ? (
-            <div className="py-8 text-center text-sm font-semibold text-ink-2">
-              {emptyMessage}
-            </div>
-          ) : (
-            activeBoard.rows.map((row) => (
-              <LeaderboardRowCard
-                key={row.userId}
-                row={row}
-                isRanked={isRankedTab}
-                rowRef={
-                  activeBoard.currentUserRow && row.userId === activeBoard.currentUserRow.userId
-                    ? setUserRowEl
-                    : undefined
-                }
-              />
-            ))
-          )}
+      {topTab !== 'weekly' && (
+        <div className="glass-bezel">
+          <div className="glass-chamber space-y-1.5 p-3 sm:p-4">
+            {loadingScope ? (
+              <div className="py-8 text-center text-xs font-semibold text-ink-3">
+                Loading regional rankings...
+              </div>
+            ) : activeBoard.rows.length === 0 ? (
+              <div className="py-8 text-center text-sm font-semibold text-ink-2">
+                {emptyMessage}
+              </div>
+            ) : (
+              activeBoard.rows.map((row) => (
+                <LeaderboardRowCard
+                  key={row.userId}
+                  row={row}
+                  isRanked={isRankedTab}
+                  rowRef={
+                    activeBoard.currentUserRow && row.userId === activeBoard.currentUserRow.userId
+                      ? setUserRowEl
+                      : undefined
+                  }
+                />
+              ))
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Sticky "Your position" ONLY when not already visible in list */}
-      {showDuplicateSafeUserBar && activeBoard.currentUserRow && (
+      {topTab !== 'weekly' && showDuplicateSafeUserBar && activeBoard.currentUserRow && (
         <div className="sticky bottom-14 z-20 -mx-2 mt-1 border-t border-line bg-[#F5F7FF] px-2 pt-2 pb-3 shadow-[0_-8px_20px_rgba(15,23,42,0.08)] sm:bottom-0 dark:bg-[#141312]">
           <div className="rounded-2xl border border-accent/30 bg-[#FFFFFF] p-2.5 shadow-sm dark:border-[#EBA87B]/35 dark:bg-[#191816]">
             <div className="mb-1 px-1 font-mono text-[10px] font-bold uppercase tracking-wider text-accent">

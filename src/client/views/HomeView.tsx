@@ -19,6 +19,7 @@ import {
   Play,
   Settings,
   Shield,
+  Snowflake,
   Sun,
   Swords,
   Timer,
@@ -43,6 +44,7 @@ import type {
   CupTournamentView,
   InitPayload,
   LeaderboardRow,
+  LivePulseData,
   SequenceMode,
   SeriesFormat,
   ThemeMode,
@@ -71,6 +73,7 @@ export type ShellNavTab = 'today' | '1v1' | 'cup' | 'modes' | 'rankings' | 'care
 
 type HomeViewProps = {
   init: InitPayload;
+  livePulse?: LivePulseData | null | undefined;
   cup: CupTournamentView | null;
   cupLoading: boolean;
   cupJoining: boolean;
@@ -134,6 +137,7 @@ function readStoredPodiumTab(): '1v1' | 'solo' {
 
 export function HomeView({
   init,
+  livePulse,
   cup,
   cupLoading,
   cupJoining,
@@ -299,10 +303,6 @@ export function HomeView({
   };
 
   const switchTab = (tab: ShellNavTab) => {
-    if (tab === 'cup' || tab === 'rankings' || tab === 'career') {
-      onTriggerFeature(tab, () => commitSwitchTab(tab));
-      return;
-    }
     commitSwitchTab(tab);
   };
 
@@ -636,6 +636,25 @@ export function HomeView({
                     {profile.streak}d streak
                   </span>
                 )}
+                {profile && (profile.streakFreezes ?? 0) > 0 && (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-sky-400/40 bg-sky-500/12 px-2 py-0.5 font-mono text-[11px] font-extrabold text-sky-700 dark:text-sky-200"
+                    title="Streak Freeze automatically protects your streak if you miss 1 day (max 2). Earn more at 3-day milestones or 4/4 Daily Grand Slam."
+                    data-testid="today-streak-freeze-pill"
+                  >
+                    <Snowflake className="h-3 w-3 text-sky-500" />
+                    {profile.streakFreezes} {profile.streakFreezes === 1 ? 'freeze' : 'freezes'}
+                  </span>
+                )}
+                {livePulse && livePulse.runsToday > 0 && (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300"
+                    data-testid="today-live-pulse-pill"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    {livePulse.runsToday.toLocaleString()} runs today
+                  </span>
+                )}
               </div>
 
               <span
@@ -684,15 +703,48 @@ export function HomeView({
               const renderPodiumColumn = (col: (typeof mainColumns)[number]) => {
                 const first = col.rows[0] ?? null;
                 const runners = col.rows.slice(1, 3);
+                const yesterdayRows =
+                  col.id === '1v1'
+                    ? (livePulse?.yesterdayDuelTop3 ?? [])
+                    : (livePulse?.yesterdaySoloTop3 ?? []);
                 return (
                   <div
                     key={col.id}
                     className="subtile today-podium-col-box flex min-w-0 flex-col rounded-2xl p-2.5 sm:p-3"
                     data-testid={`today-podium-col-${col.id}`}
                   >
-                    <div className="today-podium-body flex h-[168px] flex-col justify-between">
+                    <div className="today-podium-body flex min-h-[168px] flex-col justify-between">
                       {!first ? (
                         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
+                          {yesterdayRows.length > 0 && (
+                            <div
+                              className="w-full rounded-xl border border-line/80 bg-black/3 px-2.5 py-1.5 text-left dark:bg-white/4"
+                              data-testid={`today-yesterday-champions-${col.id}`}
+                            >
+                              <div className="mb-1 flex items-center justify-between font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-ink-3">
+                                <span>Yesterday&apos;s Champions</span>
+                                <span>{livePulse?.yesterdayDayKey ?? ''}</span>
+                              </div>
+                              <div className="space-y-0.5">
+                                {yesterdayRows.slice(0, 3).map((yRow) => (
+                                  <div
+                                    key={yRow.userId}
+                                    className="flex items-center justify-between gap-2 text-[11px]"
+                                  >
+                                    <span className="min-w-0 flex-1 break-words font-bold leading-tight text-ink">
+                                      <span className="mr-1 font-mono text-[10px] text-amber-600 dark:text-amber-300">
+                                        #{yRow.rank}
+                                      </span>
+                                      {yRow.username}
+                                    </span>
+                                    <span className="shrink-0 font-mono text-[10px] font-extrabold text-ink-2">
+                                      {yRow.displayValue}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                           <p className="text-xs font-bold text-ink-2">No one yet. Be #1 today</p>
                           <button
                             type="button"
@@ -1961,6 +2013,7 @@ export function HomeView({
             <BoardsView
               boards={init.boards}
               cupSummary={cupSummary}
+              livePulse={livePulse}
               dayKey={init.postDayKey}
               profile={profile}
               rankedStanding={rankedStanding}

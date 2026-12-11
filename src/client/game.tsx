@@ -2,13 +2,25 @@ import './index.css';
 
 import { Suspense, StrictMode, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Loader2, MessageSquareQuote, Play, RefreshCw, SkipForward, Swords, X } from 'lucide-react';
+import {
+  Loader2,
+  MessageSquareQuote,
+  Play,
+  RefreshCw,
+  SkipForward,
+  Swords,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  decodeBeatChallenge,
+  type BeatChallengePayload,
+} from '../shared/beatChallenge';
+import { resolveActiveKeyboardSkin } from '../shared/keyboardSkins';
 import { resolveInitialAppLanding } from '../shared/navigation';
 import { generateSequence } from '../shared/sequences';
 import { getViewerCupCeremonyOutcome, type CupCeremonyOutcome } from '../shared/cup';
 import {
-  persistFeatureExplainerSeenLocal,
-  readSeenFeatureExplainers,
   resolveFeatureExplainerInteraction,
   type FeatureExplainerDefinition,
   type FeatureExplainerId,
@@ -29,6 +41,7 @@ import type {
   GhostRun,
   InitPayload,
   KeyLogEntry,
+  LivePulseData,
   MatchState,
   PlayerProfile,
   QueueType,
@@ -46,6 +59,7 @@ import { type CreateCustomChallengeSubmitParams } from './components/CreateCusto
 import { ScreenNavBar } from './components/ScreenNavBar';
 import { TopAudioControls } from './components/TopAudioControls';
 import { apiClient, syncServerClock } from './engine/apiClient';
+import { formatMs } from './engine/typingEngine';
 import { installDesktopFrameGuards } from './engine/webBridge';
 import {
   soundEngine,
@@ -131,7 +145,8 @@ function shouldStartOnWebsite(): boolean {
     params.has('room') ||
     params.has('c') ||
     params.has('challenge') ||
-    params.has('friend')
+    params.has('friend') ||
+    params.has('beat')
   ) {
     return false;
   }
@@ -174,9 +189,11 @@ type OfflineFriendOffer = {
 function readInitialUrlAndShareTokens(): {
   roomCode: string | undefined;
   challengeId: string | undefined;
+  beatChallenge: BeatChallengePayload | null;
 } {
   let roomCode: string | undefined;
   let challengeId: string | undefined;
+  let beatChallenge: BeatChallengePayload | null = null;
   try {
     if (typeof window !== 'undefined' && window.location?.search) {
       const sp = new URLSearchParams(window.location.search);
@@ -184,11 +201,13 @@ function readInitialUrlAndShareTokens(): {
       if (qJoin && (qJoin.length === 5 || qJoin.length === 6)) roomCode = qJoin;
       const qChal = sp.get('challenge')?.trim();
       if (!challengeId && qChal) challengeId = qChal;
+      const qBeat = sp.get('beat');
+      if (qBeat) beatChallenge = decodeBeatChallenge(qBeat);
     }
   } catch {
     // ignore
   }
-  return { roomCode, challengeId };
+  return { roomCode, challengeId, beatChallenge };
 }
 
 function consumeLaunchIntent(): LaunchIntent | null {
@@ -287,6 +306,7 @@ export function App() {
         : 'today'
   );
   const [init, setInit] = useState<InitPayload | null>(null);
+  const [livePulse, setLivePulse] = useState<LivePulseData | null>(null);
   const [cup, setCup] = useState<CupTournamentView | null>(null);
   const [cupLoading, setCupLoading] = useState(false);
   const [cupJoining, setCupJoining] = useState(false);
@@ -347,12 +367,34 @@ export function App() {
   const [activeQueue, setActiveQueue] = useState<QueueType | null>(null);
   const [voiceCaption, setVoiceCaption] = useState<ActiveVoiceCaption | null>(null);
   const [initialUrlTokens] = useState(() => readInitialUrlAndShareTokens());
+  const [pendingBeatChallenge, setPendingBeatChallenge] = useState<BeatChallengePayload | null>(
+    () => initialUrlTokens.beatChallenge
+  );
+  const [activeBeatChallenge, setActiveBeatChallenge] = useState<BeatChallengePayload | null>(null);
   const [friendOpen, setFriendOpen] = useState(false);
   const [initialModesSub, setInitialModesSub] = useState<'grid' | 'dojo'>('grid');
+
+  useEffect(() => {
+    apiClient.trackFunnelEvent('page_view');
+    if (initialUrlTokens.beatChallenge) {
+      apiClient.trackFunnelEvent('beat_link_opened');
+    }
+  }, [initialUrlTokens.beatChallenge]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const activeSkin = resolveActiveKeyboardSkin(settings.keyboardSkin, init?.profile);
+    if (activeSkin === 'classic') {
+      delete document.documentElement.dataset.kbSkin;
+    } else {
+      document.documentElement.dataset.kbSkin = activeSkin;
+    }
+  }, [settings.keyboardSkin, init?.profile]);
 
   const handleEnterAppFromWebsite = useCallback(
     (target?: { tab?: ShellNavTab | undefined; action?: 'friend' | 'sprint' | 'ranked' | 'dojo' | undefined }) => {
       soundEngine.unlockFromGesture();
+      apiClient.trackFunnelEvent('enter_play');
       setShowWebsite(false);
       if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/play')) {
         try {
@@ -411,9 +453,6 @@ export function App() {
     dayKey: string;
     outcome: CupCeremonyOutcome;
   } | null>(null);
-  const [localSeenFeatureExplainers, setLocalSeenFeatureExplainers] = useState<
-    Partial<Record<string, boolean>>
-  >({});
   const [activeFeatureExplainer, setActiveFeatureExplainer] = useState<{
     feature: FeatureExplainerDefinition;
     audioStatus: ExplainerPlaybackState;
@@ -441,6 +480,7 @@ export function App() {
     setOfflineFriendOffer(null);
     setCupCeremony(null);
     setActiveFeatureExplainer(null);
+    setActiveBeatChallenge(null);
     setHomeTab('today');
     setScreen({ kind: 'home' });
   }, []);
@@ -507,86 +547,14 @@ export function App() {
     [init?.postDayKey]
   );
 
-  const handleMarkFeatureExplainerSeen = useCallback(
-    (featureId: FeatureExplainerId) => {
-      const userId = init?.profile?.userId ?? null;
-      setLocalSeenFeatureExplainers((prev) => ({ ...prev, [featureId]: true }));
-      persistFeatureExplainerSeenLocal(
-        featureId,
-        typeof window !== 'undefined' ? window.localStorage : null,
-        userId
-      );
-      if (userId) {
-        void apiClient.markVoiceFeatureExplainerSeen(featureId).catch(() => undefined);
-      }
-      setInit((prev) =>
-        prev?.voiceState
-          ? {
-              ...prev,
-              voiceState: {
-                ...prev.voiceState,
-                seenFeatureExplainers: {
-                  ...prev.voiceState.seenFeatureExplainers,
-                  [featureId]: true,
-                },
-              },
-            }
-          : prev
-      );
-    },
-    [init?.profile?.userId]
-  );
-
+  // Frictionless FTUE: never block tab or mode entry with first-visit explainer modals.
+  // Players can open any feature explainer on demand via the "?" help button (handleReplayFeatureExplainer).
   const handleTriggerFeature = useCallback(
-    (featureId: FeatureExplainerId, onContinue: () => void) => {
+    (_featureId: FeatureExplainerId, onContinue: () => void) => {
       soundEngine.unlockFromGesture();
-      const seenMap = readSeenFeatureExplainers({
-        serverSeen: init?.voiceState?.seenFeatureExplainers,
-        localSeen: localSeenFeatureExplainers,
-        storage: typeof window !== 'undefined' ? window.localStorage : null,
-        userId: init?.profile?.userId ?? null,
-      });
-      const decision = resolveFeatureExplainerInteraction({
-        featureId,
-        seenMap,
-        soundMuted: settings.masterMuted || !settings.voiceEnabled,
-        isReplay: false,
-      });
-      if (!decision.showCard) {
-        onContinue();
-        return;
-      }
-      if (decision.markSeen) {
-        handleMarkFeatureExplainerSeen(featureId);
-      }
-      const seq = ++featureExplainerSeqRef.current;
-      setActiveFeatureExplainer({
-        feature: decision.feature,
-        audioStatus: decision.playAudio ? 'loading' : 'fallback',
-        onContinue,
-      });
-      if (decision.playAudio) {
-        void soundEngine.playFeatureExplainer(featureId, {
-          suppressCaption: true,
-          onPlaybackState: (nextState) => {
-            if (featureExplainerSeqRef.current !== seq) return;
-            setActiveFeatureExplainer((prev) =>
-              prev && prev.feature.featureId === featureId
-                ? { ...prev, audioStatus: nextState }
-                : prev
-            );
-          },
-        });
-      }
+      onContinue();
     },
-    [
-      handleMarkFeatureExplainerSeen,
-      init?.profile?.userId,
-      init?.voiceState?.seenFeatureExplainers,
-      localSeenFeatureExplainers,
-      settings.masterMuted,
-      settings.voiceEnabled,
-    ]
+    []
   );
 
   const handleReplayFeatureExplainer = useCallback(
@@ -730,6 +698,12 @@ export function App() {
       setLoadError(null);
       setInit(data);
       void refreshCup(data.postDayKey);
+      void apiClient
+        .getLivePulse(data.postDayKey)
+        .then((pulse) => {
+          if (pulse) setLivePulse(pulse);
+        })
+        .catch(() => undefined);
       return data;
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to connect to game server.');
@@ -799,6 +773,12 @@ export function App() {
         setLoadError(null);
         setInit(data);
         hydrateServerMusicPrefs(data.profile);
+        void apiClient
+          .getLivePulse(data.postDayKey)
+          .then((pulse) => {
+            if (active && pulse) setLivePulse(pulse);
+          })
+          .catch(() => undefined);
         void refreshCup(data.postDayKey).then((cupView) => {
           if (
             active &&
@@ -1217,6 +1197,7 @@ export function App() {
   const launchSoloRace = useCallback(
     async (mode: 'solo-daily' | 'sprint') => {
       try {
+        setActiveBeatChallenge(null);
         await syncServerClock();
         const race = await apiClient.startRace({ mode });
         setScreen({
@@ -1225,6 +1206,39 @@ export function App() {
         });
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Unable to start race');
+      }
+    },
+    [init]
+  );
+
+  const launchBeatChallengeRace = useCallback(
+    async (challenge: BeatChallengePayload) => {
+      try {
+        soundEngine.unlockFromGesture();
+        await syncServerClock();
+        const baseRace = await apiClient.startRace({ mode: 'sprint' });
+        const ghostRace: RaceStartResponse = {
+          ...baseRace,
+          challengeName: `Beat ${challenge.name} (${formatMs(challenge.timeMs)})`,
+          sequence: challenge.sequence,
+          ghosts: [
+            {
+              userId: 'beat-rival',
+              username: challenge.name,
+              avatarUrl: null,
+              totalMs: challenge.timeMs,
+              offsetsMs: challenge.offsetsMs,
+            },
+          ],
+        };
+        setActiveBeatChallenge(challenge);
+        setPendingBeatChallenge(null);
+        setScreen({
+          kind: 'arena',
+          session: { kind: 'solo', race: ghostRace, viewer: init?.profile ?? null },
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to launch ghost challenge');
       }
     },
     [init]
@@ -1245,6 +1259,7 @@ export function App() {
 
   const handleTwistComplete = useCallback(
     (data: TwistFinishResponse, twistSession: TwistStartResponse, keyLog: KeyLogEntry[]) => {
+      apiClient.trackFunnelEvent('race_finish');
       setResultSeq((s) => s + 1);
       setScreen({
         kind: 'result',
@@ -1279,6 +1294,7 @@ export function App() {
 
   const handleTrollComplete = useCallback(
     (data: TrollFinishResponse, trollSession: TrollStartResponse, keyLog: KeyLogEntry[]) => {
+      apiClient.trackFunnelEvent('race_finish');
       setResultSeq((s) => s + 1);
       setScreen({
         kind: 'result',
@@ -1488,6 +1504,7 @@ export function App() {
 
   const handleSoloComplete = useCallback(
     (data: SoloFinishResponse, race: RaceStartResponse, keyLog: KeyLogEntry[]) => {
+      apiClient.trackFunnelEvent('race_finish');
       // Immediately patch in-game board & viewer solo status from the finish response
       // so Top 3 and Rankings reflect the new run right away without waiting for a reload.
       setInit((prev) => {
@@ -1622,6 +1639,7 @@ export function App() {
 
       const viewerId = init?.profile?.userId ?? finalMatch.playerIds[0];
       const streakAfter = finalMatch.streakUpdate?.streak ?? init?.profile?.streak ?? 0;
+      apiClient.trackFunnelEvent('race_finish');
       setResultSeq((s) => s + 1);
       setScreen({
         kind: 'result',
@@ -1986,9 +2004,55 @@ export function App() {
       )}
 
       <div className="relative z-10">
+        {screen.kind === 'home' && pendingBeatChallenge && (
+          <div
+            className="mx-auto w-full max-w-3xl px-3.5 pt-2.5 sm:px-6 lg:px-8"
+            data-testid="beat-challenge-banner"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-accent/45 bg-accent/10 px-3.5 py-2.5 shadow-sm">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent text-[var(--color-accent-ink)]">
+                  <Zap className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-ink sm:text-sm">
+                    {pendingBeatChallenge.name} challenged you to beat{' '}
+                    <span className="font-mono text-accent">
+                      {formatMs(pendingBeatChallenge.timeMs)}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] font-semibold text-ink-2">
+                    {pendingBeatChallenge.modeLabel} · Live split-for-split ghost ready
+                  </div>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void launchBeatChallengeRace(pendingBeatChallenge)}
+                  className="btn btn-primary btn-sm"
+                  data-testid="beat-challenge-start-btn"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Race Ghost Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingBeatChallenge(null)}
+                  className="btn btn-ghost btn-sm px-1.5"
+                  aria-label="Dismiss challenge banner"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {screen.kind === 'home' && (
           <HomeView
             init={init}
+            livePulse={livePulse}
             cup={cup}
             cupLoading={cupLoading}
             cupJoining={cupJoining}
@@ -2057,6 +2121,7 @@ export function App() {
               <BoardsView
               boards={init.boards}
               cupSummary={init.cupSummary}
+              livePulse={livePulse}
               dayKey={init.postDayKey}
               profile={init.profile}
               rankedStanding={init.rankedStanding}
@@ -2296,6 +2361,7 @@ export function App() {
                 theme={theme}
                 audioProfile={audioProfile}
                 todayPostUrl={init.todayPostUrl}
+                activeBeatChallenge={activeBeatChallenge}
                 postedResultToday={Boolean(init.postedResultToday)}
                 onResultPostedToday={() =>
                   setInit((prev) => (prev ? { ...prev, postedResultToday: true } : prev))
@@ -2306,7 +2372,11 @@ export function App() {
                 }
                 onPlayAgain={() => {
                   if (screen.payload.kind === 'solo') {
-                    void launchSoloRace(screen.payload.mode);
+                    if (activeBeatChallenge) {
+                      void launchBeatChallengeRace(activeBeatChallenge);
+                    } else {
+                      void launchSoloRace(screen.payload.mode);
+                    }
                   } else if (screen.payload.kind === 'dojo') {
                     if (lastDojo) {
                       void handleStartBotDojo(
@@ -2370,6 +2440,7 @@ export function App() {
                   if (screen.payload.kind === 'cup') {
                     setHomeTab('cup');
                   }
+                  setActiveBeatChallenge(null);
                   setScreen({ kind: 'home' });
                   void refreshInit();
                 }}
@@ -2580,6 +2651,26 @@ export function App() {
                   }
                 })
                 .catch(() => showToast('Failed to update challenge alert preference.'));
+            }}
+            onRestoreSyncedProfile={({ profile: restoredProfile, settings: restoredSettings }) => {
+              setInit((prev) => (prev ? { ...prev, profile: restoredProfile } : prev));
+              if (restoredSettings?.keyboardSkin) {
+                handleUpdateSetting('keyboardSkin', restoredSettings.keyboardSkin);
+              }
+              if (typeof restoredSettings?.captionsEnabled === 'boolean') {
+                handleUpdateSetting('captionsEnabled', restoredSettings.captionsEnabled);
+              }
+              if (typeof restoredSettings?.musicEnabled === 'boolean') {
+                handleUpdateSetting('musicEnabled', restoredSettings.musicEnabled);
+              }
+              if (restoredSettings?.musicTrackId) {
+                handleSelectMusicTrack(restoredSettings.musicTrackId);
+              }
+              showToast({
+                appearance: 'success',
+                text: `Restored ${restoredProfile.username} (${restoredProfile.streak}d streak · ${restoredProfile.rating} Elo)`,
+              });
+              void refreshInit();
             }}
           />
         </Suspense>

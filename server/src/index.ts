@@ -8,9 +8,14 @@ import { sanitizeFriendTauntConfig } from '../../src/shared/taunts';
 import type { FriendRoomCreateRequest, QueueType } from '../../src/shared/types';
 import {
   fetchGlobalBoards,
+  fetchLivePulseAndWeeklyLeagueD1,
+  fetchMetricsSummaryD1,
   getCustomChallengeD1,
   listCustomChallengesForUserD1,
+  recordDailyMetricEventD1,
+  restoreSyncProfileD1,
   saveCustomChallengeD1,
+  saveSyncProfileD1,
   submitGlobalScore,
   upsertPlayerProfile,
   type PlayerSyncPayload,
@@ -152,6 +157,67 @@ export default {
         viewerUserId,
       });
       return jsonResponse({ boards, serverNow: Date.now() }, 200, request, env);
+    }
+
+    // D1 Live Pulse, Yesterday's Champions & Weekly Speed League
+    if (url.pathname === '/api/pulse' && request.method === 'GET') {
+      if (!env.DB) return jsonResponse({ error: 'Database unavailable.' }, 503, request, env);
+      const authedUser = await requireAuthUser(request, env);
+      const viewerUserId = authedUser ?? url.searchParams.get('userId');
+      const dayKey = url.searchParams.get('dayKey') ?? new Date().toISOString().slice(0, 10);
+      const pulse = await fetchLivePulseAndWeeklyLeagueD1(env.DB, { dayKey, viewerUserId });
+      return jsonResponse({ pulse, serverNow: Date.now() }, 200, request, env);
+    }
+
+    // D1 Cross-Device Sync Code Save & Restore
+    if (url.pathname === '/api/sync/save' && request.method === 'POST') {
+      const userId = await requireAuthUser(request, env);
+      if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+      if (!env.DB) return jsonResponse({ error: 'Database unavailable.' }, 503, request, env);
+      const parsed = await readBoundedJson<{
+        profile?: Record<string, unknown>;
+        settings?: Record<string, unknown>;
+      }>(request, 32768);
+      if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
+      if (!parsed.data.profile || typeof parsed.data.profile !== 'object') {
+        return jsonResponse({ error: 'Missing profile payload.' }, 400, request, env);
+      }
+      const res = await saveSyncProfileD1(env.DB, userId, {
+        profile: parsed.data.profile,
+        settings: parsed.data.settings,
+      });
+      void recordDailyMetricEventD1(env.DB, 'sync_saved').catch(() => undefined);
+      return jsonResponse(res, 200, request, env);
+    }
+
+    if (url.pathname === '/api/sync/restore' && request.method === 'POST') {
+      if (!env.DB) return jsonResponse({ error: 'Database unavailable.' }, 503, request, env);
+      const parsed = await readBoundedJson<{ syncCode?: string }>(request, 1024);
+      if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
+      const res = await restoreSyncProfileD1(env.DB, parsed.data.syncCode ?? '');
+      if (res.ok) {
+        void recordDailyMetricEventD1(env.DB, 'sync_restored').catch(() => undefined);
+      }
+      return jsonResponse(res, res.ok ? 200 : 404, request, env);
+    }
+
+    // Privacy-first Anonymous Funnel Metrics
+    if (url.pathname === '/api/metrics/event' && request.method === 'POST') {
+      if (!env.DB) return jsonResponse({ ok: false }, 200, request, env);
+      const parsed = await readBoundedJson<{ event?: string }>(request, 512);
+      if (!parsed.ok || !parsed.data.event) {
+        return jsonResponse({ ok: false }, 400, request, env);
+      }
+      const recorded = await recordDailyMetricEventD1(env.DB, parsed.data.event);
+      return jsonResponse({ ok: recorded }, 200, request, env);
+    }
+
+    if (url.pathname === '/api/metrics/summary' && request.method === 'GET') {
+      if (!env.DB) return jsonResponse({ days: [] }, 200, request, env);
+      const daysParam = Number(url.searchParams.get('days') ?? '7');
+      const days = Number.isFinite(daysParam) ? Math.max(1, Math.min(30, Math.round(daysParam))) : 7;
+      const summary = await fetchMetricsSummaryD1(env.DB, days);
+      return jsonResponse({ days: summary, serverNow: Date.now() }, 200, request, env);
     }
 
     // D1 Cross-Device Custom Challenges

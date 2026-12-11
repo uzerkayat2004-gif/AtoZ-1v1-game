@@ -53,6 +53,10 @@ import {
   validateCustomTimeOpen,
 } from '../../shared/customChallenge';
 import { calculateRankedEloOutcome } from '../../shared/elo';
+import {
+  advanceDailyStreakWithFreeze,
+  awardGrandSlamIfComplete,
+} from '../../shared/streakFreeze';
 import { formatMs } from '../../shared/formatTime';
 import {
   buildBotGhostOffsets,
@@ -426,6 +430,10 @@ function createDefaultProfile(): PlayerProfile {
     streak: 0,
     bestStreak: 0,
     lastStreakDay: null,
+    streakFreezes: 0,
+    streakFreezeUsedDay: null,
+    grandSlamCount: 0,
+    grandSlamDays: [],
     cupWins: 0,
     cupPodiums: 0,
     challengeMakerCount: 0,
@@ -1593,13 +1601,17 @@ export const localStore = {
             state.profile.pbOffsetsMs = offsets;
           }
         }
-        if (state.profile.lastStreakDay !== dayKey) {
-          state.profile.streak = areConsecutiveDays(state.profile.lastStreakDay, dayKey)
-            ? state.profile.streak + 1
-            : 1;
-          state.profile.bestStreak = Math.max(state.profile.bestStreak, state.profile.streak);
-          state.profile.lastStreakDay = dayKey;
-        }
+        advanceDailyStreakWithFreeze(state.profile, dayKey);
+        awardGrandSlamIfComplete(
+          state.profile,
+          dayKey,
+          Boolean(
+            state.soloDailyByDay[dayKey] &&
+              state.duelDailyWinsByDay[dayKey] &&
+              state.twistByDay[dayKey] &&
+              state.trollByDay[dayKey]
+          )
+        );
       }
 
       if (race?.ruleId) {
@@ -1949,16 +1961,20 @@ export const localStore = {
         if (bestSelfTimeMs !== null) {
           state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), bestSelfTimeMs];
         }
-        if (state.profile.lastStreakDay !== match.dayKey) {
-          state.profile.streak = areConsecutiveDays(state.profile.lastStreakDay, match.dayKey)
-            ? state.profile.streak + 1
-            : 1;
-          state.profile.bestStreak = Math.max(state.profile.bestStreak, state.profile.streak);
-          state.profile.lastStreakDay = match.dayKey;
-        }
+        advanceDailyStreakWithFreeze(state.profile, match.dayKey);
         if (match.winnerUserId === selfId) {
           state.duelDailyWinsByDay[match.dayKey] = true;
           recordLocalHumanWin(state, match.dayKey);
+          awardGrandSlamIfComplete(
+            state.profile,
+            match.dayKey,
+            Boolean(
+              state.soloDailyByDay[match.dayKey] &&
+                state.duelDailyWinsByDay[match.dayKey] &&
+                state.twistByDay[match.dayKey] &&
+                state.trollByDay[match.dayKey]
+            )
+          );
           if (bestSelfTimeMs !== null) {
             const prevDuel = state.duelDailyByDay[match.dayKey];
             if (!prevDuel || bestSelfTimeMs < prevDuel.bestMs) {
@@ -3731,16 +3747,20 @@ export const localStore = {
       if (bestSelfTimeMs !== null) {
         state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), bestSelfTimeMs];
       }
-      if (state.profile.lastStreakDay !== match.dayKey) {
-        state.profile.streak = areConsecutiveDays(state.profile.lastStreakDay, match.dayKey)
-          ? state.profile.streak + 1
-          : 1;
-        state.profile.bestStreak = Math.max(state.profile.bestStreak, state.profile.streak);
-        state.profile.lastStreakDay = match.dayKey;
-      }
+      advanceDailyStreakWithFreeze(state.profile, match.dayKey);
       if (selfWon) {
         state.duelDailyWinsByDay[match.dayKey] = true;
         recordLocalHumanWin(state, match.dayKey);
+        awardGrandSlamIfComplete(
+          state.profile,
+          match.dayKey,
+          Boolean(
+            state.soloDailyByDay[match.dayKey] &&
+              state.duelDailyWinsByDay[match.dayKey] &&
+              state.twistByDay[match.dayKey] &&
+              state.trollByDay[match.dayKey]
+          )
+        );
         if (bestSelfTimeMs !== null) {
           const prevDuel = state.duelDailyByDay[match.dayKey];
           if (!prevDuel || bestSelfTimeMs < prevDuel.bestMs) {
@@ -3790,6 +3810,31 @@ export const localStore = {
 
   getLocalProfileSnapshot(): PlayerProfile {
     return loadPersistedState().profile;
+  },
+
+  restoreLocalProfileSnapshot(incoming: Partial<PlayerProfile>): PlayerProfile {
+    const state = loadPersistedState();
+    state.profile = {
+      ...state.profile,
+      ...incoming,
+      // Keep valid fields while merging progression cleanly
+      rating:
+        typeof incoming.rating === 'number' && Number.isFinite(incoming.rating)
+          ? incoming.rating
+          : state.profile.rating,
+      bestStreak: Math.max(state.profile.bestStreak, incoming.bestStreak ?? 0),
+      streakFreezes: Math.max(state.profile.streakFreezes ?? 0, incoming.streakFreezes ?? 0),
+      grandSlamCount: Math.max(state.profile.grandSlamCount ?? 0, incoming.grandSlamCount ?? 0),
+      modePbs: {
+        ...(state.profile.modePbs ?? {}),
+        ...(incoming.modePbs ?? {}),
+      },
+      bossBadges: Array.from(
+        new Set([...(state.profile.bossBadges ?? []), ...(incoming.bossBadges ?? [])])
+      ),
+    };
+    savePersistedState(state);
+    return state.profile;
   },
 
   getStoredCustomChallengeRaw(idOrCode: string): CustomChallenge | null {

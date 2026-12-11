@@ -621,3 +621,302 @@ export async function listCustomChallengesForUserD1(
   }
   return out;
 }
+
+const SYNC_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateSyncCode(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out += SYNC_ALPHABET[bytes[i]! % SYNC_ALPHABET.length];
+    if (i === 3) out += '-';
+  }
+  return out;
+}
+
+export function normalizeSyncCode(raw: string): string {
+  const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length !== 8) return '';
+  return `${clean.slice(0, 4)}-${clean.slice(4)}`;
+}
+
+async function ensureSyncTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS sync_profiles (
+        sync_code TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`
+    )
+    .run();
+}
+
+export async function saveSyncProfileD1(
+  db: D1Database,
+  userId: string,
+  payload: { profile: Record<string, unknown>; settings?: Record<string, unknown> | undefined }
+): Promise<{ ok: boolean; syncCode: string; updatedAt: number }> {
+  await ensureSyncTable(db);
+  const now = Date.now();
+  const existing = await db
+    .prepare('SELECT sync_code FROM sync_profiles WHERE user_id = ? LIMIT 1')
+    .bind(userId)
+    .first<{ sync_code: string }>();
+  const syncCode = existing?.sync_code || generateSyncCode();
+  const serialized = JSON.stringify({
+    profile: payload.profile,
+    ...(payload.settings ? { settings: payload.settings } : {}),
+  });
+  await db
+    .prepare(
+      `INSERT INTO sync_profiles (sync_code, user_id, payload_json, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(sync_code) DO UPDATE SET
+         payload_json = excluded.payload_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(syncCode, userId, serialized, now)
+    .run();
+  return { ok: true, syncCode, updatedAt: now };
+}
+
+export async function restoreSyncProfileD1(
+  db: D1Database,
+  rawCode: string
+): Promise<{
+  ok: boolean;
+  profile?: Record<string, unknown>;
+  settings?: Record<string, unknown>;
+  updatedAt?: number;
+  error?: string;
+}> {
+  const code = normalizeSyncCode(rawCode);
+  if (!code) return { ok: false, error: 'Enter a valid 8-character sync code (XXXX-XXXX).' };
+  await ensureSyncTable(db);
+  const row = await db
+    .prepare('SELECT payload_json, updated_at FROM sync_profiles WHERE sync_code = ? LIMIT 1')
+    .bind(code)
+    .first<{ payload_json: string; updated_at: number }>();
+  if (!row?.payload_json) {
+    return { ok: false, error: 'No saved profile found for that sync code.' };
+  }
+  try {
+    const parsed = JSON.parse(row.payload_json) as {
+      profile?: Record<string, unknown>;
+      settings?: Record<string, unknown>;
+    };
+    if (!parsed.profile || typeof parsed.profile !== 'object') {
+      return { ok: false, error: 'Saved profile data is invalid.' };
+    }
+    return {
+      ok: true,
+      profile: parsed.profile,
+      ...(parsed.settings ? { settings: parsed.settings } : {}),
+      updatedAt: row.updated_at,
+    };
+  } catch {
+    return { ok: false, error: 'Failed to decode saved profile.' };
+  }
+}
+
+export type WeeklyLeagueEntry = {
+  rank: number;
+  userId: string;
+  username: string;
+  countryCode: string;
+  rating: number;
+  bestMs: number;
+  displayBest: string;
+  runs: number;
+  isCurrentUser: boolean;
+};
+
+export type LivePulseResponse = {
+  dayKey: string;
+  yesterdayDayKey: string;
+  weekKey: string;
+  runsToday: number;
+  yesterdaySoloTop3: LeaderboardRow[];
+  yesterdayDuelTop3: LeaderboardRow[];
+  weeklyLeagueTop10: WeeklyLeagueEntry[];
+};
+
+function getUtcDateOffsetKey(dayKey: string, deltaDays: number): string {
+  const ms = Date.parse(`${dayKey}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return dayKey;
+  return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
+}
+
+function getIsoWeekStartDayKey(dayKey: string): string {
+  const ms = Date.parse(`${dayKey}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return dayKey;
+  const d = new Date(ms);
+  const day = d.getUTCDay(); // 0=Sun..6=Sat
+  const offsetToMonday = day === 0 ? -6 : 1 - day;
+  return new Date(ms + offsetToMonday * 86_400_000).toISOString().slice(0, 10);
+}
+
+export async function fetchLivePulseAndWeeklyLeagueD1(
+  db: D1Database,
+  opts: { dayKey: string; viewerUserId?: string | null | undefined }
+): Promise<LivePulseResponse> {
+  const dayKey = VALID_DAY_KEY.test(opts.dayKey)
+    ? opts.dayKey
+    : new Date().toISOString().slice(0, 10);
+  const yesterdayDayKey = getUtcDateOffsetKey(dayKey, -1);
+  const weekStartKey = getIsoWeekStartDayKey(dayKey);
+  const viewerUserId = opts.viewerUserId ?? null;
+
+  const queryTop3 = async (targetDay: string, boardId: 'today-solo' | 'today-1v1') => {
+    const res = await db
+      .prepare(
+        `SELECT s.user_id, p.username, p.country_code, p.rating, s.best_ms AS score
+         FROM daily_scores s
+         INNER JOIN players p ON p.user_id = s.user_id
+         WHERE s.day_key = ? AND s.board_id = ?
+         ORDER BY s.best_ms ASC, s.updated_at ASC
+         LIMIT 3`
+      )
+      .bind(targetDay, boardId)
+      .all<RawTimedRow>();
+    return (res.results ?? []).map((r, idx): LeaderboardRow => ({
+      rank: idx + 1,
+      userId: r.user_id,
+      username: r.username,
+      avatarUrl: null,
+      countryCode: r.country_code,
+      score: r.score,
+      displayValue: formatMs(r.score),
+      rating: r.rating,
+      isCurrentUser: Boolean(viewerUserId && r.user_id === viewerUserId),
+    }));
+  };
+
+  const [todayCountRow, ySolo, yDuel, weeklyRes] = await Promise.all([
+    db
+      .prepare('SELECT COUNT(*) AS cnt FROM daily_scores WHERE day_key = ?')
+      .bind(dayKey)
+      .first<{ cnt: number }>(),
+    queryTop3(yesterdayDayKey, 'today-solo'),
+    queryTop3(yesterdayDayKey, 'today-1v1'),
+    db
+      .prepare(
+        `SELECT s.user_id, p.username, p.country_code, p.rating,
+                MIN(s.best_ms) AS best_ms, COUNT(*) AS runs
+         FROM daily_scores s
+         INNER JOIN players p ON p.user_id = s.user_id
+         WHERE s.day_key >= ? AND s.day_key <= ?
+         GROUP BY s.user_id
+         ORDER BY runs DESC, best_ms ASC
+         LIMIT 10`
+      )
+      .bind(weekStartKey, dayKey)
+      .all<{
+        user_id: string;
+        username: string;
+        country_code: string;
+        rating: number;
+        best_ms: number;
+        runs: number;
+      }>(),
+  ]);
+
+  const weeklyLeagueTop10: WeeklyLeagueEntry[] = (weeklyRes.results ?? []).map((r, idx) => ({
+    rank: idx + 1,
+    userId: r.user_id,
+    username: r.username,
+    countryCode: r.country_code,
+    rating: r.rating,
+    bestMs: r.best_ms,
+    displayBest: formatMs(r.best_ms),
+    runs: r.runs,
+    isCurrentUser: Boolean(viewerUserId && r.user_id === viewerUserId),
+  }));
+
+  return {
+    dayKey,
+    yesterdayDayKey,
+    weekKey: `Week of ${weekStartKey}`,
+    runsToday: todayCountRow?.cnt ?? 0,
+    yesterdaySoloTop3: ySolo,
+    yesterdayDuelTop3: yDuel,
+    weeklyLeagueTop10,
+  };
+}
+
+const ALLOWED_METRIC_EVENTS = new Set([
+  'page_view',
+  'warmup_start',
+  'warmup_finish',
+  'enter_play',
+  'race_finish',
+  'beat_link_created',
+  'beat_link_opened',
+  'share_clicked',
+  'sync_saved',
+  'sync_restored',
+]);
+
+async function ensureMetricsTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS daily_metrics (
+        day_key TEXT NOT NULL,
+        event_name TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (day_key, event_name)
+      )`
+    )
+    .run();
+}
+
+export async function recordDailyMetricEventD1(
+  db: D1Database,
+  eventName: string
+): Promise<boolean> {
+  if (!ALLOWED_METRIC_EVENTS.has(eventName)) return false;
+  await ensureMetricsTable(db);
+  const now = Date.now();
+  const dayKey = new Date(now).toISOString().slice(0, 10);
+  await db
+    .prepare(
+      `INSERT INTO daily_metrics (day_key, event_name, count, updated_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(day_key, event_name) DO UPDATE SET
+         count = daily_metrics.count + 1,
+         updated_at = excluded.updated_at`
+    )
+    .bind(dayKey, eventName, now)
+    .run();
+  return true;
+}
+
+export async function fetchMetricsSummaryD1(
+  db: D1Database,
+  days = 7
+): Promise<Array<{ dayKey: string; events: Record<string, number> }>> {
+  await ensureMetricsTable(db);
+  const res = await db
+    .prepare(
+      `SELECT day_key, event_name, count
+       FROM daily_metrics
+       ORDER BY day_key DESC, event_name ASC
+       LIMIT ?`
+    )
+    .bind(Math.min(200, Math.max(10, days * 12)))
+    .all<{ day_key: string; event_name: string; count: number }>();
+
+  const byDay = new Map<string, Record<string, number>>();
+  for (const row of res.results ?? []) {
+    const bucket = byDay.get(row.day_key) ?? {};
+    bucket[row.event_name] = row.count;
+    byDay.set(row.day_key, bucket);
+  }
+  return Array.from(byDay.entries())
+    .slice(0, days)
+    .map(([dayKey, events]) => ({ dayKey, events }));
+}

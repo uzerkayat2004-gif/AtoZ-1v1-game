@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://atoz-1v1.streamlaughs.workers.dev/sitemap.xml

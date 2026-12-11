@@ -6,9 +6,11 @@ import type {
   CustomChallengeView,
   FriendRoom,
   FriendRoomCreateRequest,
+  GameSettings,
   InitPayload,
   KeyLogEntry,
   LeaderboardResponse,
+  LivePulseData,
   MatchEmote,
   MatchState,
   PlayerProfile,
@@ -874,5 +876,84 @@ export const apiClient = {
     const rm = await getRemoteMultiplayer();
     const claim = localStore.getLocalPlayerClaim();
     return rm.remoteMultiplayer.requestRematch(matchId, claim);
+  },
+
+  async getLivePulse(dayKey?: string): Promise<LivePulseData | null> {
+    if (!isRemoteMultiplayerConfigured()) return null;
+    try {
+      const rm = await getRemoteMultiplayer();
+      const claim = localStore.getLocalPlayerClaim();
+      const res = await rm.remoteMultiplayer.fetchLivePulse(
+        { dayKey: dayKey ?? getUtcDayKey(), userId: claim.userId },
+        claim
+      );
+      return res.pulse ?? null;
+    } catch {
+      return null;
+    }
+  },
+
+  async saveCrossDeviceSync(
+    settings?: Partial<GameSettings>
+  ): Promise<{ ok: boolean; syncCode?: string; updatedAt?: number; error?: string }> {
+    if (!isRemoteMultiplayerConfigured()) {
+      return { ok: false, error: 'Online sync server is not connected.' };
+    }
+    try {
+      const rm = await getRemoteMultiplayer();
+      const claim = localStore.getLocalPlayerClaim();
+      const profile = localStore.getLocalProfileSnapshot();
+      const res = await rm.remoteMultiplayer.saveSyncProfile(
+        {
+          profile: profile as unknown as Record<string, unknown>,
+          ...(settings ? { settings: settings as unknown as Record<string, unknown> } : {}),
+        },
+        claim
+      );
+      return res;
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to save sync code.',
+      };
+    }
+  },
+
+  async restoreCrossDeviceSync(syncCode: string): Promise<{
+    ok: boolean;
+    profile?: PlayerProfile;
+    settings?: Partial<GameSettings>;
+    error?: string;
+  }> {
+    if (!isRemoteMultiplayerConfigured()) {
+      return { ok: false, error: 'Online sync server is not connected.' };
+    }
+    try {
+      const rm = await getRemoteMultiplayer();
+      const res = await rm.remoteMultiplayer.restoreSyncProfile(syncCode);
+      if (!res.ok || !res.profile) {
+        return { ok: false, error: res.error ?? 'Invalid sync code.' };
+      }
+      const restoredProfile = localStore.restoreLocalProfileSnapshot(
+        res.profile as Partial<PlayerProfile>
+      );
+      return {
+        ok: true,
+        profile: restoredProfile,
+        ...(res.settings ? { settings: res.settings as Partial<GameSettings> } : {}),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to restore sync code.',
+      };
+    }
+  },
+
+  trackFunnelEvent(event: string): void {
+    if (!isRemoteMultiplayerConfigured()) return;
+    void getRemoteMultiplayer()
+      .then((rm) => rm.remoteMultiplayer.trackMetricEvent(event))
+      .catch(() => undefined);
   },
 };

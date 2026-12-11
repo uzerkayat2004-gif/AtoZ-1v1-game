@@ -1,3 +1,4 @@
+import type { KeyboardSkinId } from './keyboardSkins';
 import type { MusicTrackId } from './musicTracks';
 
 export type SequenceMode = 'classic' | 'reverse' | 'shuffled';
@@ -100,6 +101,7 @@ export type GameSettings = {
   audioOffsetMs: number;
   practiceKeyGuide?: boolean | undefined;
   hapticsEnabled?: boolean | undefined;
+  keyboardSkin?: KeyboardSkinId | undefined;
 };
 
 /**
@@ -219,6 +221,10 @@ export type PlayerProfile = {
   streak: number;
   bestStreak: number;
   lastStreakDay: string | null;
+  streakFreezes?: number | undefined;
+  streakFreezeUsedDay?: string | null | undefined;
+  grandSlamCount?: number | undefined;
+  grandSlamDays?: string[] | undefined;
   cupWins?: number | undefined;
   cupPodiums?: number | undefined;
   challengeMakerCount?: number | undefined;
@@ -316,6 +322,28 @@ export type LeaderboardResponse = {
   rows: LeaderboardRow[];
   totalPlayers: number;
   currentUserRow: LeaderboardRow | null;
+};
+
+export type WeeklyLeagueEntry = {
+  rank: number;
+  userId: string;
+  username: string;
+  countryCode: string;
+  rating: number;
+  bestMs: number;
+  displayBest: string;
+  runs: number;
+  isCurrentUser: boolean;
+};
+
+export type LivePulseData = {
+  dayKey: string;
+  yesterdayDayKey: string;
+  weekKey: string;
+  runsToday: number;
+  yesterdaySoloTop3: LeaderboardRow[];
+  yesterdayDuelTop3: LeaderboardRow[];
+  weeklyLeagueTop10: WeeklyLeagueEntry[];
 };
 
 export type SoloStatus = {

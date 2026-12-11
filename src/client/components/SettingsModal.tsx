@@ -2,10 +2,14 @@ import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  Cloud,
+  Copy,
   Flag,
   Home,
+  Lock,
   Moon,
   Music,
+  Palette,
   Play,
   Square,
   Sun,
@@ -15,6 +19,10 @@ import {
 } from 'lucide-react';
 import { APP_VERSION } from '../../shared/config';
 import { getCountryByCode } from '../../shared/countries';
+import {
+  getKeyboardSkinStatuses,
+  resolveActiveKeyboardSkin,
+} from '../../shared/keyboardSkins';
 import {
   DEFAULT_MUSIC_TRACK_ID,
   formatTrackDuration,
@@ -28,6 +36,7 @@ import type {
   PlayerProfile,
   ThemeMode,
 } from '../../shared/types';
+import { apiClient } from '../engine/apiClient';
 import { soundEngine } from '../engine/soundEngine';
 import { CountryFlag } from './CountryFlag';
 
@@ -47,6 +56,7 @@ type SettingsModalProps = {
   onOpenCountryPicker: () => void;
   onToggleShowRankFlair?: ((next: boolean) => void) | undefined;
   onToggleChallengeLeadAlerts?: ((next: boolean) => void) | undefined;
+  onRestoreSyncedProfile?: ((res: { profile: PlayerProfile; settings?: Partial<GameSettings> | undefined }) => void) | undefined;
 };
 
 const AUDIO_OPTIONS: Array<{ value: AudioProfile; label: string }> = [
@@ -131,14 +141,64 @@ export function SettingsModal({
   onOpenCountryPicker,
   onToggleShowRankFlair,
   onToggleChallengeLeadAlerts,
+  onRestoreSyncedProfile,
 }: SettingsModalProps) {
   const [testingVoice, setTestingVoice] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
+  const [syncCode, setSyncCode] = useState<string | null>(null);
+  const [syncSaving, setSyncSaving] = useState(false);
+  const [syncCopied, setSyncCopied] = useState(false);
+  const [restoreInput, setRestoreInput] = useState('');
+  const [restoring, setRestoring] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [previewTrackId, setPreviewTrackId] = useState<PlayableMusicTrackId | null>(() =>
     soundEngine.getPreviewTrackId()
   );
+
+  const skinStatuses = getKeyboardSkinStatuses(profile);
+  const activeSkinId = resolveActiveKeyboardSkin(settings.keyboardSkin, profile);
+
+  const handleSaveSync = async () => {
+    setSyncSaving(true);
+    setSyncFeedback(null);
+    const res = await apiClient.saveCrossDeviceSync(settings);
+    setSyncSaving(false);
+    if (res.ok && res.syncCode) {
+      setSyncCode(res.syncCode);
+      setSyncFeedback({ ok: true, msg: 'Profile backed up! Enter this code on any other device.' });
+    } else {
+      setSyncFeedback({ ok: false, msg: res.error ?? 'Could not save sync code.' });
+    }
+  };
+
+  const handleCopySyncCode = async () => {
+    if (!syncCode) return;
+    try {
+      await navigator.clipboard.writeText(syncCode);
+      setSyncCopied(true);
+      window.setTimeout(() => setSyncCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleRestoreSync = async () => {
+    const clean = restoreInput.trim();
+    if (!clean || restoring) return;
+    setRestoring(true);
+    setSyncFeedback(null);
+    const res = await apiClient.restoreCrossDeviceSync(clean);
+    setRestoring(false);
+    if (res.ok && res.profile) {
+      onRestoreSyncedProfile?.({ profile: res.profile, settings: res.settings });
+      setRestoreInput('');
+      setSyncFeedback({ ok: true, msg: `Restored ${res.profile.username}'s profile & stats!` });
+    } else {
+      setSyncFeedback({ ok: false, msg: res.error ?? 'No profile found for that code.' });
+    }
+  };
 
   useEffect(() => {
     return soundEngine.subscribePreviewTrack(setPreviewTrackId);
@@ -688,6 +748,127 @@ export function SettingsModal({
                     Notify me in-app when someone takes #1 on my challenge.
                   </p>
                 </div>
+              )}
+            </div>
+
+            {/* Unlockable Keyboard Skins */}
+            <div className="space-y-2 rounded-2xl border border-line p-3" data-testid="settings-keyboard-skins">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-ink-2">
+                  <Palette className="h-3.5 w-3.5 text-accent" />
+                  Keyboard Skins
+                </span>
+                <span className="font-mono text-[10px] font-bold text-ink-3">
+                  {skinStatuses.filter((s) => s.unlocked).length}/{skinStatuses.length} unlocked
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {skinStatuses.map((skin) => {
+                  const selected = activeSkinId === skin.id;
+                  return (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      disabled={!skin.unlocked}
+                      onClick={() => onUpdateSetting('keyboardSkin', skin.id)}
+                      data-testid={`kb-skin-${skin.id}`}
+                      className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition ${
+                        selected
+                          ? 'border-accent bg-accent/10 ring-1 ring-accent/35'
+                          : skin.unlocked
+                            ? 'cursor-pointer border-line bg-white/70 hover:border-accent/50 dark:bg-white/5'
+                            : 'cursor-not-allowed border-line/70 bg-black/3 opacity-60 dark:bg-white/3'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="flex items-center gap-1">
+                          {skin.swatches.map((hex, idx) => (
+                            <span
+                              key={`${skin.id}-${idx}`}
+                              className="h-3.5 w-3.5 rounded-full border border-black/15"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                        {selected ? (
+                          <Check className="h-3.5 w-3.5 text-accent" />
+                        ) : !skin.unlocked ? (
+                          <Lock className="h-3 w-3 text-ink-3" />
+                        ) : null}
+                      </div>
+                      <div className="text-xs font-extrabold text-ink">{skin.name}</div>
+                      <div className="text-[10px] font-semibold leading-tight text-ink-3">
+                        {skin.unlocked ? skin.tagline : skin.unlockHint}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Cross-Device Guest Sync Code */}
+            <div className="space-y-2.5 rounded-2xl border border-line p-3" data-testid="settings-cross-device-sync">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-ink-2">
+                  <Cloud className="h-3.5 w-3.5 text-accent" />
+                  Cross-Device Sync
+                </span>
+                <span className="font-mono text-[10px] font-bold text-ink-3">No password needed</span>
+              </div>
+              <p className="text-[11px] font-medium leading-relaxed text-ink-2">
+                Save your Elo, streaks, freezes, PBs, and skins to a short code to sync between phone and desktop.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={syncSaving}
+                  onClick={() => void handleSaveSync()}
+                  data-testid="sync-save-btn"
+                  className="btn btn-secondary btn-sm"
+                >
+                  {syncSaving ? 'Saving...' : syncCode ? 'Update Cloud Backup' : 'Save & Get Sync Code'}
+                </button>
+                {syncCode && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySyncCode()}
+                    data-testid="sync-code-copy-btn"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-accent/40 bg-accent/12 px-3 py-1.5 font-mono text-xs font-extrabold tracking-wider text-accent"
+                  >
+                    <span>{syncCode}</span>
+                    {syncCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={restoreInput}
+                  onChange={(e) => setRestoreInput(e.target.value.toUpperCase())}
+                  placeholder="Enter code (XXXX-XXXX)"
+                  maxLength={12}
+                  data-testid="sync-restore-input"
+                  className="w-full min-w-0 flex-1 rounded-xl border border-line bg-[var(--color-well)] px-3 py-1.5 font-mono text-xs font-bold tracking-wider text-ink uppercase"
+                />
+                <button
+                  type="button"
+                  disabled={restoring || restoreInput.trim().length < 8}
+                  onClick={() => void handleRestoreSync()}
+                  data-testid="sync-restore-btn"
+                  className="btn btn-primary btn-sm shrink-0"
+                >
+                  {restoring ? 'Restoring...' : 'Restore'}
+                </button>
+              </div>
+              {syncFeedback && (
+                <p
+                  className={`text-[11px] font-bold ${
+                    syncFeedback.ok ? 'text-win' : 'text-danger'
+                  }`}
+                  data-testid="sync-feedback-msg"
+                >
+                  {syncFeedback.msg}
+                </p>
               )}
             </div>
           </div>

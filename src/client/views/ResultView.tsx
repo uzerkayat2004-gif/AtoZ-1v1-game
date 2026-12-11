@@ -8,6 +8,7 @@ import {
   Crown,
   Flame,
   Image as ImageIcon,
+  Link2,
   RotateCcw,
   Sparkles,
   Swords,
@@ -16,11 +17,17 @@ import {
   X,
 } from 'lucide-react';
 import { showToast } from '../utils/toast';
+import {
+  buildBeatChallengeShareText,
+  extractOffsetsFromKeyLog,
+  type BeatChallengePayload,
+} from '../../shared/beatChallenge';
 import { buildWordleEmojiGrid } from '../../shared/communityChallenge';
 import { LIVE_MATCH_CONFIG, MATCH_EMOTES } from '../../shared/config';
 import { formatChallengeGapSeconds } from '../../shared/customChallenge';
 import { formatPlacementLabel, getTierInfo, isPlaced } from '../../shared/elo';
 import { analyzeKeyLogHeatmap } from '../../shared/ghosts';
+import { ALPHABET } from '../../shared/sequences';
 import { pickRandomRespectTaunt } from '../../shared/taunts';
 import type {
   AudioProfile,
@@ -157,6 +164,7 @@ type ResultViewProps = {
   theme: ThemeMode;
   audioProfile: AudioProfile;
   todayPostUrl?: string | null | undefined;
+  activeBeatChallenge?: BeatChallengePayload | null | undefined;
   postedResultToday?: boolean | undefined;
   onResultPostedToday?: (() => void) | undefined;
   onRematchReady?: ((newMatch: MatchState) => void) | undefined;
@@ -298,20 +306,46 @@ function buildResultEmojiPayload(params: {
   };
 }
 
+function buildBeatPayload(params: {
+  name: string;
+  countryCode?: string | undefined;
+  timeMs: number | null;
+  modeLabel: string;
+  sequence?: readonly string[] | undefined;
+  keyLog?: readonly KeyLogEntry[] | undefined;
+}): BeatChallengePayload | undefined {
+  if (params.timeMs === null || !Number.isFinite(params.timeMs) || params.timeMs < 1000) {
+    return undefined;
+  }
+  const seq = params.sequence && params.sequence.length >= 4 ? [...params.sequence] : [...ALPHABET];
+  return {
+    v: 1,
+    name: params.name || 'Player',
+    countryCode: params.countryCode || 'US',
+    timeMs: Math.round(params.timeMs),
+    modeLabel: params.modeLabel,
+    sequence: seq,
+    offsetsMs: extractOffsetsFromKeyLog(seq, params.keyLog, params.timeMs),
+  };
+}
+
 function ResultShareBox({
   spec,
   onPreviewCard,
   previewLabel = 'Preview Result Card (1080×1350)',
   copyingCard = false,
   emojiGrid,
+  beatChallenge,
 }: {
   spec: ShareImageCardSpec;
   onPreviewCard?: (() => void) | undefined;
   previewLabel?: string | undefined;
   copyingCard?: boolean | undefined;
   emojiGrid?: { rows: [string, string]; shareText: string } | undefined;
+  beatChallenge?: BeatChallengePayload | undefined;
 }) {
   const [copiedEmoji, setCopiedEmoji] = useState(false);
+  const [copiedBeatLink, setCopiedBeatLink] = useState(false);
 
   const handleCopyEmoji = async () => {
     if (!emojiGrid) return;
@@ -325,14 +359,55 @@ function ResultShareBox({
     }
   };
 
+  const handleCopyBeatLink = async () => {
+    if (!beatChallenge) return;
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://atoz-1v1.streamlaughs.workers.dev';
+    const text = buildBeatChallengeShareText(origin, beatChallenge);
+    apiClient.trackFunnelEvent('beat_link_created');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopiedBeatLink(true);
+        showToast('Ghost challenge link copied! Send it to a friend to race your live ghost.');
+        window.setTimeout(() => setCopiedBeatLink(false), 2400);
+        return;
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({ title: 'Beat my time on AtoZ 1v1!', text });
+        setCopiedBeatLink(true);
+        window.setTimeout(() => setCopiedBeatLink(false), 2400);
+        return;
+      }
+      showToast('Could not copy automatically — try again.');
+    } catch {
+      showToast('Could not copy automatically — try again.');
+    }
+  };
+
   return (
     <div
       className="subtile space-y-2.5 rounded-2xl p-3 text-left"
       data-testid="result-share-actions"
     >
       <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-ink-3">
-        SHARE
+        SHARE &amp; CHALLENGE
       </div>
+      {beatChallenge && (
+        <button
+          type="button"
+          onClick={() => void handleCopyBeatLink()}
+          className="btn btn-primary w-full"
+          data-testid="result-beat-link-btn"
+        >
+          {copiedBeatLink ? <Check className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
+          {copiedBeatLink
+            ? 'Ghost Link Copied — Send to a Friend!'
+            : `Challenge Friend to Beat ${formatMs(beatChallenge.timeMs)}`}
+        </button>
+      )}
       {emojiGrid && (
         <div
           className="space-y-2 rounded-xl border border-line bg-white/60 p-2.5 text-center dark:bg-black/25"
@@ -380,6 +455,7 @@ export function ResultView({
   theme,
   audioProfile,
   todayPostUrl,
+  activeBeatChallenge,
   onRematchReady,
   onOpenCustomChallenge,
   onPlayAgain,
@@ -938,6 +1014,30 @@ export function ResultView({
               <h1 className="text-xl font-extrabold text-ink">{challengeName}</h1>
             </div>
 
+            {activeBeatChallenge && (
+              <div
+                className={`rounded-2xl border p-3.5 text-center ${
+                  data.completed && data.timeMs !== null && data.timeMs < activeBeatChallenge.timeMs
+                    ? 'border-emerald-400/50 bg-emerald-500/12'
+                    : 'border-amber-400/45 bg-amber-500/10'
+                }`}
+                data-testid="beat-challenge-outcome-banner"
+              >
+                <div className="font-mono text-sm font-black tracking-tight text-ink">
+                  {data.completed && data.timeMs !== null && data.timeMs < activeBeatChallenge.timeMs
+                    ? `🏆 You beat ${activeBeatChallenge.name} by ${formatMs(activeBeatChallenge.timeMs - data.timeMs)}!`
+                    : data.completed && data.timeMs !== null && data.timeMs === activeBeatChallenge.timeMs
+                      ? `⚡ Dead heat with ${activeBeatChallenge.name}!`
+                      : `⚡ ${activeBeatChallenge.name} won (${formatMs(activeBeatChallenge.timeMs)})`}
+                </div>
+                <div className="mt-1 font-mono text-xs font-bold text-ink-2">
+                  {data.timeMs !== null
+                    ? `You: ${formatMs(data.timeMs)} vs ${activeBeatChallenge.name}: ${formatMs(activeBeatChallenge.timeMs)}`
+                    : `Finish A–Z to beat ${activeBeatChallenge.name}'s ${formatMs(activeBeatChallenge.timeMs)}`}
+                </div>
+              </div>
+            )}
+
             <div className="subtile space-y-1.5 rounded-2xl p-4">
               <div className="font-mono text-4xl font-extrabold tracking-tight text-ink">
                 {data.timeMs !== null
@@ -1053,6 +1153,18 @@ export function ResultView({
               spec={soloImageSpec}
               onPreviewCard={() => void handleCopyCard()}
               copyingCard={copyingCard}
+              beatChallenge={
+                data.completed
+                  ? buildBeatPayload({
+                      name: viewer?.username ?? 'Player',
+                      countryCode: viewer?.countryCode,
+                      timeMs: data.timeMs,
+                      modeLabel: challengeName,
+                      sequence: result.sequence,
+                      keyLog: result.keyLog,
+                    })
+                  : undefined
+              }
               emojiGrid={buildResultEmojiPayload({
                 sequence: result.sequence,
                 keyLog: result.keyLog,
@@ -1430,6 +1542,18 @@ export function ResultView({
               spec={twistImageSpec}
               onPreviewCard={() => void handleShareTwistCard()}
               copyingCard={copyingCard}
+              beatChallenge={
+                data.completed
+                  ? buildBeatPayload({
+                      name: activeProfile.username,
+                      countryCode: activeProfile.countryCode,
+                      timeMs: data.timeMs,
+                      modeLabel: result.twistSession.twist.name,
+                      sequence: result.sequence,
+                      keyLog: result.keyLog,
+                    })
+                  : undefined
+              }
               emojiGrid={buildResultEmojiPayload({
                 sequence: result.sequence,
                 keyLog: result.keyLog,
@@ -1616,6 +1740,18 @@ export function ResultView({
               spec={trollImageSpec}
               onPreviewCard={() => void runShareCardAction(trollImageSpec.richCardParams)}
               copyingCard={copyingCard}
+              beatChallenge={
+                data.completed
+                  ? buildBeatPayload({
+                      name: activeProfile.username,
+                      countryCode: activeProfile.countryCode,
+                      timeMs: data.timeMs,
+                      modeLabel: 'Daily Troll',
+                      sequence: result.sequence,
+                      keyLog: result.keyLog,
+                    })
+                  : undefined
+              }
               emojiGrid={buildResultEmojiPayload({
                 sequence: result.sequence,
                 keyLog: result.keyLog,
@@ -2292,6 +2428,18 @@ export function ResultView({
             spec={matchImageSpec}
             onPreviewCard={() => void handleCopyMatchCard()}
             copyingCard={copyingCard}
+            beatChallenge={
+              matchRichCardParams.timeMs
+                ? buildBeatPayload({
+                    name: selfPlayer.username,
+                    countryCode: selfPlayer.countryCode,
+                    timeMs: matchRichCardParams.timeMs,
+                    modeLabel: matchRichCardParams.challengeName,
+                    sequence: result.lastRoundSequence,
+                    keyLog: result.lastRoundKeyLog,
+                  })
+                : undefined
+            }
           />
 
           {cardCopyMsg && (
