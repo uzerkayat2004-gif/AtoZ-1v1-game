@@ -11,6 +11,7 @@ import {
   Music,
   Palette,
   Play,
+  RefreshCw,
   Square,
   Sun,
   Volume2,
@@ -37,6 +38,7 @@ import type {
   ThemeMode,
 } from '../../shared/types';
 import { apiClient } from '../engine/apiClient';
+import { formatShortBuildId, getCurrentBuildId } from '../engine/appUpdater';
 import { soundEngine } from '../engine/soundEngine';
 import { CountryFlag } from './CountryFlag';
 
@@ -57,6 +59,10 @@ type SettingsModalProps = {
   onToggleShowRankFlair?: ((next: boolean) => void) | undefined;
   onToggleChallengeLeadAlerts?: ((next: boolean) => void) | undefined;
   onRestoreSyncedProfile?: ((res: { profile: PlayerProfile; settings?: Partial<GameSettings> | undefined }) => void) | undefined;
+  updateAvailable?: boolean | undefined;
+  applyingUpdate?: boolean | undefined;
+  onCheckForUpdates?: (() => Promise<boolean>) | undefined;
+  onApplyAppUpdate?: (() => void) | undefined;
 };
 
 const AUDIO_OPTIONS: Array<{ value: AudioProfile; label: string }> = [
@@ -142,9 +148,15 @@ export function SettingsModal({
   onToggleShowRankFlair,
   onToggleChallengeLeadAlerts,
   onRestoreSyncedProfile,
+  updateAvailable = false,
+  applyingUpdate = false,
+  onCheckForUpdates,
+  onApplyAppUpdate,
 }: SettingsModalProps) {
   const [testingVoice, setTestingVoice] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckMsg, setUpdateCheckMsg] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
   const [syncCode, setSyncCode] = useState<string | null>(null);
@@ -873,13 +885,59 @@ export function SettingsModal({
             </div>
           </div>
 
-          <div className="space-y-1 border-t border-line pt-2 text-center">
-            <div
-              className="font-mono text-[10px] font-bold text-ink-3"
-              data-testid="app-version-label"
-            >
-              AtoZ 1v1 · v{APP_VERSION}
+          <div className="space-y-1.5 border-t border-line pt-2.5 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span
+                className="font-mono text-[10px] font-bold text-ink-3"
+                data-testid="app-version-label"
+              >
+                AtoZ 1v1 · v{APP_VERSION} ({formatShortBuildId(getCurrentBuildId())})
+              </span>
+              {updateAvailable && onApplyAppUpdate ? (
+                <button
+                  type="button"
+                  disabled={applyingUpdate}
+                  onClick={onApplyAppUpdate}
+                  data-testid="settings-restart-update-btn"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[var(--color-accent-ink)] shadow-xs transition hover:brightness-110"
+                >
+                  <RefreshCw className={`h-3 w-3 ${applyingUpdate ? 'animate-spin' : ''}`} />
+                  {applyingUpdate ? 'Restarting...' : 'Update Ready · Restart'}
+                </button>
+              ) : onCheckForUpdates ? (
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={() => {
+                    setCheckingUpdate(true);
+                    setUpdateCheckMsg(null);
+                    void onCheckForUpdates()
+                      .then((found) => {
+                        setUpdateCheckMsg(
+                          found
+                            ? 'New update downloaded! Tap Restart to upgrade.'
+                            : 'You are on the latest version.'
+                        );
+                      })
+                      .catch(() => setUpdateCheckMsg('Could not check for updates right now.'))
+                      .finally(() => setCheckingUpdate(false));
+                  }}
+                  data-testid="settings-check-update-btn"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line bg-black/4 px-2 py-0.5 font-mono text-[10px] font-bold text-ink-2 transition hover:border-accent hover:text-accent dark:bg-white/6"
+                >
+                  <RefreshCw className={`h-2.5 w-2.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                  {checkingUpdate ? 'Checking...' : 'Check for updates'}
+                </button>
+              ) : null}
             </div>
+            {updateCheckMsg && (
+              <div
+                className="font-mono text-[10px] font-bold text-accent"
+                data-testid="settings-update-status-msg"
+              >
+                {updateCheckMsg}
+              </div>
+            )}
             <div
               className="text-[10px] font-medium text-ink-3"
               data-testid="audio-credits-label"

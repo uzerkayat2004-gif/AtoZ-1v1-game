@@ -59,6 +59,11 @@ import { type CreateCustomChallengeSubmitParams } from './components/CreateCusto
 import { ScreenNavBar } from './components/ScreenNavBar';
 import { TopAudioControls } from './components/TopAudioControls';
 import { apiClient, syncServerClock } from './engine/apiClient';
+import {
+  startAppAutoUpdater,
+  type AppUpdateReadyInfo,
+  type AppUpdaterHandle,
+} from './engine/appUpdater';
 import { formatMs } from './engine/typingEngine';
 import { installDesktopFrameGuards } from './engine/webBridge';
 import {
@@ -316,13 +321,36 @@ export function App() {
   const [showWebsite, setShowWebsite] = useState<boolean>(() => shouldStartOnWebsite());
   const [screen, setScreen] = useState<ScreenState>({ kind: 'home' });
   const screenHistoryRef = useRef<ScreenState[]>([]);
+  const [updateAvailable, setUpdateAvailable] = useState<AppUpdateReadyInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const updaterRef = useRef<AppUpdaterHandle | null>(null);
 
-  // Register minimal PWA service worker & sync browser Back/Forward with website/game view
+  const handleCheckForUpdates = useCallback(async (): Promise<boolean> => {
+    if (!updaterRef.current) return false;
+    const found = await updaterRef.current.checkNow({ force: true });
+    if (found) setUpdateDismissed(false);
+    return found;
+  }, []);
+
+  const handleApplyAppUpdate = useCallback(() => {
+    setApplyingUpdate(true);
+    if (updaterRef.current) {
+      void updaterRef.current.applyUpdate();
+    } else if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
+  }, []);
+
+  // Start automatic background PWA updater (checks on open, resume from background, and every 15m)
+  // and sync browser Back/Forward with website/game view
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-    }
+    const updater = startAppAutoUpdater((info) => {
+      setUpdateAvailable(info);
+      setUpdateDismissed(false);
+    });
+    updaterRef.current = updater;
     const onPopState = () => {
       if (isInstalledPwaApp()) {
         setShowWebsite(false);
@@ -332,6 +360,8 @@ export function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => {
+      updater.dispose();
+      updaterRef.current = null;
       window.removeEventListener('popstate', onPopState);
     };
   }, []);
@@ -1968,6 +1998,50 @@ export function App() {
         <AmbientAlphabetBg theme={theme} hidden={!settings.showAmbientBg} dimmed />
       )}
 
+      {/* Auto-Upgrade Ready Banner (never interrupts active races in ArenaView) */}
+      {updateAvailable && !updateDismissed && screen.kind !== 'arena' && (
+        <div
+          className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 mx-auto w-full max-w-md px-3 md:bottom-4"
+          data-testid="app-update-banner"
+        >
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-accent/45 bg-[var(--color-surface)]/98 px-3.5 py-2.5 shadow-xl backdrop-blur-md">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                <RefreshCw className={`h-4 w-4 ${applyingUpdate ? 'animate-spin' : ''}`} />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-ink">
+                  Update downloaded &amp; ready
+                </div>
+                <div className="text-[11px] font-medium text-ink-2">
+                  Restart to get the latest version — your stats stay safe.
+                </div>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                disabled={applyingUpdate}
+                onClick={handleApplyAppUpdate}
+                className="btn btn-primary btn-sm whitespace-nowrap"
+                data-testid="app-update-restart-btn"
+              >
+                {applyingUpdate ? 'Updating...' : 'Restart'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setUpdateDismissed(true)}
+                className="btn btn-ghost btn-sm px-1.5"
+                aria-label="Remind me later"
+                title="Later"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Voice / Explainer / Roast / Hype Caption Banner (in-flow so it never covers cards or buttons) */}
       {voiceCaption && settings.captionsEnabled && (
         <div
@@ -2672,6 +2746,10 @@ export function App() {
               });
               void refreshInit();
             }}
+            updateAvailable={Boolean(updateAvailable)}
+            applyingUpdate={applyingUpdate}
+            onCheckForUpdates={handleCheckForUpdates}
+            onApplyAppUpdate={handleApplyAppUpdate}
           />
         </Suspense>
       )}
