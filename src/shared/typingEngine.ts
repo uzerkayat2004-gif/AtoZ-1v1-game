@@ -62,6 +62,23 @@ export function extractLetter(rawKey: string): string | null {
   return null;
 }
 
+/**
+ * Extracts A-Z from a KeyboardEvent, preserving alternate keyboard layouts via `e.key`
+ * and falling back to `e.code` only when mobile/IME keyboards report `e.key === 'Unidentified'`.
+ */
+export function extractKeyboardEventLetter(e: {
+  key: string;
+  code?: string | undefined;
+}): string | null {
+  const direct = extractLetter(e.key);
+  if (direct) return direct;
+  if (e.key === 'Unidentified' && typeof e.code === 'string') {
+    const match = /^Key([A-Z])$/.exec(e.code);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
 function nextMonotonicElapsed(
   startTimeMs: number | null,
   nowMs: number,

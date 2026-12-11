@@ -1,10 +1,10 @@
-import { type ReactNode } from 'react';
-import { motion } from 'framer-motion';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   computeQwertyKeyStates,
   getQwertyRowsForDisplay,
   getRunSliceInfo,
 } from '../../shared/qwertyLayout';
+import { createKeyboardPointerController } from '../utils/keyboardHitTest';
 
 type MechanicalKeyboard3DProps = {
   sequence: string[];
@@ -61,6 +61,13 @@ export function MechanicalKeyboard3D({
   topSlot,
   bottomSlot,
 }: MechanicalKeyboard3DProps) {
+  const plateRef = useRef<HTMLDivElement | null>(null);
+  const controller = useMemo(
+    () => createKeyboardPointerController({ maxGapDistancePx: 24 }),
+    []
+  );
+  useEffect(() => () => controller.reset(), [controller]);
+
   const [row1 = [], row2 = [], row3 = []] = customRows ?? getQwertyRowsForDisplay(mirrored);
   const slice = getRunSliceInfo(sequence, cursor);
   const { sliceStart, visibleSlice } = slice;
@@ -99,9 +106,9 @@ export function MechanicalKeyboard3D({
 
     let cls = 'mech-cap';
     if (isWrong) {
-      cls = 'mech-cap-stun animate-key-shake';
+      cls = 'mech-cap-stun';
     } else if (isJustHitState) {
-      cls = 'mech-cap-flash animate-key-flash';
+      cls = 'mech-cap-flash';
     } else if (isDone) {
       cls = 'mech-cap-done';
     } else if (isTarget) {
@@ -114,26 +121,27 @@ export function MechanicalKeyboard3D({
     }
 
     return (
-      <motion.button
+      <button
+        key={letter}
         type="button"
         tabIndex={-1}
-        key={`${letter}-${isWrong ? `w${shakeKey}` : isJustHitState ? `h${hitKey}` : 'idle'}`}
-        {...(onLetterPress
-          ? {
-              onPointerDown: (e) => {
-                if (e.pointerType !== 'touch' && !e.isPrimary) return;
-                if (e.pointerType === 'mouse' && e.button !== 0) return;
-                e.preventDefault();
-                onLetterPress(letter);
-              },
-            }
-          : {})}
-        whileTap={{ y: 3 }}
-        animate={isJustHit ? { y: [4, 3] } : false}
-        transition={{ duration: 0.09 }}
+        onPointerDown={
+          onLetterPress
+            ? (e) => {
+                controller.handleKeyPointerDown(letter, e, onLetterPress);
+              }
+            : undefined
+        }
+        onClick={
+          onLetterPress
+            ? (e) => {
+                controller.handleKeyClick(letter, e, onLetterPress);
+              }
+            : undefined
+        }
         data-key={letter}
         data-key-state={visualState}
-        className={`relative flex flex-1 touch-manipulation select-none flex-col items-center justify-center font-mono font-extrabold ${
+        className={`group relative flex flex-1 touch-none select-none flex-col items-center justify-center font-mono font-extrabold ${
           clickOnly
             ? 'h-[52px] [@media(min-height:800px)]:h-14 [@media(min-height:1000px)]:h-16 text-lg'
             : 'h-12 [@media(min-height:900px)]:h-14 text-base'
@@ -142,31 +150,44 @@ export function MechanicalKeyboard3D({
         } ${cls}`}
       >
         <span
-          className={`relative z-10 transition-opacity duration-500 ${
-            blackout ? 'opacity-0' : 'opacity-100'
+          key={isWrong ? `w${shakeKey}` : isJustHitState ? `h${hitKey}` : 's'}
+          className={`pointer-events-none relative z-10 flex flex-col items-center justify-center transition-transform duration-75 group-active:translate-y-0.5 ${
+            isJustHit && !isWrong ? 'translate-y-0.5' : ''
+          } ${
+            isWrong
+              ? 'animate-key-shake'
+              : isJustHitState
+                ? 'animate-key-flash'
+                : ''
           }`}
         >
-          {letter}
-        </span>
-        {isHoming && (
           <span
-            aria-hidden="true"
-            className={`relative z-10 mt-0.5 h-[2px] w-3 rounded-full ${
-              isTarget || isJustHitState || isWrong
-                ? 'bg-white/80'
-                : isDone
-                  ? 'bg-emerald-600/60 dark:bg-emerald-300/60'
-                  : 'bg-slate-400/70 dark:bg-slate-400/50'
+            className={`transition-opacity duration-500 ${
+              blackout ? 'opacity-0' : 'opacity-100'
             }`}
-          />
-        )}
+          >
+            {letter}
+          </span>
+          {isHoming && (
+            <span
+              aria-hidden="true"
+              className={`mt-0.5 h-[2px] w-3 rounded-full ${
+                isTarget || isJustHitState || isWrong
+                  ? 'bg-white/80'
+                  : isDone
+                    ? 'bg-emerald-600/60 dark:bg-emerald-300/60'
+                    : 'bg-slate-400/70 dark:bg-slate-400/50'
+              }`}
+            />
+          )}
+        </span>
         {isTarget && !stunned && (
           <span
             aria-hidden="true"
             className="pointer-events-none absolute -top-1 right-1 h-2 w-2 animate-ping motion-reduce:hidden rounded-full bg-amber-300"
           />
         )}
-      </motion.button>
+      </button>
     );
   };
 
@@ -237,9 +258,18 @@ export function MechanicalKeyboard3D({
         )}
 
         <div
-          className="mech-plate-well space-y-2 p-3"
+          ref={plateRef}
+          className="mech-plate-well space-y-2 p-3 touch-none select-none"
+          data-qwerty-grid="true"
           data-blackout={blackout ? 'true' : undefined}
           data-mirrored={mirrored ? 'true' : undefined}
+          onPointerDown={
+            onLetterPress
+              ? (e) => {
+                  controller.handleGridPointerDown(plateRef.current, e, onLetterPress, 24);
+                }
+              : undefined
+          }
         >
           <div className="flex items-center gap-2">
             <button

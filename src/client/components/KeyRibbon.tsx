@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   QWERTY_PHONE_LAYOUT,
   computeQwertyKeyStates,
@@ -6,6 +6,7 @@ import {
   getRunSliceInfo,
 } from '../../shared/qwertyLayout';
 import type { RoundPhase } from '../../shared/typingEngine';
+import { createKeyboardPointerController } from '../utils/keyboardHitTest';
 import { MechanicalKeyboard3D } from './MechanicalKeyboard3D';
 
 type KeyRibbonProps = {
@@ -69,6 +70,13 @@ function PhoneQwertyKeyboard({
   modeBadge?: string | null | undefined;
   onLetterPress?: ((letter: string) => void) | undefined;
 }) {
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  const controller = useMemo(
+    () => createKeyboardPointerController({ maxGapDistancePx: 28 }),
+    []
+  );
+  useEffect(() => () => controller.reset(), [controller]);
+
   const rows = customRows ?? getQwertyRowsForDisplay(mirrored);
   const effectiveGuide = Boolean(showKeyGuide && !blackout && !hideActiveHighlight);
   const keyStates = computeQwertyKeyStates({
@@ -84,10 +92,19 @@ function PhoneQwertyKeyboard({
 
   return (
     <div
-      className="phone-kb-dock w-full space-y-1.5 p-1.5 select-none"
+      ref={dockRef}
+      className="phone-kb-dock w-full space-y-1.5 p-1.5 touch-none select-none"
       data-testid="phone-qwerty-keyboard"
+      data-qwerty-grid="true"
       data-blackout={blackout ? 'true' : undefined}
       data-mirrored={mirrored ? 'true' : undefined}
+      onPointerDown={
+        onLetterPress
+          ? (e) => {
+              controller.handleGridPointerDown(dockRef.current, e, onLetterPress, 28);
+            }
+          : undefined
+      }
     >
       {rows.map((row, rowIndex) => {
         const insetPct = QWERTY_PHONE_LAYOUT.rowSideInsetPct[rowIndex] ?? 0;
@@ -111,42 +128,50 @@ function PhoneQwertyKeyboard({
                 !effectiveGuide && !isWrong && !isJustHit ? 'idle' : rawVisualState;
 
               let cls = 'phone-key';
-              if (isWrong) cls = 'phone-key-wrong animate-key-shake';
-              else if (isJustHit) cls = 'phone-key-flash animate-key-flash';
+              if (isWrong) cls = 'phone-key-wrong';
+              else if (isJustHit) cls = 'phone-key-flash';
               else if (isTarget) cls = 'phone-key-active';
               else if (isDone) cls = 'phone-key-done';
 
               return (
-                <motion.button
-                  key={`${letter}-${isWrong ? `w${shakeKey}` : isJustHit ? `h${hitKey}` : 's'}`}
+                <button
+                  key={letter}
                   type="button"
                   tabIndex={-1}
                   data-key={letter}
                   data-key-state={visualState}
-                  {...(onLetterPress
-                    ? {
-                        onPointerDown: (e) => {
-                          if (e.pointerType !== 'touch' && !e.isPrimary) return;
-                          if (e.pointerType === 'mouse' && e.button !== 0) return;
-                          e.preventDefault();
-                          onLetterPress(letter);
-                        },
-                      }
-                    : {})}
-                  whileTap={{ y: 2, scale: 0.96 }}
+                  onPointerDown={
+                    onLetterPress
+                      ? (e) => {
+                          controller.handleKeyPointerDown(letter, e, onLetterPress);
+                        }
+                      : undefined
+                  }
+                  onClick={
+                    onLetterPress
+                      ? (e) => {
+                          controller.handleKeyClick(letter, e, onLetterPress);
+                        }
+                      : undefined
+                  }
                   style={{ height: `${QWERTY_PHONE_LAYOUT.keyHeightPx}px` }}
-                  className={`flex min-w-0 flex-1 touch-manipulation select-none items-center justify-center font-mono text-base font-extrabold transition-colors ${
+                  className={`group flex min-w-0 flex-1 touch-none select-none items-center justify-center font-mono text-base font-extrabold transition-colors ${
                     onLetterPress ? 'cursor-pointer' : 'cursor-default'
                   } ${cls}`}
                 >
                   <span
-                    className={`transition-opacity duration-500 ${
-                      blackout ? 'opacity-0' : 'opacity-100'
-                    }`}
+                    key={isWrong ? `w${shakeKey}` : isJustHit ? `h${hitKey}` : 's'}
+                    className={`pointer-events-none transition-transform duration-75 group-active:translate-y-0.5 group-active:scale-95 ${
+                      isWrong
+                        ? 'animate-key-shake'
+                        : isJustHit
+                          ? 'animate-key-flash'
+                          : ''
+                    } ${blackout ? 'opacity-0' : 'opacity-100'}`}
                   >
                     {letter}
                   </span>
-                </motion.button>
+                </button>
               );
             })}
           </div>

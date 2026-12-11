@@ -17,7 +17,11 @@ import { ALPHABET } from '../../shared/sequences';
 import type { AudioProfile } from '../../shared/types';
 import { apiClient } from '../engine/apiClient';
 import { soundEngine, type ActiveVoiceCaption } from '../engine/soundEngine';
-import { extractLetter, formatMs, MISTAKE_STUN_MS } from '../engine/typingEngine';
+import {
+  extractKeyboardEventLetter,
+  formatMs,
+  MISTAKE_STUN_MS,
+} from '../engine/typingEngine';
 import { triggerHaptic } from '../utils/haptics';
 import { KeyRibbon } from './KeyRibbon';
 
@@ -97,6 +101,7 @@ export function WebsiteHeroWarmup({
   const lastCountdownLabelRef = useRef<string>('');
   const rafRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
+  const hitFlashSeqRef = useRef(0);
 
   useEffect(() => {
     onActiveChange?.(status === 'running' || status === 'countdown' || status === 'preparing');
@@ -353,8 +358,23 @@ export function WebsiteHeroWarmup({
         return;
       }
 
-      // Jumping early during 3-2-1 countdown triggers real 0.30s false-start freeze (after brief trigger grace)
-      if (statusRef.current === 'countdown') {
+      const sched = countdownScheduleRef.current;
+      const audioSec = soundEngine.getAudioClockSec();
+      const goFrameElapsedMs = (() => {
+        if (statusRef.current !== 'countdown') return null;
+        if (sched && audioSec !== null) {
+          const frame = resolveCountdownFrameState(sched, audioSec);
+          return frame.isGo ? Math.max(0, frame.elapsedSinceGoMs) : null;
+        }
+        if (fallbackGoAtPerfRef.current !== null && now >= fallbackGoAtPerfRef.current) {
+          return Math.max(0, now - fallbackGoAtPerfRef.current);
+        }
+        return null;
+      })();
+
+      // Jumping early during 3-2-1 countdown triggers real 0.30s false-start freeze (after brief trigger grace),
+      // unless GO! has already arrived between animation frames.
+      if (statusRef.current === 'countdown' && goFrameElapsedMs === null) {
         if (now - triggerAtRef.current < TRIGGER_GRACE_MS) return;
         stunnedUntilRef.current = now + FALSE_START_STUN_MS;
         setStunned(true);
@@ -364,6 +384,18 @@ export function WebsiteHeroWarmup({
         soundEngine.playStun(audioProfile);
         triggerHaptic('mistake', hapticsEnabled);
         return;
+      }
+
+      if (statusRef.current === 'countdown' && goFrameElapsedMs !== null) {
+        startRef.current = Math.max(0, now - goFrameElapsedMs);
+        setElapsedMs(goFrameElapsedMs);
+        setCountdownLabel('GO!');
+        setGoFlashActive(true);
+        statusRef.current = 'running';
+        setStatus('running');
+        startBotRace(selectedBot.targetMs);
+        const clearGoId = window.setTimeout(() => setGoFlashActive(false), 550);
+        timersRef.current.push(clearGoId);
       }
 
       if (now < stunnedUntilRef.current) return;
@@ -378,8 +410,14 @@ export function WebsiteHeroWarmup({
           soundEngine.playComboTick(nextCombo, audioProfile);
         }
         if (fromPointer) triggerHaptic('hit', hapticsEnabled);
+        const flashSeq = ++hitFlashSeqRef.current;
         setRecentHitLetter(letter);
         setHitKey((k) => k + 1);
+        window.setTimeout(() => {
+          if (hitFlashSeqRef.current === flashSeq) {
+            setRecentHitLetter(null);
+          }
+        }, 220);
         const next = curIdx + 1;
         cursorRef.current = next;
         setCursor(next);
@@ -427,7 +465,7 @@ export function WebsiteHeroWarmup({
         triggerHaptic('mistake', hapticsEnabled);
       }
     },
-    [audioProfile, clearAllTimers, hapticsEnabled, startCountdownRace]
+    [audioProfile, clearAllTimers, hapticsEnabled, selectedBot.targetMs, startBotRace, startCountdownRace]
   );
 
   useEffect(() => {
@@ -443,7 +481,7 @@ export function WebsiteHeroWarmup({
       ) {
         return;
       }
-      const letter = extractLetter(e.key);
+      const letter = extractKeyboardEventLetter(e);
       if (!letter) return;
       e.preventDefault();
       handleLetterInput(letter, false);

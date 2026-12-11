@@ -113,6 +113,7 @@ import {
   beginRace,
   computeAccuracy,
   createTypingState,
+  extractKeyboardEventLetter,
   extractLetter,
   FALSE_START_STUN_MS,
   formatLimitSeconds,
@@ -672,6 +673,13 @@ function ArenaRoundRunner({
   const enterCountdownIfNeeded = useCallback((seq: string[]) => {
     if (typingRef.current.phase === 'countdown' || typingRef.current.phase === 'racing') {
       return;
+    }
+    if (
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement.tagName === 'BUTTON'
+    ) {
+      document.activeElement.blur();
     }
     const cd = createTypingState(seq, 'countdown');
     typingRef.current = cd;
@@ -2635,6 +2643,57 @@ function ArenaRoundRunner({
     viewerUserId,
   ]);
 
+  const resolveCountdownGoTransition = useCallback((): {
+    started: boolean;
+    elapsedSinceGoMs: number;
+  } => {
+    if (
+      session.kind === 'troll' &&
+      session.trollSession.pranks.some((p) => p.kind === 'fake-go') &&
+      !fakeGoResolvedRef.current
+    ) {
+      return { started: false, elapsedSinceGoMs: 0 };
+    }
+
+    const targetStartMs =
+      session.kind === 'solo'
+        ? soloStartRef.current
+        : session.kind === 'live-match'
+          ? (liveMatch?.roundStartAt ?? session.match.roundStartAt)
+          : session.kind === 'cup-match'
+            ? (activeCup?.roundStartAt ?? 0)
+            : session.kind === 'bot-dojo' && activeDojo
+              ? activeDojo.roundStartAt
+              : dojoStartRef.current;
+
+    const isServerTimed =
+      session.kind === 'solo' ||
+      session.kind === 'live-match' ||
+      (session.kind === 'cup-match' && Boolean(activeCup)) ||
+      (session.kind === 'bot-dojo' && Boolean(activeDojo));
+    const refNow = isServerTimed ? getServerNowMs() : Date.now();
+
+    if (isServerTimed && targetStartMs !== null && targetStartMs > 0 && refNow < targetStartMs) {
+      return { started: false, elapsedSinceGoMs: 0 };
+    }
+
+    const audioSched = audioCountdownScheduleRef.current;
+    const audioClockSec = soundEngine.getAudioClockSec();
+    if (audioSched && audioClockSec !== null) {
+      const frame = resolveCountdownFrameState(audioSched, audioClockSec);
+      if (!frame.isGo) {
+        return { started: false, elapsedSinceGoMs: 0 };
+      }
+      return { started: true, elapsedSinceGoMs: Math.max(0, frame.elapsedSinceGoMs) };
+    }
+
+    if (targetStartMs !== null && targetStartMs > 0 && refNow >= targetStartMs) {
+      return { started: true, elapsedSinceGoMs: Math.max(0, refNow - targetStartMs) };
+    }
+
+    return { started: false, elapsedSinceGoMs: 0 };
+  }, [activeCup, activeDojo, liveMatch, session]);
+
   const handleLetterInput = useCallback(
     (
       rawKey: string,
@@ -2645,11 +2704,24 @@ function ArenaRoundRunner({
       }
     ) => {
       const keyTs = keyDownTsPerf ?? performance.now();
-      const current = typingRef.current;
+      let current = typingRef.current;
 
       // Keypresses or clicks before pressing Start never count as errors or false starts.
       if (current.phase === 'ready') {
         return;
+      }
+
+      // If GO! has already started according to the audio/server clock before the next
+      // animation frame runs, promote immediately so taps on frame 0 of GO! never drop.
+      if (current.phase === 'countdown') {
+        const goNow = resolveCountdownGoTransition();
+        if (goNow.started) {
+          const started = beginRace(current, Math.max(0, keyTs - goNow.elapsedSinceGoMs));
+          typingRef.current = started;
+          current = started;
+          setCountdownNum(0);
+          setTypingState(started);
+        }
       }
 
       // Schedule sound FIRST before any state mutation so key -> audio latency stays < 15ms
@@ -3040,6 +3112,7 @@ function ArenaRoundRunner({
       dojoBotSchedule,
       liveMatch,
       requireShift,
+      resolveCountdownGoTransition,
       isStealMode,
       shiftHintBanner,
       session,
@@ -3146,7 +3219,7 @@ function ArenaRoundRunner({
         return;
       }
 
-      const letter = extractLetter(e.key);
+      const letter = extractKeyboardEventLetter(e);
       if (!letter) return;
       e.preventDefault();
       if (isClickOnlyMode) {
@@ -3423,7 +3496,10 @@ function ArenaRoundRunner({
         : dojoBotScore;
 
   const totalLetters = typingState.sequence.length;
-  const accuracy = computeAccuracy(typingState.cursor, typingState.mistakes);
+  const accuracy = computeAccuracy(
+    Math.max(typingState.cursor, typingState.keyTimestampsMs.length),
+    typingState.mistakes
+  );
   const targetLetter = typingState.sequence[typingState.cursor] ?? '✓';
   const nextLetter = typingState.sequence[typingState.cursor + 1] ?? null;
 

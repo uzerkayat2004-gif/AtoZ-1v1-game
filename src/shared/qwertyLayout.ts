@@ -125,6 +125,58 @@ export function resolveEffectiveQwertyRows(prank: ActiveKeyboardPrankState): str
   return rows;
 }
 
+export type KeyHitRect = {
+  letter: string;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+};
+
+/**
+ * Resolves which letter key should receive a pointer tap inside the keyboard grid:
+ * 1) Any pointer inside a key's own bounding box ALWAYS resolves to that exact key.
+ * 2) If the tap lands in a dead gap between keys or row margins, resolves cleanly to
+ *    the mathematically nearest key edge within `maxDistancePx` (never biased toward
+ *    the expected target letter — wrong-key taps stay honest wrong-key taps).
+ */
+export function resolveNearestKeyFromRects(
+  clientX: number,
+  clientY: number,
+  rects: readonly KeyHitRect[],
+  maxDistancePx = 28
+): string | null {
+  if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || rects.length === 0) {
+    return null;
+  }
+
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i]!;
+    if (r.right <= r.left || r.bottom <= r.top) continue;
+    if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+      return r.letter;
+    }
+  }
+
+  const maxDistSq = maxDistancePx * maxDistancePx;
+  let bestLetter: string | null = null;
+  let bestDistSq = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i]!;
+    if (r.right <= r.left || r.bottom <= r.top) continue;
+    const dx = clientX < r.left ? r.left - clientX : clientX > r.right ? clientX - r.right : 0;
+    const dy = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= maxDistSq && distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestLetter = r.letter;
+    }
+  }
+
+  return bestLetter;
+}
+
 /**
  * Maps a physical QWERTY letter press to the letter currently shown at that
  * physical slot on `displayedRows` so physical keys match the screen layout.
