@@ -91,10 +91,14 @@ export function applyRuleGateSkip(state: RuleGateState | null): RuleGateState | 
   };
 }
 
+export function isReadyStartKey(key: string): boolean {
+  return key === 'Enter' || key === ' ' || key === 'Spacebar' || key === 'Space';
+}
+
 /**
  * Resolves a keydown event while on the Ready screen (phase === 'ready').
- * - Enter starts the run (or dismisses round overlay).
- * - Space MUST NEVER start a run or skip.
+ * - Enter or Space starts the run (or dismisses round overlay), unless Tab
+ *   focus is currently on another interactive control (e.g., Hear rules, Back).
  * - Letter keys MUST NEVER start, error, or false-start.
  */
 export function resolveReadyScreenKeyAction(
@@ -105,9 +109,10 @@ export function resolveReadyScreenKeyAction(
     isLiveReadyCheck: boolean;
     isRoundBreak: boolean;
     selfReady: boolean;
+    focusedOtherControl?: boolean;
   }
 ): ReadyScreenKeyAction {
-  if (key !== 'Enter') {
+  if (!isReadyStartKey(key) || ctx.focusedOtherControl) {
     return 'ignore';
   }
   if (ctx.hasRoundOverlay) {

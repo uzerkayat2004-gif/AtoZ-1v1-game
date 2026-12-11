@@ -15,8 +15,11 @@ import {
 } from 'lucide-react';
 import {
   CUSTOM_CHALLENGE_LIMIT_SUGGESTIONS,
+  CUSTOM_CHALLENGE_MAX_LIMIT_SEC,
+  CUSTOM_CHALLENGE_MIN_LIMIT_SEC,
   CUSTOM_CHALLENGE_RULES,
   evaluateCustomChallengeEditImpact,
+  evaluateRecordedDraftGhostFit,
   getCustomChallengeRule,
   getCustomChallengeSequence,
   validateCustomChallengeDescription,
@@ -368,19 +371,23 @@ export function CreateChallengeForm({
   };
 
   const defaultSeqStr = getCustomChallengeSequence(selectedRule.id).join('');
-  const customSeqOrLimitForPb =
-    (lettersCheck.ok && lettersCheck.value.join('') !== defaultSeqStr) ||
-    (limitSecCheck.ok && limitSecCheck.value !== selectedRule.limitMs);
-  const canUseMatchingPb = Boolean(matchingPb && !customSeqOrLimitForPb);
-  const recordedGhostMatches = Boolean(
-    !isEditMode &&
-      recordedGhost &&
-      limitSecCheck.ok &&
+  const canUseMatchingPb = Boolean(
+    matchingPb &&
       lettersCheck.ok &&
-      recordedGhost.ruleId === selectedRule.id &&
-      recordedGhost.limitMs === limitSecCheck.value &&
-      recordedGhost.sequence.join('') === lettersCheck.value.join('')
+      lettersCheck.value.join('') === defaultSeqStr &&
+      limitSecCheck.ok &&
+      matchingPb.timeMs <= limitSecCheck.value
   );
+  const recordedGhostFit =
+    !isEditMode && limitSecCheck.ok && lettersCheck.ok
+      ? evaluateRecordedDraftGhostFit({
+          recordedGhost,
+          ruleId: selectedRule.id,
+          limitMs: limitSecCheck.value,
+          sequence: lettersCheck.value,
+        })
+      : { ok: false as const, reason: 'missing' as const, message: null };
+  const recordedGhostMatches = Boolean(!isEditMode && recordedGhost && recordedGhostFit.ok);
 
   return (
     <div
@@ -517,13 +524,13 @@ export function CreateChallengeForm({
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-3">
             <Timer className="h-3.5 w-3.5" />
-            Time Limit (5–120s)
+            Time Limit ({CUSTOM_CHALLENGE_MIN_LIMIT_SEC}–{CUSTOM_CHALLENGE_MAX_LIMIT_SEC}s)
           </div>
           <div className="flex items-center gap-1.5">
             <input
               type="number"
-              min={5}
-              max={120}
+              min={CUSTOM_CHALLENGE_MIN_LIMIT_SEC}
+              max={CUSTOM_CHALLENGE_MAX_LIMIT_SEC}
               step={1}
               inputMode="numeric"
               value={limitSecInput}
@@ -963,7 +970,8 @@ export function CreateChallengeForm({
         <div className="space-y-1.5">
           {recordedGhost && !recordedGhostMatches && (
             <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
-              Rules or limit changed — record a fresh base time for these settings.
+              {(!recordedGhostFit.ok && recordedGhostFit.message) ||
+                'Challenge rule or letters changed — record a fresh base time for these settings.'}
             </div>
           )}
           <button

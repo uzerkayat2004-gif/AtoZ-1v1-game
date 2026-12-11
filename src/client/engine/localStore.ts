@@ -44,6 +44,7 @@ import {
   CUSTOM_CHALLENGE_DAILY_LIMIT,
   evaluateCustomChallengeEditImpact,
   evaluateCustomChallengeKeyLog,
+  evaluateRecordedDraftGhostFit,
   getCustomChallengeJoinedCount,
   getCustomChallengeRule,
   getCustomChallengeSequence,
@@ -3569,14 +3570,23 @@ export const localStore = {
       200,
       Math.round((seq.length / GAME_CONFIG.alphabetLength) * ANTI_CHEAT_CONFIG.minValid26Ms)
     );
+    const recordedGhostFit = evaluateRecordedDraftGhostFit({
+      recordedGhost: body.recordedGhost,
+      ruleId: body.ruleId,
+      limitMs,
+      sequence: seq,
+    });
+    if (body.recordedGhost && !recordedGhostFit.ok) {
+      throw new Error(
+        recordedGhostFit.message ??
+          'Recorded base time no longer matches these challenge settings.'
+      );
+    }
     if (
+      recordedGhostFit.ok &&
       body.recordedGhost &&
-      body.recordedGhost.ruleId === body.ruleId &&
-      body.recordedGhost.limitMs === limitMs &&
-      body.recordedGhost.sequence.join('') === seq.join('') &&
       body.recordedGhost.offsetsMs.length === seq.length &&
-      body.recordedGhost.timeMs >= minValidTotalMs &&
-      body.recordedGhost.timeMs <= limitMs
+      body.recordedGhost.timeMs >= minValidTotalMs
     ) {
       initialHostTimeMs = Math.round(body.recordedGhost.timeMs);
       initialHostGhost = {

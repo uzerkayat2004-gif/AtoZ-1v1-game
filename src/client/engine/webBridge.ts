@@ -69,12 +69,15 @@ export function installDesktopFrameGuards(onFocusLost: () => void): () => void {
   const onKeyDown = (e: KeyboardEvent) => {
     const target = e.target as HTMLElement | null;
     const tag = target?.tagName?.toLowerCase();
+    const isInteractiveButton = Boolean(
+      target?.closest('button, a, [role="button"]')
+    );
     const isTextControl =
       tag === 'input' ||
       tag === 'textarea' ||
       tag === 'select' ||
       Boolean(target?.isContentEditable);
-    if (!isTextControl && SCROLL_KEYS.has(e.key)) {
+    if (!isTextControl && !(isInteractiveButton && e.key === ' ') && SCROLL_KEYS.has(e.key)) {
       e.preventDefault();
     }
   };

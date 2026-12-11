@@ -523,8 +523,7 @@ function ArenaRoundRunner({
   const [trollTapScrambleLeft, setTrollTapScrambleLeft] = useState(0);
   const [trollChaosSeq, setTrollChaosSeq] = useState(0);
 
-  // Frame-accurate audio preload & ?audiodebug=1 / ?ruledebug=1 overlay state
-  const [audioReady, setAudioReady] = useState(() => soundEngine.isAudioReady());
+  // ?audiodebug=1 / ?ruledebug=1 overlay state
   const audioDebugEnabled = useMemo(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -682,14 +681,7 @@ function ArenaRoundRunner({
   const audioDebugLoggedStepsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
-    const unsub = soundEngine.subscribeAudioReady((ready) => setAudioReady(ready));
     void soundEngine.preloadAllAudioReady();
-    // Safety release after 3.5s so slow networks never block starting a race
-    const fallbackTimer = window.setTimeout(() => setAudioReady(true), 3500);
-    return () => {
-      unsub();
-      window.clearTimeout(fallbackTimer);
-    };
   }, []);
 
   useEffect(() => {
@@ -701,6 +693,9 @@ function ArenaRoundRunner({
     const mode =
       typingState.phase === 'ready' || typingState.phase === 'finished' ? 'menu' : 'battle';
     soundEngine.setMusicContext(mode, typingState.phase === 'finished' ? 600 : 350);
+    if (typingState.phase === 'ready') {
+      void soundEngine.ensureCountdownVoiceReady(2500);
+    }
   }, [typingState.phase]);
 
   const lastBreakSyncAtRef = useRef(0);
@@ -1617,6 +1612,7 @@ function ArenaRoundRunner({
 
   const triggerStartGo = useCallback(async () => {
     soundEngine.unlockFromGesture();
+    void soundEngine.ensureCountdownVoiceReady(1800);
     soundEngine.stopActiveVoice();
     if (typingRef.current.phase !== 'ready' || startingGoRef.current) return;
 
@@ -3288,6 +3284,16 @@ function ArenaRoundRunner({
 
       const keyTs = performance.now();
       if (typingRef.current.phase === 'ready') {
+        const activeEl =
+          typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+        const focusedInteractive = activeEl?.closest(
+          'button, a, input, select, textarea, [role="button"]'
+        ) as HTMLElement | null;
+        const focusedOtherControl = Boolean(
+          focusedInteractive &&
+            focusedInteractive.dataset?.testid !== 'rule-start-btn' &&
+            focusedInteractive.dataset?.testid !== 'round-result-overlay'
+        );
         const selfIsReady =
           session.kind === 'live-match' && liveMatch
             ? Boolean(liveMatch.readyBy?.[viewerUserId])
@@ -3300,8 +3306,12 @@ function ArenaRoundRunner({
           isLiveReadyCheck,
           isRoundBreak,
           selfReady: selfIsReady,
+          focusedOtherControl,
         });
         if (action === 'dismiss-round-overlay') {
+          if (focusedInteractive?.dataset?.testid === 'round-result-overlay') {
+            return;
+          }
           e.preventDefault();
           handleSkipRoundOverlay();
           return;
@@ -3320,7 +3330,10 @@ function ArenaRoundRunner({
           }
           return;
         }
-        if (e.key === ' ' || extractLetter(e.key)) {
+        if (
+          !focusedOtherControl &&
+          (e.key === ' ' || e.key === 'Spacebar' || extractLetter(e.key))
+        ) {
           e.preventDefault();
         }
         return;
@@ -3403,6 +3416,26 @@ function ArenaRoundRunner({
     trollShuffledRows,
     viewerUserId,
   ]);
+
+  // Auto-focus primary Start button on Ready screens (when focus isn't already on another control)
+  useEffect(() => {
+    if (typingState.phase !== 'ready' || roundOverlay) return undefined;
+    const rafId = window.requestAnimationFrame(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        active !== document.body &&
+        active.closest('button, a, input, select, textarea')
+      ) {
+        return;
+      }
+      const btn = document.querySelector<HTMLButtonElement>(
+        '[data-testid="rule-start-btn"]:not([disabled])'
+      );
+      btn?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [typingState.phase, roundOverlay, ruleAutoPlay?.phase, isLiveReadyCheck, isRoundBreak]);
 
   // Note: We intentionally do NOT forfeit on `pagehide` so page reloads during an inter-round
   // break or live match restore right back into the active match via /api/init.
@@ -4467,9 +4500,8 @@ function ArenaRoundRunner({
               ) : (
                 <button
                   type="button"
-                  disabled={
-                    isReadyCheck ? readyActionPending : startingGo || !audioReady
-                  }
+                  autoFocus
+                  disabled={isReadyCheck ? readyActionPending : startingGo}
                   onClick={handleStartFromRuleCard}
                   className="btn btn-primary btn-lg px-8"
                   data-testid="rule-start-btn"
@@ -4479,9 +4511,7 @@ function ArenaRoundRunner({
                     ? readyActionPending
                       ? 'Confirming...'
                       : 'Start'
-                    : !audioReady
-                      ? 'Loading audio...'
-                      : startingGo
+                    : startingGo
                         ? 'Starting...'
                         : 'Start'}
                 </button>
@@ -4511,7 +4541,7 @@ function ArenaRoundRunner({
                 )}
             </div>
             <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-ink-3">
-              Click Start or press Enter
+              Click Start, or press Enter / Space
             </div>
           </div>
         )}
@@ -4698,19 +4728,20 @@ function ArenaRoundRunner({
               )}
             <div className="font-mono text-xs font-bold uppercase tracking-wider text-ink-3">
               {isClickOnlyMode
-                ? 'Click Start or press Enter · Click keys below once GO! appears'
-                : 'Ready when you are · Press Enter or click Start'}
+                ? 'Click Start, or press Enter / Space · Click keys below once GO! appears'
+                : 'Ready when you are · Press Enter, Space, or click Start'}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                disabled={startingGo || !audioReady}
+                autoFocus
+                disabled={startingGo}
                 onClick={() => void triggerStartGo()}
                 className="btn btn-primary btn-lg px-8"
                 data-testid="rule-start-btn"
               >
                 <Play className="h-4 w-4 fill-current" />
-                {!audioReady ? 'Loading audio...' : startingGo ? 'Starting...' : 'Start'}
+                {startingGo ? 'Starting...' : 'Start'}
               </button>
               {activeRuleId && (
                 <button
@@ -4860,6 +4891,7 @@ function ArenaRoundRunner({
             {!selfReady ? (
               <button
                 type="button"
+                autoFocus
                 disabled={readyActionPending}
                 onClick={() => void triggerBreakOrReady()}
                 className="btn btn-primary btn-lg w-full"

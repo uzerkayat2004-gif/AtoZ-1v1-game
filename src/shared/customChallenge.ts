@@ -14,6 +14,7 @@ import type {
   CustomChallengeJoinStatus,
   CustomChallengeLimit,
   CustomChallengeParticipant,
+  CustomChallengeRecordedGhost,
   CustomChallengeRuleId,
   CustomChallengeRuleSpec,
   CustomChallengeView,
@@ -28,7 +29,7 @@ export const CUSTOM_CHALLENGE_MIN_PLAYERS = 1;
 export const CUSTOM_CHALLENGE_MAX_PLAYERS = 999;
 export const CUSTOM_CHALLENGE_MIN_DURATION_MS = 5 * 60_000;
 export const CUSTOM_CHALLENGE_MAX_DURATION_MS = 30 * 24 * 60 * 60_000;
-export const CUSTOM_CHALLENGE_MIN_LIMIT_SEC = 5;
+export const CUSTOM_CHALLENGE_MIN_LIMIT_SEC = 2;
 export const CUSTOM_CHALLENGE_MAX_LIMIT_SEC = 120;
 export const CUSTOM_CHALLENGE_MIN_LETTERS = 5;
 export const CUSTOM_CHALLENGE_MAX_LETTERS = 78;
@@ -496,4 +497,54 @@ export function buildCustomChallengeView(params: {
 export function formatCustomChallengeExpiryLabel(expiresAt: number | null): string {
   if (expiresAt === null) return 'Open, no time limit';
   return formatLocalAndUtcTime(expiresAt);
+}
+
+export interface RecordedDraftGhostFitInput {
+  recordedGhost: CustomChallengeRecordedGhost | null | undefined;
+  ruleId: CustomChallengeRuleId;
+  limitMs: number;
+  sequence: readonly string[];
+}
+
+export type RecordedDraftGhostFitResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: 'missing' | 'rule-or-letters-changed' | 'exceeds-time-limit';
+      message: string | null;
+    };
+
+/**
+ * Checks whether an already-recorded draft base run remains valid when challenge
+ * parameters are edited. Changing only non-rule fields (time limit, player cap,
+ * duration, title) keeps the draft run as long as the challenge rule/sequence
+ * match and recorded finish time still beats or equals the selected time limit.
+ */
+export function evaluateRecordedDraftGhostFit(
+  input: RecordedDraftGhostFitInput
+): RecordedDraftGhostFitResult {
+  const { recordedGhost, ruleId, limitMs, sequence } = input;
+  if (!recordedGhost) {
+    return { ok: false, reason: 'missing', message: null };
+  }
+  if (
+    recordedGhost.ruleId !== ruleId ||
+    recordedGhost.sequence.join('') !== sequence.join('')
+  ) {
+    return {
+      ok: false,
+      reason: 'rule-or-letters-changed',
+      message: 'Challenge rule or letters changed — record a fresh base time for these settings.',
+    };
+  }
+  if (recordedGhost.timeMs > limitMs) {
+    const recordedSec = (recordedGhost.timeMs / 1000).toFixed(2);
+    const limitSec = Math.round(limitMs / 1000);
+    return {
+      ok: false,
+      reason: 'exceeds-time-limit',
+      message: `Your recorded base time (${recordedSec}s) is slower than the ${limitSec}s time limit — record a faster base run under ${limitSec}s.`,
+    };
+  }
+  return { ok: true };
 }

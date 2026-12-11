@@ -99,7 +99,7 @@ describe('Bug 9: Rule card stays with Start button (no auto-start, Enter starts,
     expect(failedAudio?.phase).toBe('fallback');
   });
 
-  it('starts on Enter, ignores Space, and never counts keypresses before Start as errors or false starts', () => {
+  it('starts on Enter or Space (unless another control is focused), and never counts letter keypresses before Start as errors or false starts', () => {
     const ctx = {
       hasRoundOverlay: false,
       hasRuleCard: true,
@@ -110,8 +110,11 @@ describe('Bug 9: Rule card stays with Start button (no auto-start, Enter starts,
 
     expect(resolveReadyScreenKeyAction('Enter', ctx)).toBe('start-from-rule-card');
     expect(resolveReadyScreenKeyAction('Enter', { ...ctx, hasRuleCard: false })).toBe('start');
-    expect(resolveReadyScreenKeyAction(' ', ctx)).toBe('ignore');
-    expect(resolveReadyScreenKeyAction(' ', { ...ctx, hasRuleCard: false })).toBe('ignore');
+    expect(resolveReadyScreenKeyAction(' ', ctx)).toBe('start-from-rule-card');
+    expect(resolveReadyScreenKeyAction(' ', { ...ctx, hasRuleCard: false })).toBe('start');
+    expect(resolveReadyScreenKeyAction(' ', { ...ctx, hasRoundOverlay: true })).toBe('dismiss-round-overlay');
+    expect(resolveReadyScreenKeyAction(' ', { ...ctx, focusedOtherControl: true })).toBe('ignore');
+    expect(resolveReadyScreenKeyAction('Enter', { ...ctx, focusedOtherControl: true })).toBe('ignore');
     expect(resolveReadyScreenKeyAction('a', ctx)).toBe('ignore');
 
     const readyTyping = createTypingState([...ALPHABET]);

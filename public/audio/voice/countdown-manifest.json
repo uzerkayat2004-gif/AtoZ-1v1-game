@@ -1,0 +1,639 @@
+{
+  "version": 1,
+  "lufs": -16,
+  "file": "audio/voice/countdown_cast.mp3",
+  "cast": [
+    {
+      "id": "cd_sarah",
+      "name": "Sarah",
+      "roleTitle": "Arena Starter",
+      "gender": "female",
+      "accent": "American",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "voiceName": "Sarah - Mature, Reassuring, Confident",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    },
+    {
+      "id": "cd_harry",
+      "name": "Harry",
+      "roleTitle": "Warrior Starter",
+      "gender": "male",
+      "accent": "American",
+      "voiceId": "SOYHLrjzK2X1ezoPC6cr",
+      "voiceName": "Harry - Fierce Warrior",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    },
+    {
+      "id": "cd_bella",
+      "name": "Bella",
+      "roleTitle": "Sprint Host",
+      "gender": "female",
+      "accent": "American",
+      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
+      "voiceName": "Bella - Professional, Bright, Warm",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    },
+    {
+      "id": "cd_george",
+      "name": "George",
+      "roleTitle": "Classic Referee",
+      "gender": "male",
+      "accent": "British",
+      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      "voiceName": "George - Warm, Captivating Storyteller",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    },
+    {
+      "id": "cd_lily",
+      "name": "Lily",
+      "roleTitle": "Spotlight MC",
+      "gender": "female",
+      "accent": "British",
+      "voiceId": "pFZP5JQG7iQjIQuC4Bku",
+      "voiceName": "Lily - Velvety Actress",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    },
+    {
+      "id": "cd_liam",
+      "name": "Liam",
+      "roleTitle": "Turbo Hype",
+      "gender": "male",
+      "accent": "American",
+      "voiceId": "TX3LPaxmHKxFdv7VOQHJ",
+      "voiceName": "Liam - Energetic, Social Media Creator",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    },
+    {
+      "id": "cd_matilda",
+      "name": "Matilda",
+      "roleTitle": "Pro Marshal",
+      "gender": "female",
+      "accent": "American",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "voiceName": "Matilda - Knowledgable, Professional",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    },
+    {
+      "id": "cd_daniel",
+      "name": "Daniel",
+      "roleTitle": "Grand Prix Caller",
+      "gender": "male",
+      "accent": "British",
+      "voiceId": "onwK4e9ZLuTAKqWW03F9",
+      "voiceName": "Daniel - Steady Broadcaster",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    },
+    {
+      "id": "cd_river",
+      "name": "River",
+      "roleTitle": "Chill Starter",
+      "gender": "neutral",
+      "accent": "American",
+      "voiceId": "SAz9YHcvj6GT2YYXdXww",
+      "voiceName": "River - Relaxed, Neutral, Informative",
+      "spriteFile": "audio/voice/countdown_cast.mp3"
+    }
+  ],
+  "entries": [
+    {
+      "id": "cd_sarah:countdown_5:1",
+      "characterId": "cd_sarah",
+      "characterName": "Sarah",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 160,
+      "durationMs": 624,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_sarah:countdown_4:1",
+      "characterId": "cd_sarah",
+      "characterName": "Sarah",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 964,
+      "durationMs": 604,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_sarah:countdown_3:1",
+      "characterId": "cd_sarah",
+      "characterName": "Sarah",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 1748,
+      "durationMs": 697,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_sarah:countdown_2:1",
+      "characterId": "cd_sarah",
+      "characterName": "Sarah",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 2625,
+      "durationMs": 624,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_sarah:countdown_1:1",
+      "characterId": "cd_sarah",
+      "characterName": "Sarah",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 3429,
+      "durationMs": 464,
+      "text": "One!"
+    },
+    {
+      "id": "cd_sarah:countdown_go:1",
+      "characterId": "cd_sarah",
+      "characterName": "Sarah",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 4073,
+      "durationMs": 590,
+      "text": "GO!"
+    },
+    {
+      "id": "cd_harry:countdown_5:1",
+      "characterId": "cd_harry",
+      "characterName": "Harry",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 4843,
+      "durationMs": 711,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_harry:countdown_4:1",
+      "characterId": "cd_harry",
+      "characterName": "Harry",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 5734,
+      "durationMs": 659,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_harry:countdown_3:1",
+      "characterId": "cd_harry",
+      "characterName": "Harry",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 6573,
+      "durationMs": 652,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_harry:countdown_2:1",
+      "characterId": "cd_harry",
+      "characterName": "Harry",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 7405,
+      "durationMs": 587,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_harry:countdown_1:1",
+      "characterId": "cd_harry",
+      "characterName": "Harry",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 8172,
+      "durationMs": 638,
+      "text": "One!"
+    },
+    {
+      "id": "cd_harry:countdown_go:1",
+      "characterId": "cd_harry",
+      "characterName": "Harry",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 8990,
+      "durationMs": 667,
+      "text": "GO!"
+    },
+    {
+      "id": "cd_bella:countdown_5:1",
+      "characterId": "cd_bella",
+      "characterName": "Bella",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 9837,
+      "durationMs": 667,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_bella:countdown_4:1",
+      "characterId": "cd_bella",
+      "characterName": "Bella",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 10684,
+      "durationMs": 627,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_bella:countdown_3:1",
+      "characterId": "cd_bella",
+      "characterName": "Bella",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 11491,
+      "durationMs": 554,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_bella:countdown_2:1",
+      "characterId": "cd_bella",
+      "characterName": "Bella",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 12225,
+      "durationMs": 669,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_bella:countdown_1:1",
+      "characterId": "cd_bella",
+      "characterName": "Bella",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 13074,
+      "durationMs": 603,
+      "text": "One!"
+    },
+    {
+      "id": "cd_bella:countdown_go:1",
+      "characterId": "cd_bella",
+      "characterName": "Bella",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 13857,
+      "durationMs": 577,
+      "text": "GO!"
+    },
+    {
+      "id": "cd_george:countdown_5:1",
+      "characterId": "cd_george",
+      "characterName": "George",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 14614,
+      "durationMs": 591,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_george:countdown_4:1",
+      "characterId": "cd_george",
+      "characterName": "George",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 15385,
+      "durationMs": 697,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_george:countdown_3:1",
+      "characterId": "cd_george",
+      "characterName": "George",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 16262,
+      "durationMs": 743,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_george:countdown_2:1",
+      "characterId": "cd_george",
+      "characterName": "George",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 17185,
+      "durationMs": 633,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_george:countdown_1:1",
+      "characterId": "cd_george",
+      "characterName": "George",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 17998,
+      "durationMs": 650,
+      "text": "One!"
+    },
+    {
+      "id": "cd_george:countdown_go:1",
+      "characterId": "cd_george",
+      "characterName": "George",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 18828,
+      "durationMs": 660,
+      "text": "GO!"
+    },
+    {
+      "id": "cd_lily:countdown_5:1",
+      "characterId": "cd_lily",
+      "characterName": "Lily",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 19668,
+      "durationMs": 697,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_lily:countdown_4:1",
+      "characterId": "cd_lily",
+      "characterName": "Lily",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 20545,
+      "durationMs": 713,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_lily:countdown_3:1",
+      "characterId": "cd_lily",
+      "characterName": "Lily",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 21438,
+      "durationMs": 676,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_lily:countdown_2:1",
+      "characterId": "cd_lily",
+      "characterName": "Lily",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 22294,
+      "durationMs": 624,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_lily:countdown_1:1",
+      "characterId": "cd_lily",
+      "characterName": "Lily",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 23098,
+      "durationMs": 604,
+      "text": "One!"
+    },
+    {
+      "id": "cd_lily:countdown_go:1",
+      "characterId": "cd_lily",
+      "characterName": "Lily",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 23882,
+      "durationMs": 549,
+      "text": "GO!"
+    },
+    {
+      "id": "cd_liam:countdown_5:1",
+      "characterId": "cd_liam",
+      "characterName": "Liam",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 24611,
+      "durationMs": 713,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_liam:countdown_4:1",
+      "characterId": "cd_liam",
+      "characterName": "Liam",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 25504,
+      "durationMs": 697,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_liam:countdown_3:1",
+      "characterId": "cd_liam",
+      "characterName": "Liam",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 26381,
+      "durationMs": 743,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_liam:countdown_2:1",
+      "characterId": "cd_liam",
+      "characterName": "Liam",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 27304,
+      "durationMs": 634,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_liam:countdown_1:1",
+      "characterId": "cd_liam",
+      "characterName": "Liam",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 28118,
+      "durationMs": 621,
+      "text": "One!"
+    },
+    {
+      "id": "cd_liam:countdown_go:1",
+      "characterId": "cd_liam",
+      "characterName": "Liam",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 28919,
+      "durationMs": 510,
+      "text": "GO!"
+    },
+    {
+      "id": "cd_matilda:countdown_5:1",
+      "characterId": "cd_matilda",
+      "characterName": "Matilda",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 29609,
+      "durationMs": 788,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_matilda:countdown_4:1",
+      "characterId": "cd_matilda",
+      "characterName": "Matilda",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 30577,
+      "durationMs": 717,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_matilda:countdown_3:1",
+      "characterId": "cd_matilda",
+      "characterName": "Matilda",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 31474,
+      "durationMs": 704,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_matilda:countdown_2:1",
+      "characterId": "cd_matilda",
+      "characterName": "Matilda",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 32358,
+      "durationMs": 712,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_matilda:countdown_1:1",
+      "characterId": "cd_matilda",
+      "characterName": "Matilda",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 33250,
+      "durationMs": 650,
+      "text": "One!"
+    },
+    {
+      "id": "cd_matilda:countdown_go:1",
+      "characterId": "cd_matilda",
+      "characterName": "Matilda",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 34080,
+      "durationMs": 669,
+      "text": "GO!"
+    },
+    {
+      "id": "cd_daniel:countdown_5:1",
+      "characterId": "cd_daniel",
+      "characterName": "Daniel",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 34929,
+      "durationMs": 863,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_daniel:countdown_4:1",
+      "characterId": "cd_daniel",
+      "characterName": "Daniel",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 35972,
+      "durationMs": 716,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_daniel:countdown_3:1",
+      "characterId": "cd_daniel",
+      "characterName": "Daniel",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 36868,
+      "durationMs": 758,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_daniel:countdown_2:1",
+      "characterId": "cd_daniel",
+      "characterName": "Daniel",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 37806,
+      "durationMs": 684,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_daniel:countdown_1:1",
+      "characterId": "cd_daniel",
+      "characterName": "Daniel",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 38670,
+      "durationMs": 658,
+      "text": "One!"
+    },
+    {
+      "id": "cd_daniel:countdown_go:1",
+      "characterId": "cd_daniel",
+      "characterName": "Daniel",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 39508,
+      "durationMs": 633,
+      "text": "GO!"
+    },
+    {
+      "id": "cd_river:countdown_5:1",
+      "characterId": "cd_river",
+      "characterName": "River",
+      "category": "countdown_5",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 40321,
+      "durationMs": 569,
+      "text": "Five!"
+    },
+    {
+      "id": "cd_river:countdown_4:1",
+      "characterId": "cd_river",
+      "characterName": "River",
+      "category": "countdown_4",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 41070,
+      "durationMs": 612,
+      "text": "Four!"
+    },
+    {
+      "id": "cd_river:countdown_3:1",
+      "characterId": "cd_river",
+      "characterName": "River",
+      "category": "countdown_3",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 41862,
+      "durationMs": 658,
+      "text": "Three!"
+    },
+    {
+      "id": "cd_river:countdown_2:1",
+      "characterId": "cd_river",
+      "characterName": "River",
+      "category": "countdown_2",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 42700,
+      "durationMs": 635,
+      "text": "Two!"
+    },
+    {
+      "id": "cd_river:countdown_1:1",
+      "characterId": "cd_river",
+      "characterName": "River",
+      "category": "countdown_1",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 43515,
+      "durationMs": 486,
+      "text": "One!"
+    },
+    {
+      "id": "cd_river:countdown_go:1",
+      "characterId": "cd_river",
+      "characterName": "River",
+      "category": "countdown_go",
+      "file": "audio/voice/countdown_cast.mp3",
+      "startMs": 44181,
+      "durationMs": 529,
+      "text": "GO!"
+    }
+  ]
+}
