@@ -1,12 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyPendingUpdate,
   formatShortBuildId,
   isBuildOutdated,
   isInstalledMobileApp,
-  isLegacyMobileWebApk,
   isMobileDevice,
   shouldCheckForUpdate,
+  waitForWorkerInstalled,
 } from '../src/client/engine/appUpdater';
 
 const WINDOWS_CHROME_UA =
@@ -53,12 +55,26 @@ describe('PWA Auto-Updater', () => {
       })
     ).toBe(false);
 
-    // Downloaded Android / iOS / iPadOS standalone mobile app -> true
+    // Downloaded Android / iOS / iPadOS standalone mobile app (both /play?app=1 and root /) -> true
     expect(
       isInstalledMobileApp({
         userAgent: ANDROID_CHROME_UA,
         displayModeStandalone: true,
         search: '?app=1',
+      })
+    ).toBe(true);
+    expect(
+      isInstalledMobileApp({
+        userAgent: ANDROID_CHROME_UA,
+        displayModeStandalone: true,
+        search: '',
+      })
+    ).toBe(true);
+    expect(
+      isInstalledMobileApp({
+        userAgent: ANDROID_CHROME_UA,
+        displayModeFullscreen: true,
+        search: '',
       })
     ).toBe(true);
     expect(
@@ -75,32 +91,23 @@ describe('PWA Auto-Updater', () => {
         navigatorStandalone: true,
       })
     ).toBe(true);
+  });
 
-    // Detects legacy pre-v2 standalone WebAPK launched at "/" without ?app=1
-    expect(
-      isLegacyMobileWebApk({
-        userAgent: ANDROID_CHROME_UA,
-        displayModeStandalone: true,
-        pathname: '/',
-        search: '',
-      })
-    ).toBe(true);
-    expect(
-      isLegacyMobileWebApk({
-        userAgent: ANDROID_CHROME_UA,
-        displayModeStandalone: true,
-        pathname: '/play',
-        search: '?app=1',
-      })
-    ).toBe(false);
-    expect(
-      isLegacyMobileWebApk({
-        userAgent: WINDOWS_CHROME_UA,
-        displayModeStandalone: true,
-        pathname: '/',
-        search: '',
-      })
-    ).toBe(false);
+  it('never asks the mobile user to uninstall or go to Chrome to re-download', () => {
+    const gameSrc = readFileSync(resolve(process.cwd(), 'src/client/game.tsx'), 'utf8');
+    const updaterSrc = readFileSync(resolve(process.cwd(), 'src/client/engine/appUpdater.ts'), 'utf8');
+    const manifest = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'public/manifest.json'), 'utf8')
+    ) as { id: string; start_url: string; theme_color: string };
+
+    expect(gameSrc).not.toContain('legacyWebApkBanner');
+    expect(gameSrc).not.toContain('Uninstall this old');
+    expect(gameSrc).not.toContain('Open Chrome');
+    expect(updaterSrc).not.toContain('isLegacyMobileWebApk');
+    // Keep canonical root id '/' so existing Android WebAPKs auto-update in place
+    expect(manifest.id).toBe('/');
+    expect(manifest.start_url).toBe('/play?app=1');
+    expect(manifest.theme_color).toBe('#141312');
   });
 
   it('detects outdated production builds without false alarms in dev', () => {
@@ -117,17 +124,34 @@ describe('PWA Auto-Updater', () => {
   });
 
   it('throttles repeated background resume update checks', () => {
-    expect(shouldCheckForUpdate(0, 10_000, 60_000)).toBe(true);
-    expect(shouldCheckForUpdate(10_000, 40_000, 60_000)).toBe(false);
-    expect(shouldCheckForUpdate(10_000, 75_000, 60_000)).toBe(true);
+    expect(shouldCheckForUpdate(0, 10_000, 30_000)).toBe(true);
+    expect(shouldCheckForUpdate(10_000, 25_000, 30_000)).toBe(false);
+    expect(shouldCheckForUpdate(10_000, 45_000, 30_000)).toBe(true);
   });
 
-  it('posts SKIP_WAITING to waiting service worker and reloads once on applyPendingUpdate', async () => {
+  it('waits for installing service worker to finish downloading before reporting installed', async () => {
+    const listeners = new Set<() => void>();
+    const worker = {
+      state: 'installing',
+      addEventListener: (_ev: string, cb: () => void) => listeners.add(cb),
+      removeEventListener: (_ev: string, cb: () => void) => listeners.delete(cb),
+    } as unknown as ServiceWorker;
+
+    const pending = waitForWorkerInstalled(worker, 5000);
+    (worker as { state: string }).state = 'installed';
+    for (const cb of listeners) cb();
+
+    await expect(pending).resolves.toBe('installed');
+  });
+
+  it('preserves pre-downloaded SW cache, posts SKIP_WAITING, and reloads once on applyPendingUpdate', async () => {
     const postMessage = vi.fn();
     const reload = vi.fn();
+    const cacheDelete = vi.fn();
     let controllerChangeCb: (() => void) | null = null;
 
     const origNav = globalThis.navigator;
+    const origCaches = globalThis.caches;
     Object.defineProperty(globalThis, 'navigator', {
       configurable: true,
       value: {
@@ -139,6 +163,13 @@ describe('PWA Auto-Updater', () => {
         },
       },
     });
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: {
+        keys: vi.fn(async () => ['atoz-pwa-new-build']),
+        delete: cacheDelete,
+      },
+    });
 
     try {
       const fakeReg = {
@@ -146,6 +177,7 @@ describe('PWA Auto-Updater', () => {
       } as unknown as ServiceWorkerRegistration;
 
       await applyPendingUpdate({ registration: fakeReg, reload });
+      expect(cacheDelete).not.toHaveBeenCalled();
       expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
       expect(reload).not.toHaveBeenCalled();
 
@@ -155,6 +187,10 @@ describe('PWA Auto-Updater', () => {
       Object.defineProperty(globalThis, 'navigator', {
         configurable: true,
         value: origNav,
+      });
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: origCaches,
       });
     }
   });

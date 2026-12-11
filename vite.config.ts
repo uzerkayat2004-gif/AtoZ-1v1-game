@@ -16,15 +16,32 @@ function createBuildId(): string {
   return `${stamp}-${rand}`;
 }
 
+function collectCorePrecacheUrls(outDirPath: string): string[] {
+  const urls = new Set<string>(['/play?app=1', '/']);
+  const htmlPath = resolve(outDirPath, 'index.html');
+  if (existsSync(htmlPath)) {
+    const html = readFileSync(htmlPath, 'utf8');
+    const assetMatches = html.matchAll(/(?:src|href)=["'](\/assets\/[^"']+)["']/g);
+    for (const match of assetMatches) {
+      if (match[1]) urls.add(match[1]);
+    }
+  }
+  return Array.from(urls);
+}
+
 function atozBuildStampPlugin(buildId: string): Plugin {
   return {
     name: 'atoz-build-stamp',
     apply: 'build',
     closeBundle() {
+      const precacheUrls = collectCorePrecacheUrls(outDir);
       const swPath = resolve(outDir, 'sw.js');
       if (existsSync(swPath)) {
         const raw = readFileSync(swPath, 'utf8');
-        writeFileSync(swPath, raw.replace(/__SW_BUILD_ID__/g, buildId), 'utf8');
+        const stamped = raw
+          .replace(/__SW_BUILD_ID__/g, buildId)
+          .replace(/'__SW_PRECACHE_URLS__'/g, JSON.stringify(precacheUrls));
+        writeFileSync(swPath, stamped, 'utf8');
       }
       const versionPath = resolve(outDir, 'version.json');
       writeFileSync(

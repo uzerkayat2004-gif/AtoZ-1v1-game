@@ -1,25 +1,28 @@
-// Auto-updating Service Worker for AtoZ 1v1 PWA (/play?app=1)
-// __SW_BUILD_ID__ is stamped automatically on every production build so browsers detect updates immediately.
+// Auto-updating Service Worker for AtoZ 1v1 PWA
+// __SW_BUILD_ID__ and __SW_PRECACHE_URLS__ are stamped automatically on every production build.
 const SW_VERSION = 'atoz-pwa-__SW_BUILD_ID__';
-const APP_SHELL_URLS = ['/play?app=1', '/'];
+const RAW_PRECACHE_URLS = '__SW_PRECACHE_URLS__';
+const APP_SHELL_URLS = Array.isArray(RAW_PRECACHE_URLS)
+  ? RAW_PRECACHE_URLS
+  : ['/play?app=1', '/'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      try {
-        const cache = await caches.open(SW_VERSION);
-        await Promise.allSettled(
-          APP_SHELL_URLS.map((url) =>
-            fetch(url, { cache: 'reload' }).then((res) => {
-              if (res && res.ok) return cache.put(url, res);
-            })
-          )
-        );
-      } catch {
-        // Never block install if a pre-warm request fails
-      }
+      const cache = await caches.open(SW_VERSION);
+      // Download every core shell and entry bundle before completing install so
+      // updates only prompt "Restart" once the new build is genuinely downloaded.
+      await Promise.all(
+        APP_SHELL_URLS.map(async (url) => {
+          const res = await fetch(url, { cache: 'reload', credentials: 'same-origin' });
+          if (!res || !res.ok) {
+            throw new Error(`Failed to precache ${url}: ${res ? res.status : 'network error'}`);
+          }
+          await cache.put(url, res);
+        })
+      );
       // On first-ever install (no existing controller), activate immediately.
-      // On upgrades, stay in waiting state until the user taps "Restart Now".
+      // On upgrades, stay in waiting state until the user taps Restart (or closes all windows).
       if (!self.registration.active) {
         await self.skipWaiting();
       }
@@ -48,13 +51,47 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // For document navigations, always prefer live network and fall back to cached shell only if offline.
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Never serve stale versions, service worker scripts, manifests, or API calls from cache.
+  if (
+    url.pathname === '/version.json' ||
+    url.pathname === '/sw.js' ||
+    url.pathname === '/manifest.json' ||
+    url.pathname === '/health' ||
+    url.pathname.startsWith('/api/')
+  ) {
+    return;
+  }
+
+  // Serve precached entry CSS/JS bundles directly from the active SW build cache when present.
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(SW_VERSION).then(async (cache) => {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+        return fetch(req);
+      })
+    );
+    return;
+  }
+
+  // For document navigations, always prefer live network (bypassing HTTP cache) and
+  // fall back to the active build's cached app shell only if offline.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).catch(async () => {
-        const cache = await caches.open(SW_VERSION);
-        return (await cache.match('/play?app=1')) || (await cache.match('/')) || Response.error();
-      })
+      fetch(req.url, { cache: 'no-store', redirect: 'follow', credentials: 'same-origin' }).catch(
+        async () => {
+          const cache = await caches.open(SW_VERSION);
+          return (
+            (await cache.match(req.url)) ||
+            (await cache.match('/play?app=1')) ||
+            (await cache.match('/')) ||
+            Response.error()
+          );
+        }
+      )
     );
   }
 });
