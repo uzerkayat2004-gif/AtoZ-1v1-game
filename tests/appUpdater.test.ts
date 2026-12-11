@@ -3,10 +3,79 @@ import {
   applyPendingUpdate,
   formatShortBuildId,
   isBuildOutdated,
+  isInstalledMobileApp,
+  isMobileDevice,
   shouldCheckForUpdate,
 } from '../src/client/engine/appUpdater';
 
+const WINDOWS_CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const MAC_SAFARI_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+const ANDROID_CHROME_UA =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const IPHONE_SAFARI_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
 describe('PWA Auto-Updater', () => {
+  it('never enables mobile app mode or auto-update UI on desktop/laptop or regular mobile browser tabs', () => {
+    // Windows laptop/desktop (even with touch screen or ?app=1 / standalone) -> strictly NOT a mobile app
+    expect(isMobileDevice({ userAgent: WINDOWS_CHROME_UA, maxTouchPoints: 10 })).toBe(false);
+    expect(
+      isInstalledMobileApp({
+        userAgent: WINDOWS_CHROME_UA,
+        displayModeStandalone: true,
+        search: '?app=1',
+      })
+    ).toBe(false);
+
+    // macOS laptop -> strictly NOT a mobile app
+    expect(isMobileDevice({ userAgent: MAC_SAFARI_UA, maxTouchPoints: 0, coarsePointer: false })).toBe(
+      false
+    );
+    expect(
+      isInstalledMobileApp({
+        userAgent: MAC_SAFARI_UA,
+        displayModeStandalone: true,
+        search: '?app=1',
+      })
+    ).toBe(false);
+
+    // Regular mobile browser tab (not installed/standalone, no ?app=1) -> false
+    expect(isMobileDevice({ userAgent: ANDROID_CHROME_UA })).toBe(true);
+    expect(
+      isInstalledMobileApp({
+        userAgent: ANDROID_CHROME_UA,
+        displayModeStandalone: false,
+        navigatorStandalone: false,
+        search: '',
+      })
+    ).toBe(false);
+
+    // Downloaded Android / iOS / iPadOS standalone mobile app -> true
+    expect(
+      isInstalledMobileApp({
+        userAgent: ANDROID_CHROME_UA,
+        displayModeStandalone: true,
+        search: '?app=1',
+      })
+    ).toBe(true);
+    expect(
+      isInstalledMobileApp({
+        userAgent: IPHONE_SAFARI_UA,
+        navigatorStandalone: true,
+      })
+    ).toBe(true);
+    expect(
+      isInstalledMobileApp({
+        userAgent: MAC_SAFARI_UA,
+        maxTouchPoints: 5,
+        coarsePointer: true,
+        navigatorStandalone: true,
+      })
+    ).toBe(true);
+  });
+
   it('detects outdated production builds without false alarms in dev', () => {
     expect(isBuildOutdated('dev', '20261211053000-abc123')).toBe(false);
     expect(isBuildOutdated('20261211053000-abc123', 'dev')).toBe(false);

@@ -891,7 +891,8 @@ export function SettingsModal({
                 className="font-mono text-[10px] font-bold text-ink-3"
                 data-testid="app-version-label"
               >
-                AtoZ 1v1 · v{APP_VERSION} ({formatShortBuildId(getCurrentBuildId())})
+                AtoZ 1v1 · v{APP_VERSION}
+                {onCheckForUpdates ? ` (${formatShortBuildId(getCurrentBuildId())})` : ''}
               </span>
               {updateAvailable && onApplyAppUpdate ? (
                 <button

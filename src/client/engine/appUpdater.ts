@@ -15,8 +15,113 @@ export type AppUpdaterHandle = {
   dispose: () => void;
 };
 
+export type DeviceDetectionEnv = {
+  userAgent?: string | undefined;
+  maxTouchPoints?: number | undefined;
+  coarsePointer?: boolean | undefined;
+  displayModeStandalone?: boolean | undefined;
+  navigatorStandalone?: boolean | undefined;
+  search?: string | undefined;
+};
+
 export const UPDATE_CHECK_THROTTLE_MS = 60_000;
 export const UPDATE_POLL_INTERVAL_MS = 15 * 60_000;
+
+/**
+ * Returns true only on mobile phones/tablets (Android, iOS, iPadOS).
+ * Strictly returns false on Windows, macOS, ChromeOS, and Linux desktops/laptops.
+ */
+export function isMobileDevice(env?: DeviceDetectionEnv): boolean {
+  const ua =
+    env?.userAgent ??
+    (typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
+      ? navigator.userAgent
+      : '');
+  if (!ua) return false;
+
+  // Explicit desktop/laptop OS tokens (unless Android) are never treated as mobile.
+  if (/(Windows NT|Win64|WOW64|CrOS|X11|Linux x86_64)/i.test(ua) && !/Android/i.test(ua)) {
+    return false;
+  }
+
+  if (/(Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini)/i.test(ua)) {
+    return true;
+  }
+
+  // iPadOS Safari requests sites as "Macintosh" but has multi-touch + coarse pointer.
+  if (/Macintosh/i.test(ua)) {
+    const touchPoints =
+      env?.maxTouchPoints ??
+      (typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0);
+    const coarse =
+      env?.coarsePointer ??
+      (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)').matches
+        : false);
+    return touchPoints > 1 && coarse;
+  }
+
+  return false;
+}
+
+/**
+ * Returns true ONLY when running inside the downloaded/installed standalone mobile app
+ * (not in desktop/laptop browsers, and not in a normal mobile browser tab).
+ */
+export function isInstalledMobileApp(env?: DeviceDetectionEnv): boolean {
+  if (!isMobileDevice(env)) return false;
+
+  const standaloneMq =
+    env?.displayModeStandalone ??
+    (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(display-mode: standalone)').matches
+      : false);
+  const iosStandalone =
+    env?.navigatorStandalone ??
+    (typeof navigator !== 'undefined'
+      ? Boolean((navigator as { standalone?: boolean }).standalone)
+      : false);
+  const searchStr =
+    env?.search ?? (typeof window !== 'undefined' ? window.location.search : '');
+  const appParam = new URLSearchParams(searchStr).get('app') === '1';
+
+  return standaloneMq || iosStandalone || appParam;
+}
+
+export function cleanupDesktopPwaArtifacts(): () => void {
+  if (typeof window === 'undefined' || isMobileDevice()) {
+    return () => undefined;
+  }
+
+  const blockInstallPrompt = (e: Event) => {
+    e.preventDefault();
+  };
+  window.addEventListener('beforeinstallprompt', blockInstallPrompt);
+
+  if (typeof document !== 'undefined') {
+    document.querySelector('link[rel="manifest"]')?.remove();
+  }
+
+  if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => undefined);
+  }
+
+  if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+    void caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k.startsWith('atoz-pwa-')).map((k) => caches.delete(k)))
+      )
+      .catch(() => undefined);
+  }
+
+  return () => {
+    window.removeEventListener('beforeinstallprompt', blockInstallPrompt);
+  };
+}
 
 export function getCurrentBuildId(): string {
   try {
@@ -138,6 +243,16 @@ export async function applyPendingUpdate(params: {
 export function startAppAutoUpdater(
   onUpdateReady: (info: AppUpdateReadyInfo) => void
 ): AppUpdaterHandle {
+  // Never run update prompts on desktop/laptop or regular mobile browser tabs;
+  // only inside the downloaded standalone mobile app.
+  if (!isInstalledMobileApp()) {
+    return {
+      checkNow: async () => false,
+      applyUpdate: async () => undefined,
+      dispose: () => undefined,
+    };
+  }
+
   let disposed = false;
   let registration: ServiceWorkerRegistration | null = null;
   let lastCheckMs = 0;
@@ -145,7 +260,7 @@ export function startAppAutoUpdater(
   let updateNotified = false;
 
   const notifyReady = (buildId: string | null) => {
-    if (disposed) return;
+    if (disposed || !isInstalledMobileApp()) return;
     if (buildId) latestBuildId = buildId;
     if (!updateNotified || buildId) {
       updateNotified = true;
@@ -170,7 +285,7 @@ export function startAppAutoUpdater(
   };
 
   const checkNow = async (opts?: { force?: boolean }): Promise<boolean> => {
-    if (disposed) return false;
+    if (disposed || !isInstalledMobileApp()) return false;
     const now = Date.now();
     if (!opts?.force && !shouldCheckForUpdate(lastCheckMs, now)) {
       return updateNotified;

@@ -53,6 +53,22 @@
 
     <link rel="canonical" href="https://atoz-1v1.streamlaughs.workers.dev/" />
     <link rel="manifest" href="/manifest.json?v=4" />
+    <script>
+      (function () {
+        try {
+          var ua = (navigator && navigator.userAgent) || '';
+          var isDesktop =
+            /(Windows NT|Win64|WOW64|CrOS|X11|Linux x86_64)/i.test(ua) && !/Android/i.test(ua);
+          var isMacLaptop =
+            /Macintosh/i.test(ua) &&
+            !((navigator.maxTouchPoints || 0) > 1 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+          if (isDesktop || isMacLaptop) {
+            var ml = document.querySelector('link[rel="manifest"]');
+            if (ml && ml.parentNode) ml.parentNode.removeChild(ml);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=4" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=4" />
     <link rel="shortcut icon" href="/favicon.ico?v=4" />

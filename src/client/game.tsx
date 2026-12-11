@@ -60,6 +60,9 @@ import { ScreenNavBar } from './components/ScreenNavBar';
 import { TopAudioControls } from './components/TopAudioControls';
 import { apiClient, syncServerClock } from './engine/apiClient';
 import {
+  cleanupDesktopPwaArtifacts,
+  isInstalledMobileApp,
+  isMobileDevice,
   startAppAutoUpdater,
   type AppUpdateReadyInfo,
   type AppUpdaterHandle,
@@ -127,21 +130,9 @@ const WebsiteLandingView = lazy(() =>
   import('./views/WebsiteLandingView').then((m) => ({ default: m.WebsiteLandingView }))
 );
 
-function isInstalledPwaApp(): boolean {
-  if (typeof window === 'undefined') return false;
-  const standaloneMq =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(display-mode: standalone)').matches;
-  const iosStandalone = Boolean(
-    (window.navigator as { standalone?: boolean }).standalone
-  );
-  const appParam = new URLSearchParams(window.location.search).get('app') === '1';
-  return standaloneMq || iosStandalone || appParam;
-}
-
 function shouldStartOnWebsite(): boolean {
   if (typeof window === 'undefined') return false;
-  if (isInstalledPwaApp()) return false;
+  if (isInstalledMobileApp()) return false;
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   if (path.startsWith('/play')) return false;
   const params = new URLSearchParams(window.location.search);
@@ -321,17 +312,18 @@ export function App() {
   const [showWebsite, setShowWebsite] = useState<boolean>(() => shouldStartOnWebsite());
   const [screen, setScreen] = useState<ScreenState>({ kind: 'home' });
   const screenHistoryRef = useRef<ScreenState[]>([]);
+  const [installedMobileApp] = useState<boolean>(() => isInstalledMobileApp());
   const [updateAvailable, setUpdateAvailable] = useState<AppUpdateReadyInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
   const updaterRef = useRef<AppUpdaterHandle | null>(null);
 
   const handleCheckForUpdates = useCallback(async (): Promise<boolean> => {
-    if (!updaterRef.current) return false;
+    if (!installedMobileApp || !updaterRef.current) return false;
     const found = await updaterRef.current.checkNow({ force: true });
     if (found) setUpdateDismissed(false);
     return found;
-  }, []);
+  }, [installedMobileApp]);
 
   const handleApplyAppUpdate = useCallback(() => {
     setApplyingUpdate(true);
@@ -342,17 +334,35 @@ export function App() {
     }
   }, []);
 
-  // Start automatic background PWA updater (checks on open, resume from background, and every 15m)
-  // and sync browser Back/Forward with website/game view
+  // Run background auto-updater strictly inside the downloaded standalone mobile app.
+  // On desktop/laptop browsers, strip installability & clean up any stale Service Workers.
+  // On normal mobile browser tabs, register sw.js quietly so "Add to Home Screen" works.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const updater = startAppAutoUpdater((info) => {
-      setUpdateAvailable(info);
-      setUpdateDismissed(false);
-    });
-    updaterRef.current = updater;
+    let disposePwa: () => void = () => undefined;
+
+    if (installedMobileApp) {
+      const updater = startAppAutoUpdater((info) => {
+        setUpdateAvailable(info);
+        setUpdateDismissed(false);
+      });
+      updaterRef.current = updater;
+      disposePwa = () => {
+        updater.dispose();
+        updaterRef.current = null;
+      };
+    } else if (isMobileDevice()) {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker
+          .register('/sw.js', { updateViaCache: 'none' })
+          .catch(() => undefined);
+      }
+    } else {
+      disposePwa = cleanupDesktopPwaArtifacts();
+    }
+
     const onPopState = () => {
-      if (isInstalledPwaApp()) {
+      if (isInstalledMobileApp()) {
         setShowWebsite(false);
         return;
       }
@@ -360,11 +370,10 @@ export function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => {
-      updater.dispose();
-      updaterRef.current = null;
+      disposePwa();
       window.removeEventListener('popstate', onPopState);
     };
-  }, []);
+  }, [installedMobileApp]);
 
   useEffect(() => {
     if (screen.kind !== 'arena') {
@@ -1998,8 +2007,8 @@ export function App() {
         <AmbientAlphabetBg theme={theme} hidden={!settings.showAmbientBg} dimmed />
       )}
 
-      {/* Auto-Upgrade Ready Banner (never interrupts active races in ArenaView) */}
-      {updateAvailable && !updateDismissed && screen.kind !== 'arena' && (
+      {/* Auto-Upgrade Ready Banner (strictly inside downloaded mobile app; never on desktop or browser tabs) */}
+      {installedMobileApp && updateAvailable && !updateDismissed && screen.kind !== 'arena' && (
         <div
           className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 mx-auto w-full max-w-md px-3 md:bottom-4"
           data-testid="app-update-banner"
@@ -2746,10 +2755,10 @@ export function App() {
               });
               void refreshInit();
             }}
-            updateAvailable={Boolean(updateAvailable)}
+            updateAvailable={installedMobileApp && Boolean(updateAvailable)}
             applyingUpdate={applyingUpdate}
-            onCheckForUpdates={handleCheckForUpdates}
-            onApplyAppUpdate={handleApplyAppUpdate}
+            onCheckForUpdates={installedMobileApp ? handleCheckForUpdates : undefined}
+            onApplyAppUpdate={installedMobileApp ? handleApplyAppUpdate : undefined}
           />
         </Suspense>
       )}
