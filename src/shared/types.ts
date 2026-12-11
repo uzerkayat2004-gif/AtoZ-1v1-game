@@ -914,6 +914,15 @@ export type CustomChallengeEntry = {
   keyLog?: KeyLogEntry[] | undefined;
 };
 
+export type CustomChallengeRecordedGhost = {
+  ruleId: CustomChallengeRuleId;
+  limitMs: number;
+  sequence: string[];
+  timeMs: number;
+  offsetsMs: number[];
+  accuracyPct: number;
+};
+
 export type CustomChallengeParticipant = {
   userId: string;
   username: string;

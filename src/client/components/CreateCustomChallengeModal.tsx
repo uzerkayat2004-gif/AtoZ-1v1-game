@@ -34,6 +34,7 @@ import {
 import type {
   CustomChallengeDurationUnit,
   CustomChallengeMode,
+  CustomChallengeRecordedGhost,
   CustomChallengeRuleId,
   CustomChallengeView,
   FriendTauntConfig,
@@ -58,6 +59,7 @@ export type CreateCustomChallengeSubmitParams = {
   approveJoiners: boolean;
   usePbGhost: boolean;
   skipGhost: boolean;
+  recordedGhost?: CustomChallengeRecordedGhost | undefined;
   allowRunAsUser?: boolean | undefined;
   taunts?: FriendTauntConfig | undefined;
 };
@@ -86,6 +88,10 @@ export type CreateChallengeFormProps = {
   creating: boolean;
   error: string | null;
   onCreateAndPlay: (params: CreateCustomChallengeSubmitParams) => void;
+  /** Optional saved form draft + confirmed host ghost returned from draft practice runs. */
+  initialDraft?: CreateCustomChallengeSubmitParams | null | undefined;
+  recordedGhost?: CustomChallengeRecordedGhost | null | undefined;
+  onRecordDraftGhost?: ((params: CreateCustomChallengeSubmitParams) => void) | undefined;
   /** When provided, renders the same form pre-filled in Edit mode with Save & Cancel. */
   editingView?: CustomChallengeView | null | undefined;
   onSaveEdit?: ((params: EditCustomChallengeSubmitParams) => Promise<void> | void) | undefined;
@@ -123,53 +129,84 @@ export function CreateChallengeForm({
   creating,
   error,
   onCreateAndPlay,
+  initialDraft = null,
+  recordedGhost = null,
+  onRecordDraftGhost,
   editingView = null,
   onSaveEdit,
   onCancelEdit,
 }: CreateChallengeFormProps) {
   const isEditMode = Boolean(editingView);
   const existingCh = editingView?.challenge ?? null;
+  const draft = !isEditMode ? initialDraft : null;
   const initialDur = deriveInitialDurationParts(editingView);
+  const initialRule = getCustomChallengeRule(
+    existingCh?.ruleId ?? draft?.ruleId ?? 'classic'
+  );
 
-  const [customTitle, setCustomTitle] = useState(existingCh?.customTitle ?? '');
-  const [customDescription, setCustomDescription] = useState(existingCh?.customDescription ?? '');
-  const [mode, setMode] = useState<CustomChallengeMode>(existingCh?.mode ?? 'ghost');
-  const [ruleId, setRuleId] = useState<CustomChallengeRuleId>(existingCh?.ruleId ?? 'classic');
+  const [customTitle, setCustomTitle] = useState(
+    existingCh?.customTitle ?? draft?.customTitle ?? ''
+  );
+  const [customDescription, setCustomDescription] = useState(
+    existingCh?.customDescription ?? draft?.customDescription ?? ''
+  );
+  const [mode, setMode] = useState<CustomChallengeMode>(
+    existingCh?.mode ?? draft?.mode ?? 'ghost'
+  );
+  const [ruleId, setRuleId] = useState<CustomChallengeRuleId>(
+    existingCh?.ruleId ?? draft?.ruleId ?? 'classic'
+  );
   const [limitSecInput, setLimitSecInput] = useState(
     String(
-      Math.round(
-        (existingCh?.limitMs ?? getCustomChallengeRule('classic').limitMs) / 1000
-      )
+      existingCh
+        ? Math.round(existingCh.limitMs / 1000)
+        : draft?.limitSec ?? Math.round(initialRule.limitMs / 1000)
     )
   );
   const [lettersInput, setLettersInput] = useState(
-    existingCh?.sequence?.join('') ?? getCustomChallengeSequence('classic').join('')
+    existingCh?.sequence?.join('') ??
+      draft?.customLetters ??
+      getCustomChallengeSequence(initialRule.id).join('')
   );
   const [playerLimitInput, setPlayerLimitInput] = useState(
     existingCh
       ? existingCh.playerLimit !== null
         ? String(existingCh.playerLimit)
         : '10'
-      : '10'
+      : draft?.playerLimit !== null && draft?.playerLimit !== undefined
+        ? String(draft.playerLimit)
+        : '10'
   );
   const [playerNoLimit, setPlayerNoLimit] = useState(
-    existingCh ? existingCh.playerLimit === null : false
+    existingCh ? existingCh.playerLimit === null : draft?.playerNoLimit ?? false
   );
-  const [durationInput, setDurationInput] = useState(initialDur.value);
-  const [durationUnit, setDurationUnit] = useState<CustomChallengeDurationUnit>(initialDur.unit);
-  const [durationNoLimit, setDurationNoLimit] = useState(initialDur.noLimit);
+  const [durationInput, setDurationInput] = useState(
+    draft?.durationValue !== null && draft?.durationValue !== undefined
+      ? String(draft.durationValue)
+      : initialDur.value
+  );
+  const [durationUnit, setDurationUnit] = useState<CustomChallengeDurationUnit>(
+    draft?.durationUnit ?? initialDur.unit
+  );
+  const [durationNoLimit, setDurationNoLimit] = useState(
+    draft?.durationNoLimit ?? initialDur.noLimit
+  );
   const [durationTouched, setDurationTouched] = useState(
     Boolean(editingView && (editingView.isExpired || existingCh?.status === 'closed'))
   );
-  const [approveJoiners, setApproveJoiners] = useState(existingCh?.approveJoiners ?? false);
+  const [approveJoiners, setApproveJoiners] = useState(
+    existingCh?.approveJoiners ?? draft?.approveJoiners ?? false
+  );
 
   const [introId, setIntroId] = useState(
-    existingCh?.taunts?.introId ?? FRIEND_INTRO_TAUNTS[0]?.id ?? ''
+    existingCh?.taunts?.introId ?? draft?.taunts?.introId ?? FRIEND_INTRO_TAUNTS[0]?.id ?? ''
   );
   const [winId, setWinId] = useState(
-    existingCh?.taunts?.winId ?? FRIEND_WIN_TAUNTS[0]?.id ?? ''
+    existingCh?.taunts?.winId ?? draft?.taunts?.winId ?? FRIEND_WIN_TAUNTS[0]?.id ?? ''
   );
-  const [customNote, setCustomNote] = useState(existingCh?.taunts?.customNote ?? '');
+  const [customNote, setCustomNote] = useState(
+    existingCh?.taunts?.customNote ?? draft?.taunts?.customNote ?? ''
+  );
   const [pendingResetConfirm, setPendingResetConfirm] = useState(false);
 
   const [pbGhosts, setPbGhosts] = useState<Record<string, UserRulePbGhost>>({});
@@ -260,30 +297,47 @@ export function CreateChallengeForm({
     setPendingResetConfirm(false);
   };
 
+  const buildDraftParams = (
+    usePbGhost: boolean,
+    skipGhost: boolean,
+    attachedGhost?: CustomChallengeRecordedGhost | null
+  ): CreateCustomChallengeSubmitParams => ({
+    mode,
+    ruleId,
+    customTitle: titleCheck.ok ? titleCheck.value : null,
+    customDescription: descCheck.ok ? descCheck.value : null,
+    limitSec: limitSecCheck.ok ? Math.round(limitSecCheck.value / 1000) : null,
+    customLetters: lettersCheck.ok ? lettersCheck.value.join('') : undefined,
+    playerLimit: limitCheck.ok ? limitCheck.value : null,
+    playerNoLimit,
+    durationValue: durationNoLimit ? null : Number(durationInput),
+    durationUnit,
+    durationNoLimit,
+    approveJoiners,
+    usePbGhost,
+    skipGhost,
+    ...(attachedGhost ? { recordedGhost: attachedGhost } : {}),
+    allowRunAsUser: false,
+    taunts: tauntCheck.ok ? tauntCheck.value : undefined,
+  });
+
   const submitWithStrategy = async (
     usePbGhost: boolean,
     skipGhost: boolean,
-    _e?: ReactMouseEvent<HTMLButtonElement>
+    _e?: ReactMouseEvent<HTMLButtonElement>,
+    attachedGhost?: CustomChallengeRecordedGhost | null
   ) => {
     if (hasValidationError || quotaExhausted || creating) return;
-    onCreateAndPlay({
-      mode,
-      ruleId,
-      customTitle: titleCheck.ok ? titleCheck.value : null,
-      customDescription: descCheck.ok ? descCheck.value : null,
-      limitSec: limitSecCheck.ok ? Math.round(limitSecCheck.value / 1000) : null,
-      customLetters: lettersCheck.ok ? lettersCheck.value.join('') : undefined,
-      playerLimit: limitCheck.ok ? limitCheck.value : null,
-      playerNoLimit,
-      durationValue: durationNoLimit ? null : Number(durationInput),
-      durationUnit,
-      durationNoLimit,
-      approveJoiners,
-      usePbGhost,
-      skipGhost,
-      allowRunAsUser: false,
-      taunts: tauntCheck.ok ? tauntCheck.value : undefined,
-    });
+    onCreateAndPlay(buildDraftParams(usePbGhost, skipGhost, attachedGhost));
+  };
+
+  const triggerRecordDraftGhost = () => {
+    if (hasValidationError || quotaExhausted || creating) return;
+    if (onRecordDraftGhost) {
+      onRecordDraftGhost(buildDraftParams(false, false));
+      return;
+    }
+    onCreateAndPlay(buildDraftParams(false, false));
   };
 
   const handleSaveClick = (confirmBoardReset: boolean) => {
@@ -318,6 +372,15 @@ export function CreateChallengeForm({
     (lettersCheck.ok && lettersCheck.value.join('') !== defaultSeqStr) ||
     (limitSecCheck.ok && limitSecCheck.value !== selectedRule.limitMs);
   const canUseMatchingPb = Boolean(matchingPb && !customSeqOrLimitForPb);
+  const recordedGhostMatches = Boolean(
+    !isEditMode &&
+      recordedGhost &&
+      limitSecCheck.ok &&
+      lettersCheck.ok &&
+      recordedGhost.ruleId === selectedRule.id &&
+      recordedGhost.limitMs === limitSecCheck.value &&
+      recordedGhost.sequence.join('') === lettersCheck.value.join('')
+  );
 
   return (
     <div
@@ -800,6 +863,60 @@ export function CreateChallengeForm({
             </div>
           )}
         </div>
+      ) : recordedGhostMatches && recordedGhost ? (
+        <div className="space-y-2">
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/12 px-3 py-2 text-xs font-extrabold text-emerald-800 dark:text-emerald-200"
+            data-testid="draft-ghost-ready-card"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="h-4 w-4 shrink-0 text-win" />
+              Base ghost ready: {formatMs(recordedGhost.timeMs)}
+            </span>
+            <span className="font-mono text-[10px] font-bold opacity-85">
+              {recordedGhost.accuracyPct}% acc
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={creating || quotaExhausted || hasValidationError}
+            onClick={(e) => void submitWithStrategy(false, false, e, recordedGhost)}
+            className="btn btn-primary btn-lg w-full"
+            data-testid="create-custom-challenge-submit"
+          >
+            <Swords className="h-4 w-4 shrink-0" />
+            <span className="truncate">
+              {quotaExhausted
+                ? 'Daily limit reached (3/3 today)'
+                : creating
+                  ? 'Creating challenge...'
+                  : `Create Challenge (with ${formatMs(recordedGhost.timeMs)} ghost)`}
+            </span>
+          </button>
+
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+            <button
+              type="button"
+              disabled={creating || quotaExhausted || hasValidationError}
+              onClick={triggerRecordDraftGhost}
+              className="btn btn-ghost btn-sm text-[11px] font-bold text-ink-2 hover:text-ink"
+              data-testid="create-custom-record-new-ghost"
+            >
+              Record a new ghost (re-run)
+            </button>
+            {mode === 'live' && (
+              <button
+                type="button"
+                disabled={creating || quotaExhausted || hasValidationError}
+                onClick={(e) => void submitWithStrategy(false, true, e)}
+                className="btn btn-ghost btn-sm text-[11px] font-bold text-ink-2 hover:text-ink"
+                data-testid="create-custom-skip-ghost"
+              >
+                Skip ghost
+              </button>
+            )}
+          </div>
+        </div>
       ) : canUseMatchingPb && matchingPb ? (
         <div className="space-y-1.5">
           <button
@@ -823,7 +940,7 @@ export function CreateChallengeForm({
             <button
               type="button"
               disabled={creating || quotaExhausted || hasValidationError}
-              onClick={(e) => void submitWithStrategy(false, false, e)}
+              onClick={triggerRecordDraftGhost}
               className="btn btn-ghost btn-sm text-[11px] font-bold text-ink-2 hover:text-ink"
               data-testid="create-custom-record-new-ghost"
             >
@@ -844,10 +961,15 @@ export function CreateChallengeForm({
         </div>
       ) : (
         <div className="space-y-1.5">
+          {recordedGhost && !recordedGhostMatches && (
+            <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+              Rules or limit changed — record a fresh base time for these settings.
+            </div>
+          )}
           <button
             type="button"
             disabled={creating || quotaExhausted || hasValidationError}
-            onClick={(e) => void submitWithStrategy(false, false, e)}
+            onClick={triggerRecordDraftGhost}
             className="btn btn-primary btn-lg w-full"
             data-testid="create-custom-challenge-submit"
           >
@@ -855,8 +977,10 @@ export function CreateChallengeForm({
             {quotaExhausted
               ? 'Daily limit reached (3/3 today)'
               : creating
-                ? 'Preparing your run...'
-                : 'Set Your Time (Play First)'}
+                ? 'Launching practice run...'
+                : mode === 'live'
+                  ? 'Record Opening Ghost (Play First)'
+                  : 'Set Your Time (Play First)'}
           </button>
 
           {mode === 'live' && (

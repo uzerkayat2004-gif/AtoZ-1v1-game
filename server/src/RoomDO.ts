@@ -172,6 +172,50 @@ export class RoomDO extends DurableObject<Env> {
       return internalJson({ ok: true });
     }
 
+    if (url.pathname === '/ghost' && request.method === 'POST') {
+      const callerId = request.headers.get('X-Verified-User');
+      const room = await this.loadRoom();
+      if (!room) {
+        return internalJson({ error: 'Friend room expired or not found.' }, 404);
+      }
+      const parsed = await readBoundedJson<{
+        timeMs?: number;
+        offsetsMs?: number[];
+        username?: string;
+      }>(request, 8192);
+      if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);
+
+      const timeMs =
+        typeof parsed.data.timeMs === 'number' && Number.isFinite(parsed.data.timeMs)
+          ? Math.round(parsed.data.timeMs)
+          : 0;
+      const rawOffsets = Array.isArray(parsed.data.offsetsMs) ? parsed.data.offsetsMs : [];
+      if (timeMs < 1500 || timeMs > 120_000 || rawOffsets.length < 5 || rawOffsets.length > 80) {
+        return internalJson({ error: 'Invalid friend ghost timing data.' }, 400);
+      }
+      const offsetsMs = rawOffsets.map((n) =>
+        typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.round(n) : 0
+      );
+      const isHost = callerId === room.host.userId;
+      const ghost = {
+        userId: callerId || room.host.userId,
+        username: isHost
+          ? room.host.username
+          : (parsed.data.username || 'Friend').slice(0, 24),
+        avatarUrl: isHost ? room.host.avatarUrl : null,
+        totalMs: timeMs,
+        offsetsMs,
+        isOwnPb: isHost,
+      };
+      if (isHost || !room.hostGhost) {
+        room.hostGhost = ghost;
+      } else {
+        room.guestGhost = ghost;
+      }
+      await this.ctx.storage.put('room', room);
+      return internalJson({ ok: true, room, ghost });
+    }
+
     if (url.pathname === '/join' && request.method === 'POST') {
       const parsed = await readBoundedJson<{ guest: QueueParticipant }>(request);
       if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);

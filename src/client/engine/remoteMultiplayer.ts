@@ -5,6 +5,7 @@ import type {
   CustomChallengeParticipant,
   FriendRoom,
   FriendRoomCreateRequest,
+  GhostRun,
   KeyLogEntry,
   LeaderboardResponse,
   LivePulseData,
@@ -452,12 +453,24 @@ export const remoteMultiplayer = {
 
   async getRoomStatus(
     code: string,
-    claim: RemotePlayerClaim
+    claim?: RemotePlayerClaim | undefined
   ): Promise<{ room: FriendRoom | null; match: MatchState | null }> {
     const clean = normalizeChallengeJoinCode(code);
     return workerFetch<{ room: FriendRoom | null; match: MatchState | null }>(
       `/api/rooms/${encodeURIComponent(clean)}`,
-      { method: 'GET', claim }
+      { method: 'GET', ...(claim ? { claim } : { authRequired: false }) }
+    );
+  },
+
+  async saveRoomGhost(
+    code: string,
+    payload: { timeMs: number; offsetsMs: number[]; username?: string | undefined },
+    claim: RemotePlayerClaim
+  ): Promise<{ ok: boolean; room?: FriendRoom; ghost?: GhostRun }> {
+    const clean = normalizeChallengeJoinCode(code);
+    return workerFetch<{ ok: boolean; room?: FriendRoom; ghost?: GhostRun }>(
+      `/api/rooms/${encodeURIComponent(clean)}/ghost`,
+      { method: 'POST', body: payload, claim }
     );
   },
 
@@ -677,6 +690,15 @@ export const remoteMultiplayer = {
       `/api/challenges/${encodeURIComponent(codeOrId)}`,
       { method: 'GET', authRequired: false }
     );
+  },
+
+  async fetchMyCustomChallenges(
+    claim: RemotePlayerClaim
+  ): Promise<{ challenges: CustomChallenge[] }> {
+    return workerFetch<{ challenges: CustomChallenge[] }>('/api/challenges/mine', {
+      method: 'GET',
+      claim,
+    });
   },
 
   async syncCustomChallengeAttempt(

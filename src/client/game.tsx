@@ -34,6 +34,7 @@ import type {
   CupFinishMatchResponse,
   CupMatch,
   CupTournamentView,
+  CustomChallengeRecordedGhost,
   CustomChallengeView,
   FriendRoom,
   FriendTauntConfig,
@@ -483,6 +484,13 @@ export function App() {
   const [customCreating, setCustomCreating] = useState(false);
   const [customCreateError, setCustomCreateError] = useState<string | null>(null);
   const [joiningCodeLoading, setJoiningCodeLoading] = useState(false);
+  const [customDraftParams, setCustomDraftParams] =
+    useState<CreateCustomChallengeSubmitParams | null>(null);
+  const [recordedDraftGhost, setRecordedDraftGhost] =
+    useState<CustomChallengeRecordedGhost | null>(null);
+  const [sessionBestDraftGhost, setSessionBestDraftGhost] =
+    useState<CustomChallengeRecordedGhost | null>(null);
+  const [hubInitialStep, setHubInitialStep] = useState<'list' | 'create'>('list');
   const [postDataChallengeId] = useState<string | null>(() => {
     try {
       if (typeof window !== 'undefined' && window.location?.search) {
@@ -1394,15 +1402,20 @@ export function App() {
       customSession: CustomChallengeStartPayload,
       _keyLog: KeyLogEntry[]
     ) => {
-      if (data.isHostSetup && data.passed) {
-        setCustomQuota(data.view.remainingDailyQuota);
-        setHubRefreshSeq((n) => n + 1);
-        showToast({
-          appearance: 'success',
-          text: 'Challenge live! Copy Link, Share, or manage it in Active.',
+      if (data.isDraftSetup && data.passed && data.proposedHostGhost) {
+        const g = data.proposedHostGhost;
+        setSessionBestDraftGhost((prev) => {
+          if (
+            !prev ||
+            prev.ruleId !== g.ruleId ||
+            prev.limitMs !== g.limitMs ||
+            prev.sequence.join('') !== g.sequence.join('') ||
+            g.timeMs < prev.timeMs
+          ) {
+            return g;
+          }
+          return prev;
         });
-        setScreen({ kind: 'my-challenges' });
-        return;
       }
       setResultSeq((s) => s + 1);
       setScreen({
@@ -1419,6 +1432,7 @@ export function App() {
 
   const openChallengesHub = useCallback(() => {
     setCustomCreateError(null);
+    setHubInitialStep('list');
     navigateScreen({ kind: 'my-challenges' });
     if (init?.profile) {
       void apiClient
@@ -1427,6 +1441,51 @@ export function App() {
         .catch(() => undefined);
     }
   }, [init?.profile, navigateScreen]);
+
+  const launchDraftGhostRun = useCallback(
+    async (params: CreateCustomChallengeSubmitParams) => {
+      if (!init?.profile) {
+        handleRequireLogin();
+        return;
+      }
+      setCustomDraftParams(params);
+      setCustomCreateError(null);
+      setCustomCreating(true);
+      try {
+        await syncServerClock();
+        const draftSession = await apiClient.startDraftGhostRun({
+          mode: params.mode,
+          ruleId: params.ruleId,
+          limitSec: params.limitSec,
+          customLetters: params.customLetters,
+          taunts: params.taunts,
+        });
+        setSessionBestDraftGhost((prev) =>
+          prev &&
+          prev.ruleId === draftSession.ruleId &&
+          prev.limitMs === draftSession.limitMs &&
+          prev.sequence.join('') === draftSession.sequence.join('')
+            ? prev
+            : null
+        );
+        setScreen({
+          kind: 'arena',
+          session: {
+            kind: 'custom-challenge',
+            customSession: draftSession,
+            viewer: init.profile,
+          },
+        });
+      } catch (err) {
+        setCustomCreateError(
+          err instanceof Error ? err.message : 'Unable to start base ghost practice run.'
+        );
+      } finally {
+        setCustomCreating(false);
+      }
+    },
+    [handleRequireLogin, init]
+  );
 
   const handleJoinChallengeByCode = useCallback(async (code: string) => {
     setJoiningCodeLoading(true);
@@ -1456,18 +1515,24 @@ export function App() {
       try {
         const res = await apiClient.createCustomChallenge(params);
         setCustomQuota(res.view.remainingDailyQuota);
+        setCustomDraftParams(null);
+        setRecordedDraftGhost(null);
+        setSessionBestDraftGhost(null);
+        setHubInitialStep('list');
         if (res.view.challenge.status === 'awaiting-host') {
           await launchCustomChallengeRun(res.challengeId, true);
           return false;
         }
         setHubRefreshSeq((n) => n + 1);
-        setScreen({ kind: 'my-challenges' });
+        setScreen({ kind: 'custom-challenge', view: res.view });
         showToast({
           appearance: 'success',
           text:
             res.view.challenge.mode === 'live'
-              ? 'Live Challenge created! Copy Link or Share from Active.'
-              : 'Challenge created using your personal best ghost!',
+              ? 'Live Challenge created! Copy Link or Share below.'
+              : res.view.challenge.hostTimeMs !== null
+                ? 'Challenge created & live with your base ghost!'
+                : 'Challenge created!',
         });
         return true;
       } catch (err) {
@@ -1532,12 +1597,15 @@ export function App() {
     (summary: {
       code: string;
       mode: 'race' | 'record';
+      sequenceMode: SequenceMode;
       friendName: string;
       friendGhost: GhostRun | null;
       timeMs: number | null;
       won: boolean | null;
       accuracyPct: number;
       completed: boolean;
+      sequence: string[];
+      keyLog: KeyLogEntry[];
       taunts?: FriendTauntConfig | undefined;
     }) => {
       setResultSeq((s) => s + 1);
@@ -2296,12 +2364,23 @@ export function App() {
             }
           >
             <MyChallengesView
+            key={`hub-${hubInitialStep}-${hubRefreshSeq}`}
             loggedIn={Boolean(init.profile)}
             remainingQuota={customQuota}
             creating={customCreating}
             createError={customCreateError}
             joiningCodeLoading={joiningCodeLoading}
             refreshSeq={hubRefreshSeq}
+            initialStep={hubInitialStep}
+            draftParams={customDraftParams}
+            recordedDraftGhost={recordedDraftGhost}
+            onRecordDraftGhost={(params) => void launchDraftGhostRun(params)}
+            onClearDraft={() => {
+              setCustomDraftParams(null);
+              setRecordedDraftGhost(null);
+              setSessionBestDraftGhost(null);
+              setHubInitialStep('list');
+            }}
             todayPostUrl={init.todayPostUrl}
             musicEnabled={isMusicUiEnabled}
             onToggleMusic={handleToggleMusic}
@@ -2486,12 +2565,15 @@ export function App() {
                     kind: 'friend-ghost',
                     code: s.code,
                     mode: s.mode,
+                    sequenceMode: s.sequenceMode,
                     friendName: s.friendName,
                     friendGhost: s.friendGhost,
                     timeMs: null,
                     won: s.mode === 'race' ? false : null,
                     accuracyPct: snapshot.accuracyPct,
                     completed: false,
+                    sequence: [...snapshot.sequence],
+                    keyLog: [...snapshot.keyLog],
                     taunts: s.taunts,
                     leftEarly: true,
                   },
@@ -2600,6 +2682,31 @@ export function App() {
               }
               if (s.kind === 'custom-challenge') {
                 const cs = s.customSession;
+                if (cs.isDraftSetup) {
+                  setResultSeq((n) => n + 1);
+                  setScreen({
+                    kind: 'result',
+                    payload: {
+                      kind: 'custom-challenge',
+                      customSession: cs,
+                      leftEarly: true,
+                      data: {
+                        accepted: false,
+                        isHostSetup: true,
+                        isDraftSetup: true,
+                        timeMs: null,
+                        completed: false,
+                        passed: false,
+                        beatHost: false,
+                        deadAtLetter: null,
+                        reachedIndex: snapshot.cursor,
+                        totalLetters: snapshot.sequence.length,
+                        accuracyPct: snapshot.accuracyPct,
+                      },
+                    },
+                  });
+                  return;
+                }
                 void apiClient
                   .getCustomChallenge(cs.challengeId)
                   .then((res) => {
@@ -2631,6 +2738,11 @@ export function App() {
             }}
             onExitArena={() => {
               if (screen.session.kind === 'custom-challenge') {
+                if (screen.session.customSession.isDraftSetup) {
+                  setHubInitialStep('create');
+                  setScreen({ kind: 'my-challenges' });
+                  return;
+                }
                 const cid = screen.session.customSession.challengeId;
                 void apiClient
                   .getCustomChallenge(cid)
@@ -2659,7 +2771,16 @@ export function App() {
               <ScreenNavBar
                 onBack={() => {
                   if (screen.payload.kind === 'custom-challenge') {
-                    setScreen({ kind: 'custom-challenge', view: screen.payload.data.view });
+                    if (screen.payload.data.isDraftSetup) {
+                      setHubInitialStep('create');
+                      setScreen({ kind: 'my-challenges' });
+                      return;
+                    }
+                    if (screen.payload.data.view) {
+                      setScreen({ kind: 'custom-challenge', view: screen.payload.data.view });
+                      return;
+                    }
+                    openChallengesHub();
                     return;
                   }
                   if (screen.payload.kind === 'cup') {
@@ -2708,6 +2829,31 @@ export function App() {
                 onOpenCustomChallenge={(nextView) =>
                   setScreen({ kind: 'custom-challenge', view: nextView })
                 }
+                sessionBestDraftGhost={sessionBestDraftGhost}
+                onConfirmDraftGhost={(ghost) => {
+                  setRecordedDraftGhost(ghost);
+                  setHubInitialStep('create');
+                  setHubRefreshSeq((n) => n + 1);
+                  setScreen({ kind: 'my-challenges' });
+                  showToast({
+                    appearance: 'success',
+                    text: 'Base ghost set! Review & click Create Challenge to publish.',
+                  });
+                }}
+                onConfirmExistingHostGhost={async (challengeId, ghost) => {
+                  const res = await apiClient.confirmCustomHostGhost({ challengeId, ghost });
+                  setCustomQuota(res.view.remainingDailyQuota);
+                  setHubRefreshSeq((n) => n + 1);
+                  showToast({
+                    appearance: 'success',
+                    text: 'Challenge open & ready to share!',
+                  });
+                  setScreen({ kind: 'custom-challenge', view: res.view });
+                }}
+                onBackToDraftForm={() => {
+                  setHubInitialStep('create');
+                  setScreen({ kind: 'my-challenges' });
+                }}
                 onPlayAgain={() => {
                   if (screen.payload.kind === 'solo') {
                     if (activeBeatChallenge) {
@@ -2733,17 +2879,21 @@ export function App() {
                   } else if (screen.payload.kind === 'troll') {
                     void launchTrollRace();
                   } else if (screen.payload.kind === 'custom-challenge') {
-                    void launchCustomChallengeRun(
-                      screen.payload.customSession.challengeId,
-                      screen.payload.customSession.isHostSetup
-                    );
+                    if (screen.payload.customSession.isDraftSetup && customDraftParams) {
+                      void launchDraftGhostRun(customDraftParams);
+                    } else {
+                      void launchCustomChallengeRun(
+                        screen.payload.customSession.challengeId,
+                        screen.payload.customSession.isHostSetup
+                      );
+                    }
                   } else if (screen.payload.kind === 'friend-ghost') {
                     const payload = screen.payload;
                     void startFriendGhostRace(
                       {
                         code: payload.code,
                         friendName: payload.friendName,
-                        sequenceMode: 'classic',
+                        sequenceMode: payload.sequenceMode ?? 'classic',
                       },
                       payload.mode
                     );

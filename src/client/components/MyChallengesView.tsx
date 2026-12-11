@@ -26,6 +26,7 @@ import { formatLocalTimeWithZone } from '../../shared/calendar';
 import { CUSTOM_CHALLENGE_DAILY_LIMIT } from '../../shared/customChallenge';
 import { buildCustomChallengeSharePayload } from '../../shared/shareLinks';
 import type {
+  CustomChallengeRecordedGhost,
   CustomChallengeView,
   MyChallengesResponse,
   MyChallengeSummary,
@@ -59,6 +60,11 @@ type MyChallengesViewProps = {
   onPlayHostSetupRun?: ((challengeId: string) => void) | undefined;
   onJoinByCode: (code: string) => Promise<void> | void;
   onCreateChallenge: (params: CreateCustomChallengeSubmitParams) => Promise<boolean> | void;
+  initialStep?: HubStep | undefined;
+  draftParams?: CreateCustomChallengeSubmitParams | null | undefined;
+  recordedDraftGhost?: CustomChallengeRecordedGhost | null | undefined;
+  onRecordDraftGhost?: ((params: CreateCustomChallengeSubmitParams) => void) | undefined;
+  onClearDraft?: (() => void) | undefined;
   onRequireLogin?: (() => void) | undefined;
   onBack: () => void;
   onHome?: (() => void) | undefined;
@@ -134,11 +140,16 @@ export function MyChallengesView({
   onPlayHostSetupRun,
   onJoinByCode,
   onCreateChallenge,
+  initialStep = 'list',
+  draftParams = null,
+  recordedDraftGhost = null,
+  onRecordDraftGhost,
+  onClearDraft,
   onRequireLogin,
   onBack,
   onHome,
 }: MyChallengesViewProps) {
-  const [step, setStep] = useState<HubStep>('list');
+  const [step, setStep] = useState<HubStep>(initialStep);
   const [editingView, setEditingView] = useState<CustomChallengeView | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -177,7 +188,7 @@ export function MyChallengesView({
     void (async () => {
       await Promise.resolve();
       if (!active) return;
-      if (refreshSeq > 0) {
+      if (refreshSeq > 0 && initialStep !== 'create') {
         setStep('list');
         setTab('active');
       }
@@ -186,7 +197,7 @@ export function MyChallengesView({
     return () => {
       active = false;
     };
-  }, [loadData, refreshSeq]);
+  }, [initialStep, loadData, refreshSeq]);
 
   const handleOpenCreateStep = () => {
     if (!loggedIn) {
@@ -426,7 +437,10 @@ export function MyChallengesView({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setStep('list')}
+              onClick={() => {
+                onClearDraft?.();
+                setStep('list');
+              }}
               className="btn btn-ghost btn-sm"
               data-testid="hub-create-back-btn"
             >
@@ -477,6 +491,9 @@ export function MyChallengesView({
           remainingQuota={remainingQuota}
           creating={creating}
           error={createError}
+          initialDraft={draftParams}
+          recordedGhost={recordedDraftGhost}
+          onRecordDraftGhost={onRecordDraftGhost}
           onCreateAndPlay={(params) => void handleCreateSubmit(params)}
         />
       </div>

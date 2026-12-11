@@ -13,7 +13,7 @@ export function sanitizeDisplayName(raw: string | null | undefined, fallback = '
 }
 
 export function getWebInviteCode(): string | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || !window.location?.search) return null;
   const params = new URLSearchParams(window.location.search);
   const join = params.get('join') ?? params.get('room') ?? params.get('challenge') ?? params.get('c');
   return join && join.trim().length > 0 ? join.trim() : null;
@@ -22,7 +22,7 @@ export function getWebInviteCode(): string | null {
 export function buildWebInviteLink(code: string, kind: 'room' | 'challenge' = 'room'): string {
   const normalized = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   const paramName = kind === 'challenge' ? 'c' : 'join';
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && window.location?.href) {
     const url = new URL(window.location.href);
     url.search = '';
     url.hash = '';

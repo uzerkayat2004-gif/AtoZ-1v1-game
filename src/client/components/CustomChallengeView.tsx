@@ -825,7 +825,7 @@ export function CustomChallengeViewPanel({
                   <button
                     type="button"
                     onClick={() => onPlayRun(challenge.id, true)}
-                    className="btn btn-primary min-w-[168px] flex-1 whitespace-nowrap"
+                    className="btn btn-primary min-w-fit flex-1 whitespace-nowrap"
                   >
                     <Play className="h-4 w-4 shrink-0 fill-current" />
                     Set Your Time First
@@ -838,7 +838,7 @@ export function CustomChallengeViewPanel({
                     <button
                       type="button"
                       onClick={() => onPlayRun(challenge.id, false)}
-                      className="btn btn-primary min-w-[168px] flex-1 whitespace-nowrap"
+                      className="btn btn-primary min-w-fit flex-1 whitespace-nowrap"
                       data-testid="custom-host-take-back-btn"
                     >
                       <Crown className="h-4 w-4 shrink-0" />
@@ -848,11 +848,11 @@ export function CustomChallengeViewPanel({
                     <button
                       type="button"
                       onClick={() => onPlayRun(challenge.id, false)}
-                      className="btn btn-primary min-w-[200px] flex-1 whitespace-nowrap"
+                      className="btn btn-primary min-w-fit flex-1 whitespace-nowrap"
                       data-testid="custom-host-play-again-btn"
                     >
                       <Play className="h-4 w-4 shrink-0 fill-current" />
-                      Play again to improve your time
+                      Play again · Beat time
                     </button>
                   ))}
                 {isLiveMode && challenge.status === 'open' && !isClosedOrExpired && (
@@ -860,7 +860,7 @@ export function CustomChallengeViewPanel({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleStartLive()}
-                    className="btn btn-primary min-w-[168px] flex-1 whitespace-nowrap"
+                    className="btn btn-primary min-w-fit flex-1 whitespace-nowrap"
                     data-testid="custom-host-start-live-btn"
                   >
                     <Play className="h-4 w-4 shrink-0 fill-current" />
@@ -872,9 +872,9 @@ export function CustomChallengeViewPanel({
                     type="button"
                     disabled={publishing}
                     onClick={(e) => void handlePublishPost(e)}
-                    className="btn btn-primary flex-1"
+                    className="btn btn-primary min-w-fit flex-1 whitespace-nowrap"
                   >
-                    <Share2 className="h-4 w-4" />
+                    <Share2 className="h-4 w-4 shrink-0" />
                     {publishing ? 'Copying link...' : 'Copy Invite Link'}
                   </button>
                 )}

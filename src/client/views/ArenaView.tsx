@@ -72,6 +72,7 @@ import type {
   CupFinishMatchResponse,
   CupStartMatchResponse,
   CustomChallengeMode,
+  CustomChallengeRecordedGhost,
   CustomChallengeRuleId,
   CustomChallengeView,
   DuelDailyKind,
@@ -128,6 +129,7 @@ export type CustomChallengeStartPayload = {
   canonicalRuleId?: string | undefined;
   explainerClipId?: string | undefined;
   isHostSetup: boolean;
+  isDraftSetup?: boolean | undefined;
   ruleId: CustomChallengeRuleId;
   ruleLabel: string;
   ruleDescription: string;
@@ -146,6 +148,7 @@ export type CustomChallengeStartPayload = {
 export type CustomChallengeFinishPayload = {
   accepted: boolean;
   isHostSetup: boolean;
+  isDraftSetup?: boolean | undefined;
   isHostReplay?: boolean | undefined;
   hostReclaimedCrown?: boolean | undefined;
   tookLead?: boolean | undefined;
@@ -157,7 +160,8 @@ export type CustomChallengeFinishPayload = {
   reachedIndex: number;
   totalLetters: number;
   accuracyPct: number;
-  view: CustomChallengeView;
+  proposedHostGhost?: CustomChallengeRecordedGhost | undefined;
+  view?: CustomChallengeView | undefined;
 };
 
 export type ArenaSession =
@@ -274,12 +278,15 @@ type ArenaViewProps = {
   onFriendGhostComplete?: (summary: {
     code: string;
     mode: 'race' | 'record';
+    sequenceMode: SequenceMode;
     friendName: string;
     friendGhost: GhostRun | null;
     timeMs: number | null;
     won: boolean | null;
     accuracyPct: number;
     completed: boolean;
+    sequence: string[];
+    keyLog: KeyLogEntry[];
     taunts?: FriendTauntConfig | undefined;
   }) => void;
   onLeaveMidRun?: (snapshot: {
@@ -1461,14 +1468,24 @@ function ArenaRoundRunner({
               : usedKeyboardInputRef.current
                 ? 'keyboard'
                 : 'pointer';
-          const res = await apiClient.finishCustomChallenge({
-            raceId: session.customSession.raceId,
-            keyLog: stateSnapshot.keyLog,
-            mistakes: stateSnapshot.mistakes,
-            falseStarted: stateSnapshot.falseStarted,
-            timedOut,
-            inputMode,
-          });
+          const res: CustomChallengeFinishPayload = session.customSession.isDraftSetup
+            ? await apiClient.finishDraftGhostRun({
+                raceId: session.customSession.raceId,
+                keyLog: stateSnapshot.keyLog,
+                mistakes: stateSnapshot.mistakes,
+                falseStarted: stateSnapshot.falseStarted,
+                timedOut,
+                inputMode,
+              })
+            : await apiClient.finishCustomChallenge({
+                raceId: session.customSession.raceId,
+                keyLog: stateSnapshot.keyLog,
+                mistakes: stateSnapshot.mistakes,
+                falseStarted: stateSnapshot.falseStarted,
+                timedOut,
+                inputMode,
+                deferHostLock: session.customSession.isHostSetup,
+              });
           soundEngine.playFinish(audioProfile);
         triggerHaptic('finish', hapticsEnabledRef.current);
           onDismissHint();
@@ -1508,16 +1525,8 @@ function ArenaRoundRunner({
         setSubmitting(true);
         setSubmitError(null);
         try {
-          if (session.mode === 'record' && completed && elapsed !== null) {
-            await apiClient.saveRoomGhost({
-              code: session.code,
-              timeMs: elapsed,
-              keyLog: stateSnapshot.keyLog,
-              letterCount: stateSnapshot.sequence.length,
-            });
-          }
           soundEngine.playFinish(audioProfile);
-        triggerHaptic('finish', hapticsEnabledRef.current);
+          triggerHaptic('finish', hapticsEnabledRef.current);
           onDismissHint();
           const won =
             session.mode === 'race' && completed && elapsed !== null && session.friendGhost
@@ -1528,17 +1537,20 @@ function ArenaRoundRunner({
           onFriendGhostComplete?.({
             code: session.code,
             mode: session.mode,
+            sequenceMode: session.sequenceMode,
             friendName: session.friendName,
             friendGhost: session.friendGhost,
             timeMs: completed ? elapsed : null,
             won,
             accuracyPct: acc,
             completed,
+            sequence: [...stateSnapshot.sequence],
+            keyLog: [...stateSnapshot.keyLog],
             taunts: session.taunts,
           });
         } catch (err) {
           setSubmitError(
-            err instanceof Error ? err.message : 'Unable to save friend ghost run. Tap Retry.'
+            err instanceof Error ? err.message : 'Unable to finish friend ghost run. Tap Retry.'
           );
         } finally {
           setSubmitting(false);
@@ -4258,9 +4270,11 @@ function ArenaRoundRunner({
                 <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-extrabold uppercase tracking-wider text-accent">
                   <span>
                     ⚔️{' '}
-                    {session.customSession.isHostSetup
-                      ? 'Set Time to Beat'
-                      : `${session.customSession.hostUsername} Challenges You`}
+                    {session.customSession.isDraftSetup
+                      ? 'Record Your Base Time (Draft · No Quota Used Yet)'
+                      : session.customSession.isHostSetup
+                        ? 'Set Time to Beat'
+                        : `${session.customSession.hostUsername} Challenges You`}
                   </span>
                   <span className="text-ink-3">·</span>
                   <span>{session.customSession.ruleLabel}</span>

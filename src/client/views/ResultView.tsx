@@ -29,9 +29,11 @@ import { formatPlacementLabel, getTierInfo, isPlaced } from '../../shared/elo';
 import { analyzeKeyLogHeatmap } from '../../shared/ghosts';
 import { ALPHABET } from '../../shared/sequences';
 import { pickRandomRespectTaunt } from '../../shared/taunts';
+import { copyTextToClipboard } from '../engine/shareCard';
 import type {
   AudioProfile,
   CupFinishMatchResponse,
+  CustomChallengeRecordedGhost,
   CustomChallengeView,
   FriendTauntConfig,
   GhostRun,
@@ -39,6 +41,7 @@ import type {
   MatchEmote,
   MatchState,
   PlayerProfile,
+  SequenceMode,
   SoloFinishResponse,
   ThemeMode,
   TrollFinishResponse,
@@ -46,6 +49,7 @@ import type {
   TwistFinishResponse,
   TwistStartResponse,
 } from '../../shared/types';
+import { buildFriendRoomSharePayload } from '../../shared/shareLinks';
 import type {
   CustomChallengeFinishPayload,
   CustomChallengeStartPayload,
@@ -145,12 +149,15 @@ export type FriendGhostResultPayload = {
   kind: 'friend-ghost';
   code: string;
   mode: 'race' | 'record';
+  sequenceMode?: SequenceMode | undefined;
   friendName: string;
   friendGhost: GhostRun | null;
   timeMs: number | null;
   won: boolean | null;
   accuracyPct: number;
   completed: boolean;
+  sequence?: string[] | undefined;
+  keyLog?: KeyLogEntry[] | undefined;
   taunts?: FriendTauntConfig | undefined;
   leftEarly?: boolean | undefined;
 };
@@ -175,6 +182,10 @@ type ResultViewProps = {
   onResultPostedToday?: (() => void) | undefined;
   onRematchReady?: ((newMatch: MatchState) => void) | undefined;
   onOpenCustomChallenge?: ((view: CustomChallengeView) => void) | undefined;
+  sessionBestDraftGhost?: CustomChallengeRecordedGhost | null | undefined;
+  onConfirmDraftGhost?: ((ghost: CustomChallengeRecordedGhost) => void) | undefined;
+  onConfirmExistingHostGhost?: ((challengeId: string, ghost: CustomChallengeRecordedGhost) => Promise<void> | void) | undefined;
+  onBackToDraftForm?: (() => void) | undefined;
   onPlayAgain: () => void;
   onNextOpponent?: (() => void) | undefined;
   onOpenBoards: () => void;
@@ -464,6 +475,10 @@ export function ResultView({
   activeBeatChallenge,
   onRematchReady,
   onOpenCustomChallenge,
+  sessionBestDraftGhost,
+  onConfirmDraftGhost,
+  onConfirmExistingHostGhost,
+  onBackToDraftForm,
   onPlayAgain,
   onNextOpponent,
   onOpenBoards,
@@ -473,6 +488,9 @@ export function ResultView({
   const [copyingCard, setCopyingCard] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [sharePreviewUrl, setSharePreviewUrl] = useState<string | null>(null);
+  const [lockingHostGhost, setLockingHostGhost] = useState(false);
+  const [friendGhostSavedMs, setFriendGhostSavedMs] = useState<number | null>(null);
+  const [savingFriendGhost, setSavingFriendGhost] = useState(false);
 
   useEffect(() => {
     if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
@@ -647,7 +665,7 @@ export function ResultView({
           ? Boolean(result.data.hostReclaimedCrown || result.data.passed)
           : result.data.beatHost;
       const sting = audioProfile === 'mute' ? null : won ? 'win' : 'lose';
-      const taunts = result.customSession.taunts ?? result.data.view.challenge.taunts;
+      const taunts = result.customSession.taunts ?? result.data.view?.challenge.taunts;
       if (result.data.isHostReplay) {
         if (result.data.hostReclaimedCrown) {
           soundEngine.playCrowdCheer(audioProfile);
@@ -1810,7 +1828,8 @@ export function ResultView({
 
   if (result.kind === 'custom-challenge') {
     const { data, customSession } = result;
-    const hostTime = customSession.hostTimeMs ?? data.view.challenge.hostTimeMs;
+    const challengeView = data.view;
+    const hostTime = customSession.hostTimeMs ?? challengeView?.challenge.hostTimeMs ?? null;
     const beatHostFasterMs =
       !data.isHostSetup &&
       !data.isHostReplay &&
@@ -1825,6 +1844,12 @@ export function ResultView({
     const beatHostLine = beatHostFasterLabel
       ? `I beat ${customSession.hostUsername}'s challenge by ${beatHostFasterLabel}`
       : null;
+    const proposedGhost = data.proposedHostGhost;
+    const showBestDraftAlt = Boolean(
+      data.isDraftSetup &&
+        sessionBestDraftGhost &&
+        (!proposedGhost || sessionBestDraftGhost.timeMs < proposedGhost.timeMs)
+    );
 
     const customImageSpec = {
       resultKey: `custom-result:${customSession.challengeId}:${data.timeMs ?? 'dnf'}:${data.beatHost ? 1 : 0}:${data.hostReclaimedCrown ? 1 : 0}`,
@@ -1840,13 +1865,14 @@ export function ResultView({
           : 'TIME UP',
       subheadline: data.isHostSetup
         ? data.passed
-          ? `Host time locked by ${customSession.hostUsername}`
+          ? `Base time preview by ${customSession.hostUsername}`
           : 'Attempt incomplete'
         : data.isHostReplay
           ? data.hostReclaimedCrown
             ? 'Host took the crown back!'
-            : data.view.challenge.hostTimeMs !== null
-              ? `Your best target: ${formatMs(data.view.challenge.hostTimeMs)}`
+            : challengeView?.challenge.hostTimeMs !== null &&
+                challengeView?.challenge.hostTimeMs !== undefined
+              ? `Your best target: ${formatMs(challengeView.challenge.hostTimeMs)}`
               : 'Challenge replay'
           : beatHostLine
             ? beatHostLine
@@ -1870,7 +1896,7 @@ export function ResultView({
         : `AtoZ 1v1 · ${customSession.ruleLabel} Custom Challenge${
             data.completed && data.timeMs !== null ? ` · ${formatMs(data.timeMs)}` : ''
           }`,
-      postUrl: data.view.challenge.postUrl ?? todayPostUrl,
+      postUrl: challengeView?.challenge.postUrl ?? todayPostUrl,
     };
     return (
       <div className="mx-auto flex min-h-dvh w-full max-w-md items-center justify-center p-3 sm:p-5">
@@ -1925,7 +1951,8 @@ export function ResultView({
 
             <div className="space-y-1">
               <div className="font-mono text-xs font-extrabold uppercase tracking-wider text-accent">
-                ⚔️ {customSession.ruleLabel} · Custom Challenge
+                ⚔️ {customSession.ruleLabel} ·{' '}
+                {data.isDraftSetup ? 'Draft Base Time' : 'Custom Challenge'}
               </div>
               <div
                 className={`font-mono text-4xl font-extrabold tracking-tight ${
@@ -1943,32 +1970,103 @@ export function ResultView({
               <div className="text-xs font-semibold text-ink-2">
                 {result.leftEarly
                   ? `Left early at ${data.reachedIndex} / ${data.totalLetters} letters — tap Play again to retry`
-                  : data.isHostSetup
-                  ? data.passed
-                    ? 'Time locked! Publish & share your challenge below.'
-                    : 'You must complete within the limit to open the challenge.'
-                  : data.isHostReplay
-                    ? data.hostReclaimedCrown
-                      ? `New host best locked at ${data.timeMs !== null ? formatMs(data.timeMs) : '—'}`
-                      : data.view.hostBeatenByUsername && data.view.hostBeatenByTimeMs !== null
-                        ? `Leader to beat: ${data.view.hostBeatenByUsername} (${formatMs(data.view.hostBeatenByTimeMs)})`
-                        : 'Your best host time stays #1.'
-                    : data.beatHost
-                      ? `${formatMs(data.timeMs ?? 0)} vs ${
-                          hostTime !== null ? formatMs(hostTime) : '—'
-                        }${beatHostFasterLabel ? ` · ${beatHostFasterLabel} faster!` : ''}`
-                      : `Target to beat: ${hostTime !== null ? formatMs(hostTime) : '—'}`}
+                  : data.isDraftSetup
+                    ? data.passed && data.timeMs !== null
+                      ? `Base time preview (${data.accuracyPct}% acc · 0 quota used yet). Satisfied with this run, or try for faster?`
+                      : `Finish within ${formatLimitSeconds(customSession.limitMs)} to set your base ghost, or go back to Create Challenge.`
+                    : data.isHostSetup
+                      ? data.passed
+                        ? 'Preview run complete — lock this time as your challenge ghost below, or play again to go faster.'
+                        : 'Finish within the time limit to set your challenge ghost.'
+                      : data.isHostReplay
+                        ? data.hostReclaimedCrown
+                          ? `New host best locked at ${data.timeMs !== null ? formatMs(data.timeMs) : '—'}`
+                          : challengeView?.hostBeatenByUsername &&
+                              challengeView.hostBeatenByTimeMs !== null
+                            ? `Leader to beat: ${challengeView.hostBeatenByUsername} (${formatMs(challengeView.hostBeatenByTimeMs)})`
+                            : 'Your best host time stays #1.'
+                        : data.beatHost
+                          ? `${formatMs(data.timeMs ?? 0)} vs ${
+                              hostTime !== null ? formatMs(hostTime) : '—'
+                            }${beatHostFasterLabel ? ` · ${beatHostFasterLabel} faster!` : ''}`
+                          : `Target to beat: ${hostTime !== null ? formatMs(hostTime) : '—'}`}
               </div>
             </div>
 
+            {data.isDraftSetup && (
+              <div className="space-y-2">
+                {data.passed && proposedGhost && onConfirmDraftGhost && (
+                  <button
+                    type="button"
+                    onClick={() => onConfirmDraftGhost(proposedGhost)}
+                    className="btn btn-primary btn-lg w-full"
+                    data-testid="confirm-draft-ghost-btn"
+                  >
+                    <Check className="h-4 w-4" />
+                    Use {formatMs(proposedGhost.timeMs)} as Base Ghost &amp; Continue
+                  </button>
+                )}
+                {showBestDraftAlt && sessionBestDraftGhost && onConfirmDraftGhost && (
+                  <button
+                    type="button"
+                    onClick={() => onConfirmDraftGhost(sessionBestDraftGhost)}
+                    className="btn btn-secondary w-full text-xs"
+                    data-testid="use-best-draft-ghost-btn"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-accent" />
+                    Use Faster Session Best ({formatMs(sessionBestDraftGhost.timeMs)})
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!data.isDraftSetup &&
+              data.isHostSetup &&
+              data.passed &&
+              proposedGhost &&
+              onConfirmExistingHostGhost && (
+                <button
+                  type="button"
+                  disabled={lockingHostGhost}
+                  onClick={() => {
+                    setLockingHostGhost(true);
+                    void Promise.resolve(
+                      onConfirmExistingHostGhost(customSession.challengeId, proposedGhost)
+                    ).finally(() => setLockingHostGhost(false));
+                  }}
+                  className="btn btn-primary btn-lg w-full"
+                  data-testid="confirm-existing-host-ghost-btn"
+                >
+                  <Check className="h-4 w-4" />
+                  {lockingHostGhost
+                    ? 'Opening Challenge...'
+                    : `Lock ${formatMs(proposedGhost.timeMs)} Ghost & Open Challenge`}
+                </button>
+              )}
+
             <ResultPlayBox
               onPlayAgain={onPlayAgain}
-              onSecondaryAction={onOpenCustomChallenge ? () => onOpenCustomChallenge(data.view) : undefined}
-              secondaryLabel={data.isHostSetup && data.passed ? 'Open & Share' : 'Standings'}
+              playLabel={
+                data.isHostSetup && data.passed ? 'Play again (faster)' : 'Play again'
+              }
+              onSecondaryAction={
+                data.isDraftSetup
+                  ? onBackToDraftForm
+                  : onOpenCustomChallenge && challengeView
+                    ? () => onOpenCustomChallenge(challengeView)
+                    : undefined
+              }
+              secondaryLabel={
+                data.isDraftSetup
+                  ? 'Back to Form'
+                  : data.isHostSetup && data.passed
+                    ? 'Open Challenge'
+                    : 'Standings'
+              }
               onBackHome={onBackHome}
             />
 
-            <ResultShareBox spec={customImageSpec} />
+            {!data.isDraftSetup && challengeView && <ResultShareBox spec={customImageSpec} />}
           </div>
         </div>
       </div>
@@ -1976,9 +2074,21 @@ export function ResultView({
   }
 
   if (result.kind === 'friend-ghost') {
+    const canConfirmSaveFriendGhost =
+      result.mode === 'record' &&
+      !result.leftEarly &&
+      result.completed &&
+      result.timeMs !== null &&
+      Array.isArray(result.keyLog) &&
+      friendGhostSavedMs === null;
     const friendGhostImageSpec = {
       resultKey: `friend-ghost:${result.code}:${result.mode}:${result.timeMs ?? 'dnf'}`,
-      badge: result.mode === 'record' ? '🤝 Friend Ghost Saved' : `🤝 Ghost 1v1 vs ${result.friendName}`,
+      badge:
+        result.mode === 'record'
+          ? friendGhostSavedMs !== null
+            ? '🤝 Friend Ghost Saved'
+            : '🤝 Friend Ghost Preview'
+          : `🤝 Ghost 1v1 vs ${result.friendName}`,
       headline: result.completed && result.timeMs !== null ? formatMs(result.timeMs) : 'TIME UP',
       subheadline:
         result.mode === 'record'
@@ -2007,7 +2117,12 @@ export function ResultView({
           <div className="glass-chamber dot-matrix space-y-4 p-5 text-center sm:p-6">
             <div className="space-y-1">
               <div className="font-mono text-xs font-extrabold uppercase tracking-wider text-accent">
-                🤝 {result.mode === 'record' ? 'Friend Ghost Saved' : `Ghost 1v1 vs ${result.friendName}`}
+                🤝{' '}
+                {result.mode === 'record'
+                  ? friendGhostSavedMs !== null
+                    ? 'Friend Ghost Saved'
+                    : 'Friend Ghost Preview'
+                  : `Ghost 1v1 vs ${result.friendName}`}
               </div>
               <div className="font-mono text-4xl font-extrabold tracking-tight text-ink">
                 {result.leftEarly
@@ -2020,22 +2135,96 @@ export function ResultView({
                 {result.leftEarly
                   ? `Left early — tap Play again for another shot${result.friendName && result.friendName !== 'Friend' ? ` vs ${result.friendName}` : ''}.`
                   : result.mode === 'record'
-                  ? result.completed
-                    ? `Saved on Room ${result.code}! Share the room link so ${result.friendName === 'Friend' ? 'your friend' : result.friendName} can race it anytime.`
-                    : 'Finish A–Z within 30s to save your ghost for your friend.'
-                  : result.won
-                    ? `You beat ${result.friendName}'s ghost (${
-                        result.friendGhost ? formatMs(result.friendGhost.totalMs) : '—'
-                      })!`
-                    : `${result.friendName}'s ghost ran ${
-                        result.friendGhost ? formatMs(result.friendGhost.totalMs) : '—'
-                      }.`}
+                    ? result.completed && result.timeMs !== null
+                      ? friendGhostSavedMs !== null
+                        ? `Saved ${formatMs(friendGhostSavedMs)} on Room ${result.code}! Share the invite link so ${result.friendName === 'Friend' ? 'your friend' : result.friendName} can race it anytime.`
+                        : `Preview run (${result.accuracyPct}% acc) for Room ${result.code} — save this ghost when satisfied, or play again to go faster.`
+                      : 'Finish A–Z within 30s to save your ghost for your friend.'
+                    : result.won
+                      ? `You beat ${result.friendName}'s ghost (${
+                          result.friendGhost ? formatMs(result.friendGhost.totalMs) : '—'
+                        })!`
+                      : `${result.friendName}'s ghost ran ${
+                          result.friendGhost ? formatMs(result.friendGhost.totalMs) : '—'
+                        }.`}
               </div>
             </div>
 
-            <ResultPlayBox onPlayAgain={onPlayAgain} onBackHome={onBackHome} />
+            {canConfirmSaveFriendGhost && result.timeMs !== null && result.keyLog && (
+              <button
+                type="button"
+                disabled={savingFriendGhost}
+                onClick={() => {
+                  const t = result.timeMs!;
+                  const log = result.keyLog!;
+                  const len = result.sequence?.length ?? 26;
+                  setSavingFriendGhost(true);
+                  void apiClient
+                    .saveRoomGhost({
+                      code: result.code,
+                      timeMs: t,
+                      keyLog: log,
+                      letterCount: len,
+                    })
+                    .then(() => {
+                      setFriendGhostSavedMs(t);
+                      showToast({
+                        appearance: 'success',
+                        text: `Saved ${formatMs(t)} ghost on Room ${result.code}!`,
+                      });
+                    })
+                    .catch((err) => {
+                      showToast(
+                        err instanceof Error ? err.message : 'Unable to save friend ghost.'
+                      );
+                    })
+                    .finally(() => setSavingFriendGhost(false));
+                }}
+                className="btn btn-primary btn-lg w-full"
+                data-testid="save-friend-ghost-btn"
+              >
+                <Check className="h-4 w-4" />
+                {savingFriendGhost
+                  ? 'Saving Ghost...'
+                  : `Save ${formatMs(result.timeMs)} Ghost for Room ${result.code}`}
+              </button>
+            )}
 
-            <ResultShareBox spec={friendGhostImageSpec} />
+            {result.mode === 'record' && friendGhostSavedMs !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  const share = buildFriendRoomSharePayload({
+                    code: result.code,
+                    todayPostUrl,
+                  });
+                  void copyTextToClipboard(share.copyLink);
+                  showToast({
+                    appearance: 'success',
+                    text: `Room ${result.code} invite link copied!`,
+                  });
+                }}
+                className="btn btn-secondary w-full"
+                data-testid="copy-saved-friend-ghost-link"
+              >
+                <Link2 className="h-4 w-4" />
+                Copy Friend Invite Link ({result.code})
+              </button>
+            )}
+
+            <ResultPlayBox
+              onPlayAgain={onPlayAgain}
+              playLabel={
+                result.mode === 'record' && result.completed
+                  ? 'Play again (try faster)'
+                  : 'Play again'
+              }
+              onBackHome={onBackHome}
+            />
+
+            {(result.mode === 'race' || friendGhostSavedMs !== null) && (
+              <ResultShareBox spec={friendGhostImageSpec} />
+            )}
           </div>
         </div>
       </div>

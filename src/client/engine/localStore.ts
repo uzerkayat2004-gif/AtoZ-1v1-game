@@ -42,7 +42,9 @@ import {
 import {
   buildCustomChallengeView,
   CUSTOM_CHALLENGE_DAILY_LIMIT,
-  formatCustomChallengeTitle,
+  evaluateCustomChallengeEditImpact,
+  evaluateCustomChallengeKeyLog,
+  getCustomChallengeJoinedCount,
   getCustomChallengeRule,
   getCustomChallengeSequence,
   validateCustomChallengeDescription,
@@ -121,6 +123,7 @@ import type {
   CustomChallengeDurationUnit,
   CustomChallengeEntry,
   CustomChallengeMode,
+  CustomChallengeRecordedGhost,
   CustomChallengeRuleId,
   CustomChallengeView,
   DuelDailyStatus,
@@ -146,6 +149,7 @@ import type {
   RaceStartResponse,
   RankedStanding,
   RankingScope,
+  RecentMatchEntry,
   RoundSubmission,
   SequenceMode,
   SeriesFormat,
@@ -232,6 +236,7 @@ type LocalPersistedState = {
   trollByDay: Record<string, { timeMs: number; beatGremlin: boolean }>;
   pbGhostsByRule: Record<string, UserRulePbGhost>;
   customChallenges: Record<string, CustomChallenge>;
+  friendRooms?: Record<string, FriendRoom>;
   cupByDay: Record<string, LocalCupDayState>;
   sharedByDay: Record<string, boolean>;
   totalWinsTodayByDay: Record<string, number>;
@@ -297,11 +302,25 @@ type ActiveCustomRace = {
   startedAt: number | null;
 };
 
+type ActiveDraftGhostRace = {
+  raceId: string;
+  ruleId: CustomChallengeRuleId;
+  sequence: string[];
+  limitMs: number;
+  clickOnly: boolean;
+  suddenDeath: boolean;
+  blackoutImmediate: boolean;
+  mirrored: boolean;
+  hostUsername: string;
+  startedAt: number | null;
+};
+
 const memoryFallbackStorage = new Map<string, string>();
 const activeSoloRaces = new Map<string, ActiveSoloRace>();
 const activeTwistRaces = new Map<string, ActiveTwistRace>();
 const activeTrollRaces = new Map<string, ActiveTrollRace>();
 const activeCustomRaces = new Map<string, ActiveCustomRace>();
+const activeDraftGhostRaces = new Map<string, ActiveDraftGhostRace>();
 const inflightFinishRaces = new Set<string>();
 const consumedLocalFinishRaceIds = new Set<string>();
 const activeDojoSessions = new Map<string, BotDojoSession>();
@@ -482,6 +501,7 @@ function loadPersistedState(): LocalPersistedState {
           trollByDay: parsed.trollByDay ?? {},
           pbGhostsByRule: parsed.pbGhostsByRule ?? {},
           customChallenges: parsed.customChallenges ?? {},
+          friendRooms: parsed.friendRooms ?? {},
           cupByDay: parsed.cupByDay ?? {},
           sharedByDay: parsed.sharedByDay ?? {},
           totalWinsTodayByDay: parsed.totalWinsTodayByDay ?? {},
@@ -506,6 +526,7 @@ function loadPersistedState(): LocalPersistedState {
     trollByDay: {},
     pbGhostsByRule: {},
     customChallenges: {},
+    friendRooms: {},
     cupByDay: {},
     sharedByDay: {},
     totalWinsTodayByDay: {},
@@ -648,6 +669,119 @@ function accumulateLetterStats(
       count: existing.count + 1,
     };
   }
+}
+
+function recordModePb(
+  profile: PlayerProfile,
+  key: string,
+  label: string,
+  timeMs: number | null,
+  dayKey: string
+): void {
+  if (timeMs === null || !Number.isFinite(timeMs) || timeMs <= 0) return;
+  const rounded = Math.round(timeMs);
+  const map = { ...(profile.modePbs ?? {}) };
+  const prev = map[key];
+  if (!prev || rounded < prev.timeMs) {
+    map[key] = { label, timeMs: rounded, setAtDayKey: dayKey };
+    profile.modePbs = map;
+  }
+}
+
+function recordRecentMatch(profile: PlayerProfile, entry: RecentMatchEntry): void {
+  const existing = (profile.recentMatches ?? []).filter((m) => m.id !== entry.id);
+  profile.recentMatches = [entry, ...existing].slice(0, 20);
+}
+
+function recordEloProgress(
+  profile: PlayerProfile,
+  dayKey: string,
+  eloDelta: number,
+  afterElo: number
+): void {
+  if (profile.eloDeltaDayKey === dayKey) {
+    profile.eloDeltaToday = (profile.eloDeltaToday ?? 0) + eloDelta;
+  } else {
+    profile.eloDeltaDayKey = dayKey;
+    profile.eloDeltaToday = eloDelta;
+  }
+  const hist = [...(profile.eloHistory ?? [])];
+  const existingIdx = hist.findIndex((p) => p.dayKey === dayKey);
+  if (existingIdx >= 0) {
+    hist[existingIdx] = { dayKey, elo: afterElo };
+  } else {
+    hist.push({ dayKey, elo: afterElo });
+  }
+  profile.eloHistory = hist.slice(-14);
+}
+
+function getRemainingCustomQuota(
+  state: LocalPersistedState,
+  dayKey: string = getUtcDayKey()
+): number {
+  const used = Object.values(state.customChallenges).filter(
+    (c) =>
+      c.hostUserId === state.profile.userId &&
+      c.dayKey === dayKey &&
+      c.quotaCounted !== false
+  ).length;
+  return Math.max(0, CUSTOM_CHALLENGE_DAILY_LIMIT - used);
+}
+
+function awardDailyGrandSlam(state: LocalPersistedState, dayKey: string): void {
+  awardGrandSlamIfComplete(
+    state.profile,
+    dayKey,
+    Boolean(
+      state.soloDailyByDay[dayKey] &&
+        state.duelDailyWinsByDay[dayKey] &&
+        state.twistByDay[dayKey] &&
+        state.trollByDay[dayKey]
+    )
+  );
+}
+
+const CUSTOM_PB_ALIAS_KEYS: Record<string, readonly string[]> = {
+  'custom:classic': ['custom:classic', 'solo:classic-sprint', 'solo:beat-the-clock'],
+  'custom:reverse': ['custom:reverse', 'solo:reverse', 'twist:reverse'],
+  'custom:skip': ['custom:skip', 'solo:every-other', 'twist:skip'],
+  'custom:vowel-free': ['custom:vowel-free', 'twist:vowel-free'],
+  'custom:blackout': ['custom:blackout', 'twist:blackout'],
+  'custom:mirror': ['custom:mirror', 'twist:mirror'],
+  'custom:sudden-death': ['custom:sudden-death', 'solo:no-mistakes', 'twist:sudden-death'],
+};
+
+function resolveBestPbGhostForRule(
+  state: LocalPersistedState,
+  ruleId: string
+): UserRulePbGhost | null {
+  const candidates: UserRulePbGhost[] = [];
+  const keys = CUSTOM_PB_ALIAS_KEYS[ruleId] ?? [ruleId];
+  for (const key of keys) {
+    const rec = state.pbGhostsByRule[key];
+    if (rec && rec.timeMs > 0 && rec.offsetsMs.length > 0) {
+      candidates.push(rec);
+    }
+  }
+  if (
+    (ruleId === 'custom:classic' || ruleId === 'solo:classic-sprint') &&
+    state.profile.sprintPbMs &&
+    state.profile.pbOffsetsMs &&
+    state.profile.pbOffsetsMs.length === GAME_CONFIG.alphabetLength
+  ) {
+    candidates.push({
+      userId: state.profile.userId,
+      username: state.profile.username,
+      avatarUrl: null,
+      ruleId,
+      timeMs: state.profile.sprintPbMs,
+      offsetsMs: state.profile.pbOffsetsMs,
+      updatedAt: Date.now(),
+    });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.timeMs - b.timeMs);
+  return { ...candidates[0]!, ruleId };
 }
 
 type NormalizedKeyLogResult = {
@@ -1371,7 +1505,7 @@ export const localStore = {
         ? buildCustomChallengeView({
             challenge: customChallenge,
             viewerUserId: state.profile.userId,
-            remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
+            remainingDailyQuota: getRemainingCustomQuota(state, todayKey),
             nowMs: Date.now(),
           })
         : null,
@@ -1577,6 +1711,7 @@ export const localStore = {
           state.profile.pbOffsetsMs = offsets;
           isNewPb = true;
         }
+        recordModePb(state.profile, 'sprint:classic', 'Sprint · Classic A→Z', timeMs, dayKey);
       } else {
         const existing = state.soloDailyByDay[dayKey];
         if (!existing || timeMs < existing.bestMs) {
@@ -1588,6 +1723,14 @@ export const localStore = {
           improvedToday = true;
           isNewPb = !existing || timeMs < existing.bestMs;
         }
+        const soloSpec = getDailyMetadata(dayKey).solo;
+        recordModePb(
+          state.profile,
+          `solo:${race?.ruleId ?? soloSpec.ruleId}`,
+          `Solo · ${race?.challengeName ?? soloSpec.name}`,
+          timeMs,
+          dayKey
+        );
         const sprintCandidateMs =
           sequence.length === GAME_CONFIG.alphabetLength
             ? timeMs
@@ -1602,17 +1745,18 @@ export const localStore = {
           }
         }
         advanceDailyStreakWithFreeze(state.profile, dayKey);
-        awardGrandSlamIfComplete(
-          state.profile,
-          dayKey,
-          Boolean(
-            state.soloDailyByDay[dayKey] &&
-              state.duelDailyWinsByDay[dayKey] &&
-              state.twistByDay[dayKey] &&
-              state.trollByDay[dayKey]
-          )
-        );
+        awardDailyGrandSlam(state, dayKey);
       }
+
+      recordRecentMatch(state.profile, {
+        id: body.raceId,
+        mode: body.mode === 'sprint' ? 'Sprint' : 'Daily Solo',
+        ruleName: race?.challengeName,
+        result: 'done',
+        timeMs,
+        dayKey,
+        atMs: Date.now(),
+      });
 
       if (race?.ruleId) {
         const prevRulePb = state.pbGhostsByRule[race.ruleId];
@@ -1772,6 +1916,14 @@ export const localStore = {
       taunts: body.taunts,
     };
     localFriendRooms.set(code, room);
+    const storedRooms = { ...(state.friendRooms ?? {}), [code]: room };
+    const prunedKeys = Object.keys(storedRooms).slice(-20);
+    const nextFriendRooms: Record<string, FriendRoom> = {};
+    for (const k of prunedKeys) {
+      if (storedRooms[k]) nextFriendRooms[k] = storedRooms[k]!;
+    }
+    state.friendRooms = nextFriendRooms;
+    savePersistedState(state);
     return room;
   },
 
@@ -1779,20 +1931,21 @@ export const localStore = {
     code: string
   ): Promise<{ room: FriendRoom | null; match: MatchState | null }> {
     const clean = normalizeChallengeJoinCode(code);
-    const room = localFriendRooms.get(clean) ?? null;
+    const persistedRoom = loadPersistedState().friendRooms?.[clean] ?? null;
+    const room = localFriendRooms.get(clean) ?? persistedRoom;
     const match = room?.matchId ? (activeMatches.get(room.matchId) ?? null) : null;
     return { room, match: match ? cloneMatchSnapshot(match) : null };
   },
 
   async joinRoom(code: string): Promise<{ match: MatchState }> {
     const clean = normalizeChallengeJoinCode(code);
-    const room = localFriendRooms.get(clean);
+    const state = loadPersistedState();
+    const room = localFriendRooms.get(clean) ?? state.friendRooms?.[clean];
     if (!room) {
       throw new Error(
         `Room ${clean || '(empty)'} is offline. Online Friend Duel sync is enabled once the multiplayer server connects.`
       );
     }
-    const state = loadPersistedState();
     const match = buildBotMatchVsPlayer({
       state,
       dayKey: getUtcDayKey(),
@@ -1960,21 +2113,19 @@ export const localStore = {
         const bestSelfTimeMs = selfTimes.length > 0 ? Math.min(...selfTimes) : null;
         if (bestSelfTimeMs !== null) {
           state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), bestSelfTimeMs];
+          recordModePb(
+            state.profile,
+            `duel:${match.sequenceMode}`,
+            `1v1 · ${match.sequenceMode}`,
+            bestSelfTimeMs,
+            match.dayKey
+          );
         }
         advanceDailyStreakWithFreeze(state.profile, match.dayKey);
         if (match.winnerUserId === selfId) {
           state.duelDailyWinsByDay[match.dayKey] = true;
           recordLocalHumanWin(state, match.dayKey);
-          awardGrandSlamIfComplete(
-            state.profile,
-            match.dayKey,
-            Boolean(
-              state.soloDailyByDay[match.dayKey] &&
-                state.duelDailyWinsByDay[match.dayKey] &&
-                state.twistByDay[match.dayKey] &&
-                state.trollByDay[match.dayKey]
-            )
-          );
+          awardDailyGrandSlam(state, match.dayKey);
           if (bestSelfTimeMs !== null) {
             const prevDuel = state.duelDailyByDay[match.dayKey];
             if (!prevDuel || bestSelfTimeMs < prevDuel.bestMs) {
@@ -1985,11 +2136,21 @@ export const localStore = {
             }
           }
         }
+        recordRecentMatch(state.profile, {
+          id: match.matchId,
+          mode: 'Daily 1v1',
+          result: match.winnerUserId === selfId ? 'win' : 'loss',
+          timeMs: bestSelfTimeMs,
+          opponent: opp.username,
+          dayKey: match.dayKey,
+          atMs: Date.now(),
+        });
       }
       if (match.mode === 'ranked' && !match.unrankedBotFallback) {
         const selfWonMatch = match.winnerUserId === selfId;
+        const beforeRating = state.profile.rating;
         const eloCalc = calculateRankedEloOutcome({
-          playerElo: state.profile.rating,
+          playerElo: beforeRating,
           opponentElo: opp.rating,
           won: selfWonMatch,
           matchesPlayed: state.profile.rankedWins + state.profile.rankedLosses,
@@ -1997,7 +2158,14 @@ export const localStore = {
           currentWinStreak: state.profile.rankedWinStreak,
           isBot: opp.isBot,
         });
-        state.profile.rating = Math.max(100, eloCalc.afterElo);
+        const afterRating = Math.max(100, eloCalc.afterElo);
+        const eloDelta = afterRating - beforeRating;
+        state.profile.rating = afterRating;
+        recordEloProgress(state.profile, match.dayKey, eloDelta, afterRating);
+        const selfTimes = match.roundHistory
+          .map((rh) => rh.players[selfId]?.validTimeMs)
+          .filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0);
+        const bestSelfTimeMs = selfTimes.length > 0 ? Math.min(...selfTimes) : null;
         if (selfWonMatch) {
           state.profile.rankedWins += 1;
           state.profile.rankedWinStreak += 1;
@@ -2011,6 +2179,16 @@ export const localStore = {
           state.profile.rankedWinStreak = 0;
         }
         state.profile.lastRankedAt = Date.now();
+        recordRecentMatch(state.profile, {
+          id: match.matchId,
+          mode: 'Ranked 1v1',
+          result: selfWonMatch ? 'win' : 'loss',
+          timeMs: bestSelfTimeMs,
+          opponent: opp.username,
+          eloDelta,
+          dayKey: match.dayKey,
+          atMs: Date.now(),
+        });
       }
       savePersistedState(state);
     } else {
@@ -2496,6 +2674,20 @@ export const localStore = {
       canWatch: true,
     };
 
+    const cupBestMs = (session.roundResults ?? [])
+      .map((rr) => rr.playerTimeMs)
+      .filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0)
+      .sort((a, b) => a - b)[0] ?? null;
+    recordRecentMatch(state.profile, {
+      id: body.matchId,
+      mode: 'Daily Cup',
+      ruleName: session.match.roundLabel,
+      result: matchWon ? 'win' : 'loss',
+      timeMs: cupBestMs,
+      opponent: session.opponent.username,
+      dayKey: body.dayKey,
+      atMs: Date.now(),
+    });
     if (matchWon) {
       recordLocalHumanWin(state, body.dayKey);
     }
@@ -2875,11 +3067,27 @@ export const localStore = {
       });
 
     if (passed && timeMs !== null && !isPractice) {
+      const offsets = extractOffsetsFromKeyLog(body.keyLog);
+      accumulateLetterStats(state.profile, seq, body.keyLog);
+      state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), timeMs];
       const prev = state.twistByDay[dk];
       if (!prev || timeMs < prev.timeMs) {
         state.twistByDay[dk] = {
           timeMs,
           beatBoss: Boolean(prev?.beatBoss || beatBoss),
+        };
+      }
+      recordModePb(state.profile, `twist:${twist.id}`, `Twist · ${twist.name}`, timeMs, dk);
+      const prevRulePb = state.pbGhostsByRule[race?.ruleId ?? `twist:${twist.id}`];
+      if (!prevRulePb || timeMs < prevRulePb.timeMs) {
+        state.pbGhostsByRule[race?.ruleId ?? `twist:${twist.id}`] = {
+          userId: state.profile.userId,
+          username: state.profile.username,
+          avatarUrl: null,
+          ruleId: race?.ruleId ?? `twist:${twist.id}`,
+          timeMs,
+          offsetsMs: offsets,
+          updatedAt: Date.now(),
         };
       }
       if (state.profile.lastTwistStreakDay !== dk) {
@@ -2892,6 +3100,7 @@ export const localStore = {
         );
         state.profile.lastTwistStreakDay = dk;
       }
+      advanceDailyStreakWithFreeze(state.profile, dk);
       if (beatBoss) {
         state.profile.bossesBeaten = (state.profile.bossesBeaten ?? 0) + 1;
         const badges = new Set(state.profile.bossBadges ?? []);
@@ -2899,6 +3108,17 @@ export const localStore = {
         state.profile.bossBadges = Array.from(badges);
         recordLocalHumanWin(state, dk);
       }
+      awardDailyGrandSlam(state, dk);
+      recordRecentMatch(state.profile, {
+        id: body.raceId,
+        mode: 'Daily Twist',
+        ruleName: twist.name,
+        result: beatBoss ? 'win' : 'done',
+        timeMs,
+        opponent: boss.name,
+        dayKey: dk,
+        atMs: Date.now(),
+      });
       savePersistedState(state);
     }
     if (val.accepted) {
@@ -2943,6 +3163,7 @@ export const localStore = {
     const clean = normalizeChallengeJoinCode(body.code);
     const room =
       localFriendRooms.get(clean) ??
+      state.friendRooms?.[clean] ??
       (await localStore.createRoom({ sequenceMode: 'classic', seriesFormat: 3 }));
     const ghost: GhostRun = {
       userId: state.profile.userId,
@@ -2954,6 +3175,14 @@ export const localStore = {
     };
     room.hostGhost = ghost;
     localFriendRooms.set(room.code, room);
+    const storedRooms = { ...(state.friendRooms ?? {}), [room.code]: room };
+    const prunedKeys = Object.keys(storedRooms).slice(-20);
+    const nextFriendRooms: Record<string, FriendRoom> = {};
+    for (const k of prunedKeys) {
+      if (storedRooms[k]) nextFriendRooms[k] = storedRooms[k]!;
+    }
+    state.friendRooms = nextFriendRooms;
+    savePersistedState(state);
     return { ok: true, room, ghost };
   },
 
@@ -2969,7 +3198,10 @@ export const localStore = {
     taunts?: FriendTauntConfig | undefined;
   }> {
     const clean = body.code ? normalizeChallengeJoinCode(body.code) : '';
-    const room = clean ? localFriendRooms.get(clean) : undefined;
+    const state = loadPersistedState();
+    const room = clean
+      ? (localFriendRooms.get(clean) ?? state.friendRooms?.[clean])
+      : undefined;
     if (room?.hostGhost) {
       return { ghost: room.hostGhost, hasRealGhost: true, taunts: room.taunts };
     }
@@ -2995,7 +3227,8 @@ export const localStore = {
     if (!ruleIds || ruleIds.length === 0) return { ghosts: state.pbGhostsByRule };
     const filtered: Record<string, UserRulePbGhost> = {};
     for (const id of ruleIds) {
-      if (state.pbGhostsByRule[id]) filtered[id] = state.pbGhostsByRule[id]!;
+      const resolved = resolveBestPbGhostForRule(state, id);
+      if (resolved) filtered[id] = resolved;
     }
     return { ghosts: filtered };
   },
@@ -3062,6 +3295,8 @@ export const localStore = {
     const beatGremlin = !isPractice && passed && finalTimeMs !== null && finalTimeMs < targetMs;
 
     if (passed && finalTimeMs !== null && !isPractice) {
+      accumulateLetterStats(state.profile, seq, body.keyLog);
+      state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), finalTimeMs];
       const prev = state.trollByDay[dk];
       if (!prev || finalTimeMs < prev.timeMs) {
         state.trollByDay[dk] = {
@@ -3069,6 +3304,7 @@ export const localStore = {
           beatGremlin: Boolean(prev?.beatGremlin || beatGremlin),
         };
       }
+      recordModePb(state.profile, 'troll:daily', 'Daily Troll', finalTimeMs, dk);
       if (state.profile.lastTrollStreakDay !== dk) {
         state.profile.trollStreak = areConsecutiveDays(state.profile.lastTrollStreakDay, dk)
           ? (state.profile.trollStreak ?? 0) + 1
@@ -3079,11 +3315,22 @@ export const localStore = {
         );
         state.profile.lastTrollStreakDay = dk;
       }
+      advanceDailyStreakWithFreeze(state.profile, dk);
       if (beatGremlin) {
         state.profile.gremlinsSlain = (state.profile.gremlinsSlain ?? 0) + 1;
         state.profile.gremlinBadgeUnlocked = true;
         recordLocalHumanWin(state, dk);
       }
+      awardDailyGrandSlam(state, dk);
+      recordRecentMatch(state.profile, {
+        id: body.raceId,
+        mode: 'Daily Troll',
+        result: beatGremlin ? 'win' : 'done',
+        timeMs: finalTimeMs,
+        opponent: 'The Gremlin',
+        dayKey: dk,
+        atMs: Date.now(),
+      });
       savePersistedState(state);
     }
 
@@ -3122,7 +3369,8 @@ export const localStore = {
   },
 
   async getCustomQuota(): Promise<{ remainingDailyQuota: number }> {
-    return { remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT };
+    const state = loadPersistedState();
+    return { remainingDailyQuota: getRemainingCustomQuota(state) };
   },
 
   async getCustomChallenge(id: string): Promise<{ view: CustomChallengeView }> {
@@ -3133,7 +3381,7 @@ export const localStore = {
       view: buildCustomChallengeView({
         challenge,
         viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
+        remainingDailyQuota: getRemainingCustomQuota(state),
         nowMs: Date.now(),
       }),
     };
@@ -3148,7 +3396,7 @@ export const localStore = {
       view: buildCustomChallengeView({
         challenge,
         viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
+        remainingDailyQuota: getRemainingCustomQuota(state),
         nowMs: Date.now(),
       }),
     };
@@ -3157,6 +3405,7 @@ export const localStore = {
   async getMyChallenges(): Promise<MyChallengesResponse> {
     const state = loadPersistedState();
     const now = Date.now();
+    const remainingQuota = getRemainingCustomQuota(state);
     const active: MyChallengeSummary[] = [];
     const joined: MyChallengeSummary[] = [];
     const finished: MyChallengeSummary[] = [];
@@ -3165,13 +3414,13 @@ export const localStore = {
       const view = buildCustomChallengeView({
         challenge: c,
         viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
+        remainingDailyQuota: remainingQuota,
         nowMs: now,
       });
       const summary: MyChallengeSummary = {
         challengeId: c.id,
         joinCode: c.joinCode ?? '',
-        title: formatCustomChallengeTitle(c.hostUsername, c.ruleLabel),
+        title: view.title,
         ruleLabel: c.ruleLabel,
         mode: c.mode,
         status: c.status,
@@ -3230,10 +3479,18 @@ export const localStore = {
     approveJoiners: boolean;
     usePbGhost?: boolean | undefined;
     skipGhost?: boolean | undefined;
+    recordedGhost?: CustomChallengeRecordedGhost | undefined;
     allowRunAsUser?: boolean | undefined;
     taunts?: FriendTauntConfig | undefined;
   }): Promise<{ view: CustomChallengeView; challengeId: string }> {
     const state = loadPersistedState();
+    const todayKey = getUtcDayKey();
+    if (getRemainingCustomQuota(state, todayKey) <= 0) {
+      throw new Error(
+        `Daily limit reached (${CUSTOM_CHALLENGE_DAILY_LIMIT} custom challenges per UTC day). Editing existing challenges is unlimited.`
+      );
+    }
+
     const spec = getCustomChallengeRule(body.ruleId);
     const titleCheck = validateCustomChallengeTitle(body.customTitle);
     if (!titleCheck.ok) throw new Error(titleCheck.error);
@@ -3264,16 +3521,89 @@ export const localStore = {
     }
     const limitMs = limitSecCheck?.ok ? limitSecCheck.value : spec.limitMs;
 
+    const uid = state.profile.userId;
+    const now = Date.now();
+    let initialHostTimeMs: number | null = null;
+    let initialHostGhost: GhostRun | null = null;
+    const initialEntries: CustomChallengeEntry[] = [];
+
+    const minValidTotalMs = Math.max(
+      200,
+      Math.round((seq.length / GAME_CONFIG.alphabetLength) * ANTI_CHEAT_CONFIG.minValid26Ms)
+    );
+    if (
+      body.recordedGhost &&
+      body.recordedGhost.ruleId === body.ruleId &&
+      body.recordedGhost.limitMs === limitMs &&
+      body.recordedGhost.sequence.join('') === seq.join('') &&
+      body.recordedGhost.offsetsMs.length === seq.length &&
+      body.recordedGhost.timeMs >= minValidTotalMs &&
+      body.recordedGhost.timeMs <= limitMs
+    ) {
+      initialHostTimeMs = Math.round(body.recordedGhost.timeMs);
+      initialHostGhost = {
+        userId: uid,
+        username: state.profile.username,
+        avatarUrl: null,
+        totalMs: initialHostTimeMs,
+        offsetsMs: [...body.recordedGhost.offsetsMs],
+        isOwnPb: true,
+      };
+      initialEntries.push({
+        userId: uid,
+        username: state.profile.username,
+        avatarUrl: null,
+        countryCode: state.profile.countryCode,
+        bestTimeMs: initialHostTimeMs,
+        completed: true,
+        beatHost: false,
+        accuracyPct: body.recordedGhost.accuracyPct,
+        updatedAt: now,
+      });
+    } else if (body.usePbGhost) {
+      const pb = resolveBestPbGhostForRule(state, spec.canonicalRuleId);
+      if (
+        pb &&
+        pb.offsetsMs.length === seq.length &&
+        pb.timeMs >= minValidTotalMs &&
+        pb.timeMs <= limitMs
+      ) {
+        initialHostTimeMs = Math.round(pb.timeMs);
+        initialHostGhost = {
+          userId: uid,
+          username: state.profile.username,
+          avatarUrl: null,
+          totalMs: initialHostTimeMs,
+          offsetsMs: [...pb.offsetsMs],
+          isOwnPb: true,
+        };
+        initialEntries.push({
+          userId: uid,
+          username: state.profile.username,
+          avatarUrl: null,
+          countryCode: state.profile.countryCode,
+          bestTimeMs: initialHostTimeMs,
+          completed: true,
+          beatHost: false,
+          accuracyPct: 100,
+          updatedAt: now,
+        });
+      }
+    }
+
+    const hasInitialGhost = initialHostGhost !== null && initialHostTimeMs !== null;
+    const status: CustomChallenge['status'] =
+      hasInitialGhost || body.skipGhost ? 'open' : 'awaiting-host';
+
     const id = makeUid('custom');
     const joinCode = generateChallengeJoinCode(id);
-    const now = Date.now();
     const challenge: CustomChallenge = {
       id,
       joinCode,
       postId: null,
       postUrl: buildWebInviteLink(joinCode, 'challenge'),
-      dayKey: getUtcDayKey(),
-      hostUserId: state.profile.userId,
+      dayKey: todayKey,
+      hostUserId: uid,
       hostUsername: state.profile.username,
       hostAvatarUrl: null,
       hostCountryCode: state.profile.countryCode,
@@ -3294,14 +3624,15 @@ export const localStore = {
       playerLimit: limitCheck.value,
       durationMs: timeOpenCheck.value.durationMs,
       approveJoiners: body.approveJoiners,
-      status: body.skipGhost ? 'open' : 'awaiting-host',
-      hostTimeMs: null,
-      hostGhost: null,
+      quotaCounted: true,
+      status,
+      hostTimeMs: initialHostTimeMs,
+      hostGhost: initialHostGhost,
       hostLastActiveAt: now,
       liveAutoFellBackToGhost: false,
       participants: {
-        [state.profile.userId]: {
-          userId: state.profile.userId,
+        [uid]: {
+          userId: uid,
           username: state.profile.username,
           avatarUrl: null,
           countryCode: state.profile.countryCode,
@@ -3309,7 +3640,7 @@ export const localStore = {
           requestedAt: now,
         },
       },
-      entries: [],
+      entries: initialEntries,
       createdAt: now,
       expiresAt: timeOpenCheck.value.durationMs ? now + timeOpenCheck.value.durationMs : null,
       closedAt: null,
@@ -3323,8 +3654,251 @@ export const localStore = {
       challengeId: id,
       view: buildCustomChallengeView({
         challenge,
-        viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
+        viewerUserId: uid,
+        remainingDailyQuota: getRemainingCustomQuota(state, todayKey),
+        nowMs: now,
+      }),
+    };
+  },
+
+  async startDraftGhostRun(body: {
+    mode: CustomChallengeMode;
+    ruleId: CustomChallengeRuleId;
+    limitSec?: number | null | undefined;
+    customLetters?: string | undefined;
+    taunts?: FriendTauntConfig | undefined;
+  }): Promise<{
+    raceId: string;
+    challengeId: string;
+    isHostSetup: true;
+    isDraftSetup: true;
+    mode: CustomChallengeMode;
+    ruleId: CustomChallengeRuleId;
+    canonicalRuleId: string;
+    explainerClipId: string;
+    ruleLabel: string;
+    ruleDescription: string;
+    sequence: string[];
+    limitMs: number;
+    clickOnly: boolean;
+    suddenDeath: boolean;
+    blackoutImmediate: boolean;
+    mirrored: boolean;
+    hostUsername: string;
+    hostTimeMs: null;
+    hostGhost: null;
+    taunts?: FriendTauntConfig | undefined;
+  }> {
+    const state = loadPersistedState();
+    if (getRemainingCustomQuota(state) <= 0) {
+      throw new Error(
+        `Daily limit reached (${CUSTOM_CHALLENGE_DAILY_LIMIT} custom challenges per UTC day).`
+      );
+    }
+    const spec = getCustomChallengeRule(body.ruleId);
+    let seq = getCustomChallengeSequence(body.ruleId);
+    if (body.customLetters && body.customLetters.trim().length > 0) {
+      const normalized = validateCustomLetters(body.customLetters, seq);
+      if (!normalized.ok) throw new Error(normalized.error);
+      seq = normalized.value;
+    }
+    const limitSecCheck =
+      body.limitSec !== undefined && body.limitSec !== null
+        ? validateCustomTimeLimitSec(body.limitSec, spec.limitMs)
+        : null;
+    if (limitSecCheck && !limitSecCheck.ok) {
+      throw new Error(limitSecCheck.error);
+    }
+    const limitMs = limitSecCheck?.ok ? limitSecCheck.value : spec.limitMs;
+
+    const raceId = makeUid('cdraft');
+    activeDraftGhostRaces.set(raceId, {
+      raceId,
+      ruleId: body.ruleId,
+      sequence: seq,
+      limitMs,
+      clickOnly: Boolean(spec.clickOnly || spec.mirrored),
+      suddenDeath: spec.suddenDeath,
+      blackoutImmediate: spec.blackoutImmediate,
+      mirrored: spec.mirrored,
+      hostUsername: state.profile.username,
+      startedAt: null,
+    });
+
+    return {
+      raceId,
+      challengeId: `draft:${raceId}`,
+      isHostSetup: true,
+      isDraftSetup: true,
+      mode: body.mode,
+      ruleId: body.ruleId,
+      canonicalRuleId: spec.canonicalRuleId,
+      explainerClipId: spec.explainerClipId,
+      ruleLabel: spec.label,
+      ruleDescription: spec.description,
+      sequence: seq,
+      limitMs,
+      clickOnly: spec.clickOnly,
+      suddenDeath: spec.suddenDeath,
+      blackoutImmediate: spec.blackoutImmediate,
+      mirrored: spec.mirrored,
+      hostUsername: state.profile.username,
+      hostTimeMs: null,
+      hostGhost: null,
+      ...(body.taunts ? { taunts: body.taunts } : {}),
+    };
+  },
+
+  async finishDraftGhostRun(body: {
+    raceId: string;
+    keyLog: KeyLogEntry[];
+    mistakes: number;
+    falseStarted: boolean;
+    timedOut?: boolean;
+    inputMode?: 'keyboard' | 'pointer' | 'mixed';
+  }): Promise<{
+    accepted: boolean;
+    isHostSetup: true;
+    isDraftSetup: true;
+    timeMs: number | null;
+    completed: boolean;
+    passed: boolean;
+    beatHost: false;
+    deadAtLetter: string | null;
+    reachedIndex: number;
+    totalLetters: number;
+    accuracyPct: number;
+    proposedHostGhost?: CustomChallengeRecordedGhost | undefined;
+  }> {
+    if (consumedLocalFinishRaceIds.has(body.raceId)) {
+      throw new Error('Invalid or used draft ghost raceId.');
+    }
+    if (inflightFinishRaces.has(body.raceId)) {
+      throw new Error('Submission already in progress. Please wait.');
+    }
+    inflightFinishRaces.add(body.raceId);
+    try {
+      const race = activeDraftGhostRaces.get(body.raceId);
+      if (!race) throw new Error('Draft ghost run expired.');
+      const spec = getCustomChallengeRule(race.ruleId);
+      const sdEval = evaluateCustomChallengeKeyLog({
+        rule: spec,
+        sequence: race.sequence,
+        keyLog: body.keyLog,
+      });
+      const val = evaluateRunKeyLog({
+        expectedLength: race.sequence.length,
+        keyLog: body.keyLog,
+        clickOnly: race.clickOnly,
+        inputMode: body.inputMode,
+        suddenDeath: race.suddenDeath,
+        falseStarted: body.falseStarted,
+        timedOut: Boolean(body.timedOut),
+        startedAtMs: race.startedAt,
+      });
+      const completed = !sdEval.suddenDeathDied && val.completed;
+      const withinLimit = val.timeMs !== null && val.timeMs <= race.limitMs;
+      const passed = val.accepted && completed && withinLimit;
+      const timeMs = passed ? val.timeMs : null;
+
+      if (val.accepted) {
+        activeDraftGhostRaces.delete(body.raceId);
+        consumedLocalFinishRaceIds.add(body.raceId);
+      }
+
+      const proposedHostGhost: CustomChallengeRecordedGhost | undefined =
+        passed && timeMs !== null
+          ? {
+              ruleId: race.ruleId,
+              limitMs: race.limitMs,
+              sequence: [...race.sequence],
+              timeMs,
+              offsetsMs: extractOffsetsFromKeyLog(body.keyLog),
+              accuracyPct: val.accuracyPct,
+            }
+          : undefined;
+
+      return {
+        accepted: val.accepted,
+        isHostSetup: true,
+        isDraftSetup: true,
+        timeMs,
+        completed,
+        passed,
+        beatHost: false,
+        deadAtLetter: sdEval.deadAtLetter,
+        reachedIndex: val.reachedIndex,
+        totalLetters: race.sequence.length,
+        accuracyPct: val.accuracyPct,
+        ...(proposedHostGhost ? { proposedHostGhost } : {}),
+      };
+    } finally {
+      inflightFinishRaces.delete(body.raceId);
+    }
+  },
+
+  async confirmCustomHostGhost(body: {
+    challengeId: string;
+    ghost: CustomChallengeRecordedGhost;
+  }): Promise<{ view: CustomChallengeView }> {
+    const state = loadPersistedState();
+    const challenge = state.customChallenges[body.challengeId];
+    if (!challenge) throw new Error('Challenge not found.');
+    const uid = state.profile.userId;
+    if (challenge.hostUserId !== uid) {
+      throw new Error('Only the challenge host can lock the base time.');
+    }
+    const now = Date.now();
+    const timeMs = Math.round(body.ghost.timeMs);
+    challenge.status = 'open';
+    challenge.closedAt = null;
+    challenge.hostTimeMs = timeMs;
+    challenge.hostGhost = {
+      userId: uid,
+      username: state.profile.username,
+      avatarUrl: null,
+      totalMs: timeMs,
+      offsetsMs: [...body.ghost.offsetsMs],
+      isOwnPb: true,
+    };
+    challenge.hostLastActiveAt = now;
+
+    const existingIdx = challenge.entries.findIndex((e) => e.userId === uid);
+    const prevEntry = existingIdx >= 0 ? challenge.entries[existingIdx] : undefined;
+    const prevBestLeader = [...challenge.entries]
+      .filter((e) => e.completed && e.bestTimeMs !== null)
+      .sort((a, b) => (a.bestTimeMs ?? Infinity) - (b.bestTimeMs ?? Infinity))[0];
+    if (!prevEntry || prevEntry.bestTimeMs === null || timeMs < prevEntry.bestTimeMs) {
+      const entry: CustomChallengeEntry = {
+        userId: uid,
+        username: state.profile.username,
+        avatarUrl: null,
+        countryCode: state.profile.countryCode,
+        bestTimeMs: timeMs,
+        completed: true,
+        beatHost: false,
+        accuracyPct: body.ghost.accuracyPct,
+        updatedAt: now,
+      };
+      if (existingIdx >= 0) challenge.entries[existingIdx] = entry;
+      else challenge.entries.push(entry);
+    }
+    if (
+      prevBestLeader &&
+      prevBestLeader.userId !== uid &&
+      prevBestLeader.bestTimeMs !== null &&
+      timeMs < prevBestLeader.bestTimeMs
+    ) {
+      challenge.leaderChangedAt = now;
+      challenge.hostReclaimedAt = now;
+    }
+
+    savePersistedState(state);
+    return {
+      view: buildCustomChallengeView({
+        challenge,
+        viewerUserId: uid,
+        remainingDailyQuota: getRemainingCustomQuota(state),
         nowMs: now,
       }),
     };
@@ -3357,28 +3931,127 @@ export const localStore = {
     const state = loadPersistedState();
     const challenge = state.customChallenges[body.challengeId];
     if (!challenge) throw new Error('Challenge not found.');
+    const uid = state.profile.userId;
+    if (challenge.hostUserId !== uid) {
+      throw new Error('Only the host can edit this challenge.');
+    }
+
     const spec = getCustomChallengeRule(body.ruleId);
+    const titleCheck = validateCustomChallengeTitle(body.customTitle);
+    if (!titleCheck.ok) throw new Error(titleCheck.error);
+    const descCheck = validateCustomChallengeDescription(body.customDescription);
+    if (!descCheck.ok) throw new Error(descCheck.error);
+
+    const limitCheck = validateCustomPlayerLimit(body.playerLimit, body.playerNoLimit);
+    if (!limitCheck.ok) throw new Error(limitCheck.error);
+    const joinedCount = getCustomChallengeJoinedCount(challenge);
+    if (limitCheck.value !== null && limitCheck.value < joinedCount) {
+      throw new Error(
+        `Cannot lower max players to ${limitCheck.value} — ${joinedCount} ${joinedCount === 1 ? 'player has' : 'players have'} already joined.`
+      );
+    }
+
+    let nextSeq = getCustomChallengeSequence(body.ruleId);
+    if (body.customLetters && body.customLetters.trim().length > 0) {
+      const normalized = validateCustomLetters(body.customLetters, nextSeq);
+      if (!normalized.ok) throw new Error(normalized.error);
+      nextSeq = normalized.value;
+    }
+
+    const limitSecCheck =
+      body.limitSec !== undefined && body.limitSec !== null
+        ? validateCustomTimeLimitSec(body.limitSec, spec.limitMs)
+        : null;
+    if (limitSecCheck && !limitSecCheck.ok) {
+      throw new Error(limitSecCheck.error);
+    }
+    const nextLimitMs = limitSecCheck?.ok ? limitSecCheck.value : spec.limitMs;
+
+    const now = Date.now();
+    const wasExpired = challenge.expiresAt !== null && now >= challenge.expiresAt;
+    const wasClosed = challenge.status === 'closed';
+    const reopened = wasExpired || wasClosed;
+
+    if (body.updateDuration || reopened) {
+      const timeOpenCheck = validateCustomTimeOpen(
+        body.durationValue,
+        body.durationUnit,
+        body.durationNoLimit
+      );
+      if (!timeOpenCheck.ok) throw new Error(timeOpenCheck.error);
+      challenge.durationMs = timeOpenCheck.value.durationMs;
+      challenge.expiresAt = timeOpenCheck.value.durationMs
+        ? now + timeOpenCheck.value.durationMs
+        : null;
+    }
+
+    const impact = evaluateCustomChallengeEditImpact({
+      existing: challenge,
+      playedCount: challenge.entries.length,
+      next: {
+        mode: body.mode,
+        ruleId: body.ruleId,
+        limitMs: nextLimitMs,
+        sequence: nextSeq,
+      },
+    });
+
+    if (impact.requiresBoardReset && !body.confirmBoardReset) {
+      throw new Error('Editing gameplay rules resets the board and requires confirmation.');
+    }
+
     challenge.mode = body.mode;
     challenge.ruleId = body.ruleId;
+    challenge.canonicalRuleId = spec.canonicalRuleId;
+    challenge.explainerClipId = spec.explainerClipId;
     challenge.ruleLabel = spec.label;
-    const tCheck = validateCustomChallengeTitle(body.customTitle);
-    if (tCheck.ok) challenge.customTitle = tCheck.value;
-    const dCheck = validateCustomChallengeDescription(body.customDescription);
-    if (dCheck.ok) challenge.customDescription = dCheck.value;
-    challenge.status = 'open';
+    challenge.ruleDescription = spec.description;
+    challenge.limitMs = nextLimitMs;
+    challenge.sequence = nextSeq;
+    challenge.clickOnly = spec.clickOnly;
+    challenge.suddenDeath = spec.suddenDeath;
+    challenge.blackoutImmediate = spec.blackoutImmediate;
+    challenge.mirrored = spec.mirrored;
+    challenge.customTitle = titleCheck.value;
+    challenge.customDescription = descCheck.value;
+    challenge.playerLimit = limitCheck.value;
     challenge.approveJoiners = body.approveJoiners;
+    if (body.taunts !== undefined) {
+      challenge.taunts = body.taunts;
+    }
+    challenge.closedAt = null;
+    challenge.editedAt = now;
+    challenge.hostLastActiveAt = now;
+
+    if (impact.requiresBoardReset) {
+      challenge.entries = [];
+      challenge.leaderChangedAt = null;
+      challenge.hostReclaimedAt = null;
+      challenge.rulesChangedResetAt = now;
+    }
+
+    if (impact.needsHostSetupRun) {
+      challenge.hostTimeMs = null;
+      challenge.hostGhost = null;
+      challenge.status = 'awaiting-host';
+    } else if (challenge.mode === 'live' && challenge.status === 'awaiting-host') {
+      challenge.status = 'awaiting-host';
+    } else {
+      challenge.status = 'open';
+    }
+
     savePersistedState(state);
     return {
       view: buildCustomChallengeView({
         challenge,
-        viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
-        nowMs: Date.now(),
+        viewerUserId: uid,
+        remainingDailyQuota: getRemainingCustomQuota(state),
+        nowMs: now,
       }),
       challengeId: challenge.id,
-      boardReset: false,
-      needsHostSetupRun: false,
-      reopened: true,
+      boardReset: impact.requiresBoardReset,
+      needsHostSetupRun: impact.needsHostSetupRun,
+      reopened,
     };
   },
 
@@ -3386,21 +4059,40 @@ export const localStore = {
     const state = loadPersistedState();
     const challenge = state.customChallenges[challengeId];
     if (!challenge) throw new Error('Challenge not found.');
+    const now = Date.now();
     challenge.status = 'closed';
-    challenge.closedAt = Date.now();
+    challenge.closedAt = now;
     savePersistedState(state);
     return {
       view: buildCustomChallengeView({
         challenge,
         viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
-        nowMs: Date.now(),
+        remainingDailyQuota: getRemainingCustomQuota(state),
+        nowMs: now,
       }),
     };
   },
 
   async startLiveCustomChallenge(challengeId: string): Promise<{ view: CustomChallengeView }> {
-    return localStore.getCustomChallenge(challengeId);
+    const state = loadPersistedState();
+    const challenge = state.customChallenges[challengeId];
+    if (!challenge) throw new Error('Challenge not found.');
+    if (challenge.hostUserId !== state.profile.userId) {
+      throw new Error('Only the host can start the live race.');
+    }
+    const now = Date.now();
+    challenge.status = 'live-racing';
+    challenge.liveStartedAt = now;
+    challenge.hostLastActiveAt = now;
+    savePersistedState(state);
+    return {
+      view: buildCustomChallengeView({
+        challenge,
+        viewerUserId: state.profile.userId,
+        remainingDailyQuota: getRemainingCustomQuota(state),
+        nowMs: now,
+      }),
+    };
   },
 
   async startCustomChallenge(
@@ -3430,6 +4122,21 @@ export const localStore = {
     const state = loadPersistedState();
     const challenge = state.customChallenges[challengeId];
     if (!challenge) throw new Error('Challenge not found.');
+    const now = Date.now();
+    const expired = challenge.expiresAt !== null && now >= challenge.expiresAt;
+    if (!isHostSetup && (challenge.status === 'closed' || expired)) {
+      throw new Error('This challenge is closed or expired.');
+    }
+    const uid = state.profile.userId;
+    if (uid === challenge.hostUserId) {
+      challenge.hostLastActiveAt = now;
+      savePersistedState(state);
+    } else {
+      const part = challenge.participants[uid];
+      if (challenge.approveJoiners && part?.status !== 'approved') {
+        throw new Error('Join approval required before racing.');
+      }
+    }
     const raceId = makeUid('crace');
     activeCustomRaces.set(raceId, {
       raceId,
@@ -3472,6 +4179,7 @@ export const localStore = {
     falseStarted: boolean;
     timedOut?: boolean;
     inputMode?: 'keyboard' | 'pointer' | 'mixed';
+    deferHostLock?: boolean | undefined;
   }): Promise<{
     accepted: boolean;
     isHostSetup: boolean;
@@ -3486,6 +4194,7 @@ export const localStore = {
     reachedIndex: number;
     totalLetters: number;
     accuracyPct: number;
+    proposedHostGhost?: CustomChallengeRecordedGhost | undefined;
     view: CustomChallengeView;
   }> {
     if (consumedLocalFinishRaceIds.has(body.raceId)) {
@@ -3496,82 +4205,172 @@ export const localStore = {
     }
     inflightFinishRaces.add(body.raceId);
     try {
-    const state = loadPersistedState();
-    const race = activeCustomRaces.get(body.raceId);
-    if (!race) throw new Error('Challenge run expired.');
-    const challenge = state.customChallenges[race.challengeId];
-    if (!challenge) throw new Error('Challenge not found.');
+      const state = loadPersistedState();
+      const race = activeCustomRaces.get(body.raceId);
+      if (!race) throw new Error('Challenge run expired.');
+      const challenge = state.customChallenges[race.challengeId];
+      if (!challenge) throw new Error('Challenge not found.');
 
-    const val = evaluateRunKeyLog({
-      expectedLength: race.sequence.length,
-      keyLog: body.keyLog,
-      clickOnly: race.clickOnly,
-      inputMode: body.inputMode,
-      suddenDeath: race.suddenDeath,
-      falseStarted: body.falseStarted,
-      timedOut: Boolean(body.timedOut),
-      startedAtMs: race.startedAt,
-    });
+      const spec = getCustomChallengeRule(race.ruleId);
+      const sdEval = evaluateCustomChallengeKeyLog({
+        rule: spec,
+        sequence: race.sequence,
+        keyLog: body.keyLog,
+      });
+      const val = evaluateRunKeyLog({
+        expectedLength: race.sequence.length,
+        keyLog: body.keyLog,
+        clickOnly: race.clickOnly,
+        inputMode: body.inputMode,
+        suddenDeath: race.suddenDeath,
+        falseStarted: body.falseStarted,
+        timedOut: Boolean(body.timedOut),
+        startedAtMs: race.startedAt,
+      });
 
-    const timeMs = val.accepted && val.completed ? val.timeMs : null;
-    const passed = val.accepted && val.completed;
-    const uid = state.profile.userId;
-    if (passed && timeMs !== null) {
-      if (race.isHostSetup && (challenge.hostTimeMs === null || timeMs < challenge.hostTimeMs)) {
-        challenge.status = 'open';
-        challenge.hostTimeMs = timeMs;
-        challenge.hostGhost = {
-          userId: uid,
-          username: state.profile.username,
-          avatarUrl: null,
-          totalMs: timeMs,
-          offsetsMs: extractOffsetsFromKeyLog(body.keyLog),
-        };
-      }
-      const existingIdx = challenge.entries.findIndex((e) => e.userId === uid);
-      const prevEntry = existingIdx >= 0 ? challenge.entries[existingIdx] : undefined;
-      if (!prevEntry || prevEntry.bestTimeMs === null || timeMs < prevEntry.bestTimeMs) {
-        const entry: CustomChallengeEntry = {
-          userId: uid,
-          username: state.profile.username,
-          avatarUrl: null,
-          countryCode: state.profile.countryCode,
-          bestTimeMs: timeMs,
-          completed: true,
-          beatHost: challenge.hostTimeMs !== null && timeMs < challenge.hostTimeMs,
+      const completed = !sdEval.suddenDeathDied && val.completed;
+      const withinLimit = val.timeMs !== null && val.timeMs <= race.limitMs;
+      const passed = val.accepted && completed && withinLimit;
+      const timeMs = passed ? val.timeMs : null;
+      const uid = state.profile.userId;
+      const now = Date.now();
+      const isHostReplay = !race.isHostSetup && uid === challenge.hostUserId;
+
+      if (race.isHostSetup && body.deferHostLock) {
+        if (val.accepted) {
+          activeCustomRaces.delete(body.raceId);
+          consumedLocalFinishRaceIds.add(body.raceId);
+        }
+        const proposedHostGhost: CustomChallengeRecordedGhost | undefined =
+          passed && timeMs !== null
+            ? {
+                ruleId: race.ruleId,
+                limitMs: race.limitMs,
+                sequence: [...race.sequence],
+                timeMs,
+                offsetsMs: extractOffsetsFromKeyLog(body.keyLog),
+                accuracyPct: val.accuracyPct,
+              }
+            : undefined;
+        return {
+          accepted: val.accepted,
+          isHostSetup: true,
+          timeMs,
+          completed,
+          passed,
+          beatHost: false,
+          deadAtLetter: sdEval.deadAtLetter,
+          reachedIndex: val.reachedIndex,
+          totalLetters: race.sequence.length,
           accuracyPct: val.accuracyPct,
-          updatedAt: Date.now(),
+          ...(proposedHostGhost ? { proposedHostGhost } : {}),
+          view: buildCustomChallengeView({
+            challenge,
+            viewerUserId: uid,
+            remainingDailyQuota: getRemainingCustomQuota(state),
+            nowMs: now,
+          }),
         };
-        if (existingIdx >= 0) challenge.entries[existingIdx] = entry;
-        else challenge.entries.push(entry);
       }
-      savePersistedState(state);
-    }
 
-    if (val.accepted) {
-      activeCustomRaces.delete(body.raceId);
-      consumedLocalFinishRaceIds.add(body.raceId);
-    }
-    return {
-      accepted: val.accepted,
-      isHostSetup: race.isHostSetup,
-      timeMs,
-      completed: val.completed,
-      passed,
-      beatHost: Boolean(
-        passed && timeMs !== null && challenge.hostTimeMs !== null && timeMs < challenge.hostTimeMs
-      ),
-      deadAtLetter: null,
-      reachedIndex: val.reachedIndex,
-      totalLetters: race.sequence.length,
-      accuracyPct: val.accuracyPct,
-      view: buildCustomChallengeView({
-        challenge,
-        viewerUserId: uid,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
-        nowMs: Date.now(),
-      }),
-    };
+      const prevLeader = [...challenge.entries]
+        .filter((e) => e.completed && e.bestTimeMs !== null)
+        .sort((a, b) => (a.bestTimeMs ?? Infinity) - (b.bestTimeMs ?? Infinity))[0];
+
+      let tookLead = false;
+      let hostReclaimedCrown = false;
+      if (passed && timeMs !== null) {
+        if (race.isHostSetup && (challenge.hostTimeMs === null || timeMs < challenge.hostTimeMs)) {
+          challenge.status = 'open';
+          challenge.hostTimeMs = timeMs;
+          challenge.hostGhost = {
+            userId: uid,
+            username: state.profile.username,
+            avatarUrl: null,
+            totalMs: timeMs,
+            offsetsMs: extractOffsetsFromKeyLog(body.keyLog),
+            isOwnPb: true,
+          };
+        } else if (
+          isHostReplay &&
+          (challenge.hostTimeMs === null || timeMs < challenge.hostTimeMs)
+        ) {
+          challenge.hostTimeMs = timeMs;
+          challenge.hostGhost = {
+            userId: uid,
+            username: state.profile.username,
+            avatarUrl: null,
+            totalMs: timeMs,
+            offsetsMs: extractOffsetsFromKeyLog(body.keyLog),
+            isOwnPb: true,
+          };
+        }
+        const existingIdx = challenge.entries.findIndex((e) => e.userId === uid);
+        const prevEntry = existingIdx >= 0 ? challenge.entries[existingIdx] : undefined;
+        if (!prevEntry || prevEntry.bestTimeMs === null || timeMs < prevEntry.bestTimeMs) {
+          const entry: CustomChallengeEntry = {
+            userId: uid,
+            username: state.profile.username,
+            avatarUrl: null,
+            countryCode: state.profile.countryCode,
+            bestTimeMs: timeMs,
+            completed: true,
+            beatHost:
+              uid !== challenge.hostUserId &&
+              challenge.hostTimeMs !== null &&
+              timeMs < challenge.hostTimeMs,
+            accuracyPct: val.accuracyPct,
+            updatedAt: now,
+          };
+          if (existingIdx >= 0) challenge.entries[existingIdx] = entry;
+          else challenge.entries.push(entry);
+        }
+
+        const newLeader = [...challenge.entries]
+          .filter((e) => e.completed && e.bestTimeMs !== null)
+          .sort((a, b) => (a.bestTimeMs ?? Infinity) - (b.bestTimeMs ?? Infinity))[0];
+        if (newLeader?.userId === uid && prevLeader?.userId !== uid) {
+          tookLead = true;
+          challenge.leaderChangedAt = now;
+          if (isHostReplay && prevLeader && prevLeader.userId !== challenge.hostUserId) {
+            hostReclaimedCrown = true;
+            challenge.hostReclaimedAt = now;
+          }
+        }
+        savePersistedState(state);
+      }
+
+      if (val.accepted) {
+        activeCustomRaces.delete(body.raceId);
+        consumedLocalFinishRaceIds.add(body.raceId);
+      }
+      return {
+        accepted: val.accepted,
+        isHostSetup: race.isHostSetup,
+        isHostReplay,
+        hostReclaimedCrown,
+        tookLead,
+        timeMs,
+        completed,
+        passed,
+        beatHost: Boolean(
+          passed &&
+            timeMs !== null &&
+            uid !== challenge.hostUserId &&
+            challenge.hostTimeMs !== null &&
+            timeMs < challenge.hostTimeMs
+        ),
+        deadAtLetter: sdEval.deadAtLetter,
+        reachedIndex: val.reachedIndex,
+        totalLetters: race.sequence.length,
+        accuracyPct: val.accuracyPct,
+        view: buildCustomChallengeView({
+          challenge,
+          viewerUserId: uid,
+          remainingDailyQuota: getRemainingCustomQuota(state),
+          nowMs: now,
+        }),
+      };
     } finally {
       inflightFinishRaces.delete(body.raceId);
     }
@@ -3601,7 +4400,7 @@ export const localStore = {
       view: buildCustomChallengeView({
         challenge,
         viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
+        remainingDailyQuota: getRemainingCustomQuota(state),
         nowMs: Date.now(),
       }),
     };
@@ -3614,7 +4413,32 @@ export const localStore = {
     const state = loadPersistedState();
     const challenge = state.customChallenges[challengeId];
     if (!challenge) throw new Error('Challenge not found.');
+    const now = Date.now();
+    const expired = challenge.expiresAt !== null && now >= challenge.expiresAt;
+    if (challenge.status === 'closed' || expired) {
+      throw new Error('This challenge is closed or expired.');
+    }
     const uid = state.profile.userId;
+    const existing = challenge.participants[uid];
+    if (existing) {
+      return {
+        joinStatus: existing.status === 'pending' ? 'pending' : 'approved',
+        view: buildCustomChallengeView({
+          challenge,
+          viewerUserId: uid,
+          remainingDailyQuota: getRemainingCustomQuota(state),
+          nowMs: now,
+        }),
+      };
+    }
+    const joinedCount = getCustomChallengeJoinedCount(challenge);
+    if (
+      !challenge.approveJoiners &&
+      challenge.playerLimit !== null &&
+      joinedCount >= challenge.playerLimit
+    ) {
+      throw new Error('This challenge is full.');
+    }
     const status = challenge.approveJoiners ? 'pending' : 'approved';
     challenge.participants[uid] = {
       userId: uid,
@@ -3622,7 +4446,7 @@ export const localStore = {
       avatarUrl: null,
       countryCode: state.profile.countryCode,
       status,
-      requestedAt: Date.now(),
+      requestedAt: now,
     };
     savePersistedState(state);
     return {
@@ -3630,8 +4454,8 @@ export const localStore = {
       view: buildCustomChallengeView({
         challenge,
         viewerUserId: uid,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
-        nowMs: Date.now(),
+        remainingDailyQuota: getRemainingCustomQuota(state),
+        nowMs: now,
       }),
     };
   },
@@ -3646,6 +4470,12 @@ export const localStore = {
     if (!challenge) throw new Error('Challenge not found.');
     const p = challenge.participants[body.targetUserId];
     if (p) {
+      if (body.decision === 'approve' && challenge.playerLimit !== null) {
+        const joinedCount = getCustomChallengeJoinedCount(challenge);
+        if (p.status !== 'approved' && joinedCount >= challenge.playerLimit) {
+          throw new Error('Player limit reached — cannot approve more joiners.');
+        }
+      }
       p.status = body.decision === 'approve' ? 'approved' : 'declined';
       savePersistedState(state);
     }
@@ -3653,7 +4483,7 @@ export const localStore = {
       view: buildCustomChallengeView({
         challenge,
         viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
+        remainingDailyQuota: getRemainingCustomQuota(state),
         nowMs: Date.now(),
       }),
     };
@@ -3675,7 +4505,7 @@ export const localStore = {
       view: buildCustomChallengeView({
         challenge,
         viewerUserId: state.profile.userId,
-        remainingDailyQuota: CUSTOM_CHALLENGE_DAILY_LIMIT,
+        remainingDailyQuota: getRemainingCustomQuota(state),
         nowMs: Date.now(),
       }),
     };
@@ -3739,28 +4569,27 @@ export const localStore = {
     const selfWon = match.winnerUserId === selfId;
     const oppWins = match.scores[opp.userId] ?? 0;
 
+    const selfTimes = match.roundHistory
+      .map((rh) => rh.players[selfId]?.validTimeMs)
+      .filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0);
+    const bestSelfTimeMs = selfTimes.length > 0 ? Math.min(...selfTimes) : null;
+
     if (match.mode === 'duel-daily') {
-      const selfTimes = match.roundHistory
-        .map((rh) => rh.players[selfId]?.validTimeMs)
-        .filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0);
-      const bestSelfTimeMs = selfTimes.length > 0 ? Math.min(...selfTimes) : null;
       if (bestSelfTimeMs !== null) {
         state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), bestSelfTimeMs];
+        recordModePb(
+          state.profile,
+          `duel:${match.sequenceMode}`,
+          `1v1 · ${match.sequenceMode}`,
+          bestSelfTimeMs,
+          match.dayKey
+        );
       }
       advanceDailyStreakWithFreeze(state.profile, match.dayKey);
       if (selfWon) {
         state.duelDailyWinsByDay[match.dayKey] = true;
         recordLocalHumanWin(state, match.dayKey);
-        awardGrandSlamIfComplete(
-          state.profile,
-          match.dayKey,
-          Boolean(
-            state.soloDailyByDay[match.dayKey] &&
-              state.duelDailyWinsByDay[match.dayKey] &&
-              state.twistByDay[match.dayKey] &&
-              state.trollByDay[match.dayKey]
-          )
-        );
+        awardDailyGrandSlam(state, match.dayKey);
         if (bestSelfTimeMs !== null) {
           const prevDuel = state.duelDailyByDay[match.dayKey];
           if (!prevDuel || bestSelfTimeMs < prevDuel.bestMs) {
@@ -3771,15 +4600,28 @@ export const localStore = {
           }
         }
       }
+      recordRecentMatch(state.profile, {
+        id: match.matchId,
+        mode: 'Daily 1v1',
+        result: selfWon ? 'win' : 'loss',
+        timeMs: bestSelfTimeMs,
+        opponent: opp.username,
+        dayKey: match.dayKey,
+        atMs: Date.now(),
+      });
     }
 
     if (match.mode === 'ranked' && !match.unrankedBotFallback) {
       const serverElo = match.eloChanges?.[selfId];
+      const beforeRating = state.profile.rating;
+      let afterRating: number;
+      let eloDelta: number;
       if (serverElo) {
-        state.profile.rating = Math.max(100, serverElo.after);
+        afterRating = Math.max(100, serverElo.after);
+        eloDelta = serverElo.delta;
       } else {
         const eloCalc = calculateRankedEloOutcome({
-          playerElo: state.profile.rating,
+          playerElo: beforeRating,
           opponentElo: opp.rating,
           won: selfWon,
           matchesPlayed: state.profile.rankedWins + state.profile.rankedLosses,
@@ -3787,8 +4629,11 @@ export const localStore = {
           currentWinStreak: state.profile.rankedWinStreak,
           isBot: opp.isBot,
         });
-        state.profile.rating = Math.max(100, eloCalc.afterElo);
+        afterRating = Math.max(100, eloCalc.afterElo);
+        eloDelta = afterRating - beforeRating;
       }
+      state.profile.rating = afterRating;
+      recordEloProgress(state.profile, match.dayKey, eloDelta, afterRating);
       if (selfWon) {
         state.profile.rankedWins += 1;
         state.profile.rankedWinStreak += 1;
@@ -3802,6 +4647,28 @@ export const localStore = {
         state.profile.rankedWinStreak = 0;
       }
       state.profile.lastRankedAt = Date.now();
+      recordRecentMatch(state.profile, {
+        id: match.matchId,
+        mode: 'Ranked 1v1',
+        result: selfWon ? 'win' : 'loss',
+        timeMs: bestSelfTimeMs,
+        opponent: opp.username,
+        eloDelta,
+        dayKey: match.dayKey,
+        atMs: Date.now(),
+      });
+    }
+
+    if (match.mode === 'friend') {
+      recordRecentMatch(state.profile, {
+        id: match.matchId,
+        mode: 'Friend 1v1',
+        result: selfWon ? 'win' : 'loss',
+        timeMs: bestSelfTimeMs,
+        opponent: opp.username,
+        dayKey: match.dayKey,
+        atMs: Date.now(),
+      });
     }
 
     state.recordedMatchIds = [match.matchId, ...recorded].slice(0, 60);
@@ -3854,16 +4721,33 @@ export const localStore = {
     const state = loadPersistedState();
     state.customChallenges[challenge.id] = challenge;
     savePersistedState(state);
-    const todayKey = getUtcDayKey();
-    const createdToday = Object.values(state.customChallenges).filter(
-      (c) => c.hostUserId === state.profile.userId && c.dayKey === todayKey
-    ).length;
     return buildCustomChallengeView({
       challenge,
       viewerUserId: state.profile.userId,
-      remainingDailyQuota: Math.max(0, CUSTOM_CHALLENGE_DAILY_LIMIT - createdToday),
+      remainingDailyQuota: getRemainingCustomQuota(state),
       nowMs: Date.now(),
     });
+  },
+
+  mergeServerCustomChallenges(challenges: CustomChallenge[]): void {
+    if (!Array.isArray(challenges) || challenges.length === 0) return;
+    const state = loadPersistedState();
+    let changed = false;
+    for (const srv of challenges) {
+      if (!srv || !srv.id) continue;
+      const local = state.customChallenges[srv.id];
+      const srvFreshness = Math.max(srv.editedAt ?? 0, srv.closedAt ?? 0, srv.createdAt ?? 0);
+      const localFreshness = local
+        ? Math.max(local.editedAt ?? 0, local.closedAt ?? 0, local.createdAt ?? 0)
+        : -1;
+      if (!local || srvFreshness >= localFreshness || srv.entries.length > local.entries.length) {
+        state.customChallenges[srv.id] = srv;
+        changed = true;
+      }
+    }
+    if (changed) {
+      savePersistedState(state);
+    }
   },
 };
 

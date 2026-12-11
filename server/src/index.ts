@@ -433,8 +433,8 @@ export default {
       return jsonResponse({ error: 'Unable to allocate room code.' }, 503, request, env);
     }
 
-    // Room sub-routes: /api/rooms/:code(/join|/leave|/ws)
-    const roomMatch = /^\/api\/rooms\/([^/]+)(\/join|\/leave|\/ws)?$/.exec(url.pathname);
+    // Room sub-routes: /api/rooms/:code(/join|/leave|/ghost|/ws)
+    const roomMatch = /^\/api\/rooms\/([^/]+)(\/join|\/leave|\/ghost|\/ws)?$/.exec(url.pathname);
     if (roomMatch) {
       const code = sanitizeRoomCode(decodeURIComponent(roomMatch[1]!));
       if (!code) return jsonResponse({ error: 'Invalid room code.' }, 400, request, env);
@@ -445,18 +445,31 @@ export default {
         return stub.fetch(new Request('http://do/ws', request));
       }
 
-      const userId = await requireAuthUser(request, env);
-      if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
-
       if (!sub && request.method === 'GET') {
         const doRes = await stub.fetch('http://do/status');
         return forwardJson(doRes, request, env);
       }
 
+      const userId = await requireAuthUser(request, env);
+      if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+
       if (sub === '/leave' && request.method === 'POST') {
         const doRes = await stub.fetch('http://do/leave', {
           method: 'POST',
           headers: { 'X-Verified-User': userId },
+        });
+        return forwardJson(doRes, request, env);
+      }
+
+      if (sub === '/ghost' && request.method === 'POST') {
+        const bodyText = await request.text();
+        const doRes = await stub.fetch('http://do/ghost', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Verified-User': userId,
+          },
+          body: bodyText || '{}',
         });
         return forwardJson(doRes, request, env);
       }
