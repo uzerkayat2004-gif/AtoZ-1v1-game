@@ -1,10 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#4f46e5"/>
-      <stop offset="100%" stop-color="#312e81"/>
+      <stop offset="0%" stop-color="#6B5CFF"/>
+      <stop offset="55%" stop-color="#5B4CFF"/>
+      <stop offset="100%" stop-color="#3730A3"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#3730A3" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F5E6D3"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="55%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <text x="50%" y="55%" dominant-baseline="middle" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-weight="900" font-size="224" fill="#ffffff" letter-spacing="-8">AZ</text>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="116" fill="url(#glow)"/>
+  <g transform="translate(36, 48)">
+    <!-- 3D Extruded A -->
+    <g transform="rotate(-7 130 220)">
+      <path d="M52 332 L116 96 L158 96 L222 332 L176 332 L163 280 L111 280 L98 332 Z M121 238 L153 238 L137 166 Z" fill="#2E1E8F" transform="translate(8,14)"/>
+      <path d="M52 332 L116 96 L158 96 L222 332 L176 332 L163 280 L111 280 L98 332 Z M121 238 L153 238 L137 166 Z" fill="url(#cap)" stroke="#4338CA" stroke-width="6" stroke-linejoin="round"/>
+    </g>
+    <!-- 3D Extruded Z -->
+    <g transform="rotate(-5 320 205)">
+      <path d="M236 86 L398 86 L398 130 L294 282 L404 282 L404 328 L228 328 L228 284 L334 132 L236 132 Z" fill="#2E1E8F" transform="translate(8,14)"/>
+      <path d="M236 86 L398 86 L398 130 L294 282 L404 282 L404 328 L228 328 L228 284 L334 132 L236 132 Z" fill="url(#cap)" stroke="#4338CA" stroke-width="6" stroke-linejoin="round"/>
+    </g>
+    <!-- Swoosh speed arrow -->
+    <path d="M44 218 C36 286 184 306 282 214 L264 196 L328 192 L316 254 L298 234 C194 334 14 316 26 218 Z" fill="url(#arrow)" stroke="#C2410C" stroke-width="4" stroke-linejoin="round"/>
+  </g>
+  <!-- Sparkles -->
+  <path d="M84 188 L88 176 L92 188 L104 192 L92 196 L88 208 L84 196 L72 192 Z" fill="#FDE68A"/>
+  <path d="M432 288 L436 278 L440 288 L450 292 L440 296 L436 306 L432 296 L422 292 Z" fill="#FDE68A"/>
 </svg>

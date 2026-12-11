@@ -1,6 +1,6 @@
 import type { ThemeMode } from '../../shared/types';
 
-export const LIGHT_THEME_COLOR = '#5B4CFF';
+export const LIGHT_THEME_COLOR = '#F5F7FF';
 export const DARK_THEME_COLOR = '#141312';
 
 export function applyThemeClass(theme: ThemeMode): void {

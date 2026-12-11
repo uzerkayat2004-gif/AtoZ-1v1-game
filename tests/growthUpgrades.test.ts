@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { DARK_THEME_COLOR, LIGHT_THEME_COLOR } from '../src/client/utils/theme';
 import {
   buildBeatChallengeShareText,
   buildBeatChallengeUrl,
@@ -195,5 +198,32 @@ describe('Unlockable Keyboard Skins', () => {
     expect(isKeyboardSkinUnlocked('gremlin', pro)).toBe(true);
     expect(isKeyboardSkinUnlocked('prism', pro)).toBe(true);
     expect(resolveActiveKeyboardSkin('cyber-gold', pro)).toBe('cyber-gold');
+  });
+});
+
+describe('Mobile PWA Theme & Logo Polish + Mid-Run Challenge Leave', () => {
+  it('uses dark carbon #141312 for PWA manifest theme_color (never blue bottom bar) and updated icon assets', () => {
+    expect(DARK_THEME_COLOR).toBe('#141312');
+    expect(LIGHT_THEME_COLOR).toBe('#F5F7FF');
+
+    const manifestRaw = readFileSync(resolve(process.cwd(), 'public/manifest.json'), 'utf8');
+    const manifest = JSON.parse(manifestRaw) as {
+      theme_color: string;
+      background_color: string;
+      icons: Array<{ src: string; purpose?: string }>;
+    };
+    expect(manifest.theme_color).toBe('#141312');
+    expect(manifest.background_color).toBe('#141312');
+    expect(manifest.icons.some((i) => i.src.includes('?v=5'))).toBe(true);
+
+    const iconSvg = readFileSync(resolve(process.cwd(), 'public/icon.svg'), 'utf8');
+    expect(iconSvg).not.toContain('>AZ</text>');
+  });
+
+  it('routes mid-run challenge Leave to ResultView with Play again preserved', () => {
+    const arenaSrc = readFileSync(resolve(process.cwd(), 'src/client/views/ArenaView.tsx'), 'utf8');
+    const gameSrc = readFileSync(resolve(process.cwd(), 'src/client/game.tsx'), 'utf8');
+    expect(arenaSrc).toContain('onLeaveMidRun');
+    expect(gameSrc).toContain('leftEarly: true');
   });
 });

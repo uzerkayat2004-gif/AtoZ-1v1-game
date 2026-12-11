@@ -2378,6 +2378,202 @@ export function App() {
             onTrollComplete={handleTrollComplete}
             onCustomComplete={handleCustomComplete}
             onFriendGhostComplete={handleFriendGhostComplete}
+            onLeaveMidRun={(snapshot) => {
+              const s = screen.session;
+              const fallbackProfile = init.profile ?? createGuestProfile();
+              if (s.kind === 'solo') {
+                setResultSeq((n) => n + 1);
+                setScreen({
+                  kind: 'result',
+                  payload: {
+                    kind: 'solo',
+                    mode: s.race.mode,
+                    challengeName: s.race.challengeName,
+                    dayKey: s.race.dayKey,
+                    postNumber: s.race.postNumber ?? init.postNumber,
+                    sequence: snapshot.sequence,
+                    keyLog: snapshot.keyLog,
+                    viewer: s.viewer ?? init.profile,
+                    leftEarly: true,
+                    data: {
+                      accepted: false,
+                      unverified: false,
+                      timeMs: null,
+                      completed: false,
+                      passed: false,
+                      limitMs: s.race.limitMs,
+                      reachedIndex: snapshot.cursor,
+                      totalLetters: snapshot.sequence.length,
+                      accuracyPct: snapshot.accuracyPct,
+                      isOfficialFirstFinish: false,
+                      isPractice: s.race.isPractice,
+                      isNewPb: false,
+                      rank: null,
+                      totalPlayers: init.soloStatus.totalPlayers,
+                      percentileFaster: null,
+                      streak: fallbackProfile.streak,
+                      bestStreak: fallbackProfile.bestStreak,
+                      ghostsBeaten: 0,
+                      ghostsTotal: s.race.ghosts.length,
+                      canShare: false,
+                      sharedToday: init.soloStatus.sharedToday,
+                      profile: fallbackProfile,
+                    },
+                  },
+                });
+                return;
+              }
+              if (s.kind === 'friend-ghost') {
+                setResultSeq((n) => n + 1);
+                setScreen({
+                  kind: 'result',
+                  payload: {
+                    kind: 'friend-ghost',
+                    code: s.code,
+                    mode: s.mode,
+                    friendName: s.friendName,
+                    friendGhost: s.friendGhost,
+                    timeMs: null,
+                    won: s.mode === 'race' ? false : null,
+                    accuracyPct: snapshot.accuracyPct,
+                    completed: false,
+                    taunts: s.taunts,
+                    leftEarly: true,
+                  },
+                });
+                return;
+              }
+              if (s.kind === 'bot-dojo') {
+                setResultSeq((n) => n + 1);
+                setScreen({
+                  kind: 'result',
+                  payload: {
+                    kind: 'dojo',
+                    botName: s.bot.name,
+                    botElo: s.bot.elo,
+                    won: false,
+                    playerScore: 0,
+                    opponentScore: 0,
+                    bestSplitMs: 0,
+                    avgAccuracyPct: snapshot.accuracyPct,
+                    leftEarly: true,
+                  },
+                });
+                return;
+              }
+              if (s.kind === 'twist') {
+                setResultSeq((n) => n + 1);
+                setScreen({
+                  kind: 'result',
+                  payload: {
+                    kind: 'twist',
+                    twistSession: s.twistSession,
+                    dayKey: s.twistSession.dayKey,
+                    postNumber: s.twistSession.postNumber ?? init.postNumber,
+                    sequence: snapshot.sequence,
+                    keyLog: snapshot.keyLog,
+                    viewer: s.viewer ?? init.profile,
+                    leftEarly: true,
+                    data: {
+                      accepted: false,
+                      timeMs: null,
+                      completed: false,
+                      passed: false,
+                      beatBoss: false,
+                      deadAtLetter: null,
+                      bossTargetMs: s.twistSession.bossTargetMs,
+                      boss: s.twistSession.boss,
+                      twist: s.twistSession.twist,
+                      limitMs: s.twistSession.limitMs,
+                      reachedIndex: snapshot.cursor,
+                      totalLetters: snapshot.sequence.length,
+                      accuracyPct: snapshot.accuracyPct,
+                      isOfficialFirstFinish: false,
+                      isPractice: s.twistSession.isPractice,
+                      rank: null,
+                      totalPlayers: init.twistStatus.totalPlayers,
+                      twistStreak: fallbackProfile.twistStreak ?? 0,
+                      bestTwistStreak: fallbackProfile.bestTwistStreak ?? 0,
+                      beatenByCount: 0,
+                      profile: fallbackProfile,
+                    },
+                  },
+                });
+                return;
+              }
+              if (s.kind === 'troll') {
+                setResultSeq((n) => n + 1);
+                setScreen({
+                  kind: 'result',
+                  payload: {
+                    kind: 'troll',
+                    trollSession: s.trollSession,
+                    dayKey: s.trollSession.dayKey,
+                    postNumber: s.trollSession.postNumber ?? init.postNumber,
+                    sequence: snapshot.sequence,
+                    keyLog: snapshot.keyLog,
+                    viewer: s.viewer ?? init.profile,
+                    leftEarly: true,
+                    data: {
+                      accepted: false,
+                      timeMs: null,
+                      rawTypingMs: null,
+                      completed: false,
+                      passed: false,
+                      beatGremlin: false,
+                      badgeNewlyUnlocked: false,
+                      gremlinTargetMs: s.trollSession.gremlinTargetMs,
+                      gremlinLine: 'Tap Play again to face The Gremlin.',
+                      pranksSurvived: [],
+                      penaltyMs: 0,
+                      limitMs: s.trollSession.limitMs,
+                      reachedIndex: snapshot.cursor,
+                      totalLetters: snapshot.sequence.length,
+                      accuracyPct: snapshot.accuracyPct,
+                      isOfficialFirstFinish: false,
+                      isPractice: s.trollSession.isPractice,
+                      rank: null,
+                      totalPlayers: init.trollStatus?.totalPlayers ?? 0,
+                      trollStreak: fallbackProfile.trollStreak ?? 0,
+                      bestTrollStreak: fallbackProfile.bestTrollStreak ?? 0,
+                      beatenByCount: init.trollStatus?.beatenByCount ?? 0,
+                      profile: fallbackProfile,
+                    },
+                  },
+                });
+                return;
+              }
+              if (s.kind === 'custom-challenge') {
+                const cs = s.customSession;
+                void apiClient
+                  .getCustomChallenge(cs.challengeId)
+                  .then((res) => {
+                    setResultSeq((n) => n + 1);
+                    setScreen({
+                      kind: 'result',
+                      payload: {
+                        kind: 'custom-challenge',
+                        customSession: cs,
+                        leftEarly: true,
+                        data: {
+                          accepted: false,
+                          isHostSetup: cs.isHostSetup,
+                          timeMs: null,
+                          completed: false,
+                          passed: false,
+                          beatHost: false,
+                          deadAtLetter: null,
+                          reachedIndex: snapshot.cursor,
+                          totalLetters: snapshot.sequence.length,
+                          accuracyPct: snapshot.accuracyPct,
+                          view: res.view,
+                        },
+                      },
+                    });
+                  })
+                  .catch(() => openChallengesHub());
+              }
+            }}
             onExitArena={() => {
               if (screen.session.kind === 'custom-challenge') {
                 const cid = screen.session.customSession.challengeId;
@@ -2386,6 +2582,10 @@ export function App() {
                   .then((res) => setScreen({ kind: 'custom-challenge', view: res.view }))
                   .catch(() => openChallengesHub());
                 return;
+              }
+              if (screen.session.kind === 'solo' && activeBeatChallenge) {
+                setPendingBeatChallenge(activeBeatChallenge);
+                setActiveBeatChallenge(null);
               }
               goBackScreen({ kind: 'home' });
               void refreshInit();

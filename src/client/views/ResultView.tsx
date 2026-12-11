@@ -74,6 +74,7 @@ export type SoloResultPayload = {
   sequence?: string[] | undefined;
   keyLog?: KeyLogEntry[] | undefined;
   viewer?: PlayerProfile | null | undefined;
+  leftEarly?: boolean | undefined;
 };
 
 export type MatchResultPayload = {
@@ -95,6 +96,7 @@ export type DojoResultPayload = {
   opponentScore: number;
   bestSplitMs: number;
   avgAccuracyPct: number;
+  leftEarly?: boolean | undefined;
 };
 
 export type CupResultPayload = {
@@ -117,6 +119,7 @@ export type TwistResultPayload = {
   sequence?: string[] | undefined;
   keyLog?: KeyLogEntry[] | undefined;
   viewer?: PlayerProfile | null | undefined;
+  leftEarly?: boolean | undefined;
 };
 
 export type TrollResultPayload = {
@@ -128,12 +131,14 @@ export type TrollResultPayload = {
   sequence?: string[] | undefined;
   keyLog?: KeyLogEntry[] | undefined;
   viewer?: PlayerProfile | null | undefined;
+  leftEarly?: boolean | undefined;
 };
 
 export type CustomChallengeResultPayload = {
   kind: 'custom-challenge';
   data: CustomChallengeFinishPayload;
   customSession: CustomChallengeStartPayload;
+  leftEarly?: boolean | undefined;
 };
 
 export type FriendGhostResultPayload = {
@@ -147,6 +152,7 @@ export type FriendGhostResultPayload = {
   accuracyPct: number;
   completed: boolean;
   taunts?: FriendTauntConfig | undefined;
+  leftEarly?: boolean | undefined;
 };
 
 export type AnyResultPayload =
@@ -527,6 +533,13 @@ export function ResultView({
   // Trigger ordered audio sequence: result sting (win/lose/pb) -> wait end + 300ms -> single voice -> lobby music resumes
   useEffect(() => {
     soundEngine.preloadAfterFirstRace();
+
+    if ('leftEarly' in result && result.leftEarly) {
+      soundEngine.setMusicContext('menu', 450);
+      return () => {
+        soundEngine.cancelResultSequence();
+      };
+    }
 
     if (result.kind === 'solo') {
       const { data } = result;
@@ -1003,13 +1016,15 @@ export function ResultView({
                 }`}
               >
                 {data.passed ? <Crown className="h-3.5 w-3.5 text-amber-500" /> : null}
-                {mode === 'solo-daily'
-                  ? data.passed
-                    ? 'Passed Target'
-                    : 'Not Finished'
-                  : data.completed
-                    ? 'Sprint Complete'
-                    : 'Incomplete'}
+                {result.leftEarly
+                  ? 'Left Run Early'
+                  : mode === 'solo-daily'
+                    ? data.passed
+                      ? 'Passed Target'
+                      : 'Not Finished'
+                    : data.completed
+                      ? 'Sprint Complete'
+                      : 'Incomplete'}
               </div>
               <h1 className="text-xl font-extrabold text-ink">{challengeName}</h1>
             </div>
@@ -1024,16 +1039,20 @@ export function ResultView({
                 data-testid="beat-challenge-outcome-banner"
               >
                 <div className="font-mono text-sm font-black tracking-tight text-ink">
-                  {data.completed && data.timeMs !== null && data.timeMs < activeBeatChallenge.timeMs
-                    ? `🏆 You beat ${activeBeatChallenge.name} by ${formatMs(activeBeatChallenge.timeMs - data.timeMs)}!`
-                    : data.completed && data.timeMs !== null && data.timeMs === activeBeatChallenge.timeMs
-                      ? `⚡ Dead heat with ${activeBeatChallenge.name}!`
-                      : `⚡ ${activeBeatChallenge.name} won (${formatMs(activeBeatChallenge.timeMs)})`}
+                  {result.leftEarly
+                    ? `⚡ Left challenge vs ${activeBeatChallenge.name} (${formatMs(activeBeatChallenge.timeMs)})`
+                    : data.completed && data.timeMs !== null && data.timeMs < activeBeatChallenge.timeMs
+                      ? `🏆 You beat ${activeBeatChallenge.name} by ${formatMs(activeBeatChallenge.timeMs - data.timeMs)}!`
+                      : data.completed && data.timeMs !== null && data.timeMs === activeBeatChallenge.timeMs
+                        ? `⚡ Dead heat with ${activeBeatChallenge.name}!`
+                        : `⚡ ${activeBeatChallenge.name} won (${formatMs(activeBeatChallenge.timeMs)})`}
                 </div>
                 <div className="mt-1 font-mono text-xs font-bold text-ink-2">
-                  {data.timeMs !== null
-                    ? `You: ${formatMs(data.timeMs)} vs ${activeBeatChallenge.name}: ${formatMs(activeBeatChallenge.timeMs)}`
-                    : `Finish A–Z to beat ${activeBeatChallenge.name}'s ${formatMs(activeBeatChallenge.timeMs)}`}
+                  {result.leftEarly
+                    ? `Reached ${data.reachedIndex} / ${data.totalLetters} — tap Play again below for another shot`
+                    : data.timeMs !== null
+                      ? `You: ${formatMs(data.timeMs)} vs ${activeBeatChallenge.name}: ${formatMs(activeBeatChallenge.timeMs)}`
+                      : `Finish A–Z to beat ${activeBeatChallenge.name}'s ${formatMs(activeBeatChallenge.timeMs)}`}
                 </div>
               </div>
             )}
@@ -1206,8 +1225,12 @@ export function ResultView({
               }`}
             >
               {result.won && <Crown className="h-3.5 w-3.5 text-amber-500" />}
-              {result.won ? 'Dojo Victory' : 'Dojo Defeat'} · {result.playerScore}–
-              {result.opponentScore}
+              {result.leftEarly
+                ? 'Left Dojo Match Early'
+                : result.won
+                  ? 'Dojo Victory'
+                  : 'Dojo Defeat'}{' '}
+              · {result.playerScore}–{result.opponentScore}
             </div>
             <div className="flex items-center justify-center gap-2">
               <AvatarBadge username={result.botName} isBot size="sm" />
@@ -1455,19 +1478,23 @@ export function ResultView({
                 }`}
                 data-testid="twist-result-headline"
               >
-                {data.deadAtLetter
-                  ? `DEAD at ${data.deadAtLetter}`
-                  : data.completed && data.timeMs !== null
-                    ? formatMs(data.timeMs)
-                    : 'TIME UP'}
+                {result.leftEarly
+                  ? 'LEFT EARLY'
+                  : data.deadAtLetter
+                    ? `DEAD at ${data.deadAtLetter}`
+                    : data.completed && data.timeMs !== null
+                      ? formatMs(data.timeMs)
+                      : 'TIME UP'}
               </div>
 
               <div className="text-xs font-semibold text-ink-2">
-                {data.deadAtLetter
-                  ? `Reached ${data.reachedIndex} / ${data.totalLetters} letters before missing ${data.deadAtLetter}`
-                  : data.completed
-                    ? `${data.accuracyPct}% accuracy · ${formatLimitSeconds(data.limitMs)} limit`
-                    : `${data.reachedIndex} / ${data.totalLetters} letters reached`}
+                {result.leftEarly
+                  ? `Left early at ${data.reachedIndex} / ${data.totalLetters} letters`
+                  : data.deadAtLetter
+                    ? `Reached ${data.reachedIndex} / ${data.totalLetters} letters before missing ${data.deadAtLetter}`
+                    : data.completed
+                      ? `${data.accuracyPct}% accuracy · ${formatLimitSeconds(data.limitMs)} limit`
+                      : `${data.reachedIndex} / ${data.totalLetters} letters reached`}
               </div>
             </div>
 
@@ -1634,17 +1661,23 @@ export function ResultView({
                 }`}
                 data-testid="troll-result-headline"
               >
-                {data.completed && data.timeMs !== null ? formatMs(data.timeMs) : 'TIME UP'}
+                {result.leftEarly
+                  ? 'LEFT EARLY'
+                  : data.completed && data.timeMs !== null
+                    ? formatMs(data.timeMs)
+                    : 'TIME UP'}
               </div>
 
               <div className="text-xs font-semibold text-ink-2">
-                {data.completed
-                  ? `${data.accuracyPct}% accuracy${
-                      data.penaltyMs > 0
-                        ? ` · includes +${(data.penaltyMs / 1000).toFixed(1)}s Fake GO penalty`
-                        : ''
-                    }`
-                  : `${data.reachedIndex} / ${data.totalLetters} letters reached`}
+                {result.leftEarly
+                  ? `Left early at ${data.reachedIndex} / ${data.totalLetters} letters`
+                  : data.completed
+                    ? `${data.accuracyPct}% accuracy${
+                        data.penaltyMs > 0
+                          ? ` · includes +${(data.penaltyMs / 1000).toFixed(1)}s Fake GO penalty`
+                          : ''
+                      }`
+                    : `${data.reachedIndex} / ${data.totalLetters} letters reached`}
               </div>
             </div>
 
@@ -1899,14 +1932,18 @@ export function ResultView({
                   data.passed ? 'text-ink' : 'text-danger'
                 }`}
               >
-                {data.deadAtLetter
-                  ? `DEAD at ${data.deadAtLetter}`
-                  : data.completed && data.timeMs !== null
-                    ? formatMs(data.timeMs)
-                    : 'TIME UP'}
+                {result.leftEarly
+                  ? 'LEFT EARLY'
+                  : data.deadAtLetter
+                    ? `DEAD at ${data.deadAtLetter}`
+                    : data.completed && data.timeMs !== null
+                      ? formatMs(data.timeMs)
+                      : 'TIME UP'}
               </div>
               <div className="text-xs font-semibold text-ink-2">
-                {data.isHostSetup
+                {result.leftEarly
+                  ? `Left early at ${data.reachedIndex} / ${data.totalLetters} letters — tap Play again to retry`
+                  : data.isHostSetup
                   ? data.passed
                     ? 'Time locked! Publish & share your challenge below.'
                     : 'You must complete within the limit to open the challenge.'
@@ -1973,10 +2010,16 @@ export function ResultView({
                 🤝 {result.mode === 'record' ? 'Friend Ghost Saved' : `Ghost 1v1 vs ${result.friendName}`}
               </div>
               <div className="font-mono text-4xl font-extrabold tracking-tight text-ink">
-                {result.completed && result.timeMs !== null ? formatMs(result.timeMs) : 'TIME UP'}
+                {result.leftEarly
+                  ? 'LEFT EARLY'
+                  : result.completed && result.timeMs !== null
+                    ? formatMs(result.timeMs)
+                    : 'TIME UP'}
               </div>
               <div className="text-xs font-semibold text-ink-2">
-                {result.mode === 'record'
+                {result.leftEarly
+                  ? `Left early — tap Play again for another shot${result.friendName && result.friendName !== 'Friend' ? ` vs ${result.friendName}` : ''}.`
+                  : result.mode === 'record'
                   ? result.completed
                     ? `Saved on Room ${result.code}! Share the room link so ${result.friendName === 'Friend' ? 'your friend' : result.friendName} can race it anytime.`
                     : 'Finish A–Z within 30s to save your ghost for your friend.'

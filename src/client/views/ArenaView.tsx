@@ -282,6 +282,13 @@ type ArenaViewProps = {
     completed: boolean;
     taunts?: FriendTauntConfig | undefined;
   }) => void;
+  onLeaveMidRun?: (snapshot: {
+    sequence: string[];
+    keyLog: KeyLogEntry[];
+    cursor: number;
+    mistakes: number;
+    accuracyPct: number;
+  }) => void;
   onExitArena: () => void;
   onGoHome?: (() => void) | undefined;
 };
@@ -370,6 +377,7 @@ function ArenaRoundRunner({
   onTrollComplete,
   onCustomComplete,
   onFriendGhostComplete,
+  onLeaveMidRun,
   onExitArena,
   onGoHome,
 }: RoundRunnerProps) {
@@ -3241,7 +3249,31 @@ function ArenaRoundRunner({
 
   const handleLeaveClick = async () => {
     soundEngine.stopActiveVoice();
+    soundEngine.cancelScheduledCountdown({ preserveGo: false });
+    const midRun =
+      typingState.phase === 'countdown' || typingState.phase === 'racing' || isRoundBreak;
+    const challengeSupportsLeaveSummary =
+      session.kind === 'solo' ||
+      session.kind === 'twist' ||
+      session.kind === 'troll' ||
+      session.kind === 'custom-challenge' ||
+      session.kind === 'friend-ghost' ||
+      session.kind === 'bot-dojo';
+
     await abandonActiveSeriesIfNeeded();
+
+    if (midRun && challengeSupportsLeaveSummary && onLeaveMidRun) {
+      submittedRef.current = true;
+      onLeaveMidRun({
+        sequence: [...typingState.sequence],
+        keyLog: [...typingState.keyLog],
+        cursor: typingState.cursor,
+        mistakes: typingState.mistakes,
+        accuracyPct: computeAccuracy(typingState.cursor, typingState.mistakes),
+      });
+      return;
+    }
+
     onExitArena();
   };
 

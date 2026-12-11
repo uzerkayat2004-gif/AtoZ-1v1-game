@@ -14,7 +14,7 @@ export function Logo({ compact = false }: { compact?: boolean | undefined }) {
         }`}
       >
         <img
-          src="/logo-mark.png?v=4"
+          src="/logo-mark.png?v=5"
           alt="AtoZ 1v1"
           width={compact ? 32 : 36}
           height={compact ? 32 : 36}
