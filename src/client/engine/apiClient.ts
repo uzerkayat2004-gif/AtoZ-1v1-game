@@ -399,7 +399,7 @@ export const apiClient = {
 
   async finishTroll(body: TrollFinishRequest): Promise<TrollFinishResponse> {
     const res = await localStore.finishTroll(body);
-    if (isRemoteMultiplayerConfigured() && res.accepted && res.timeMs !== null) {
+    if (isRemoteMultiplayerConfigured() && res.accepted && !res.isPractice && res.timeMs !== null) {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
       try {

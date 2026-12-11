@@ -30,6 +30,16 @@ type KeyRibbonProps = {
   shiftActive?: boolean | undefined;
   onToggleShift?: (() => void) | undefined;
   customRows?: string[][] | undefined;
+  keyDisplayMap?:
+    | Record<
+        string,
+        {
+          label?: string | undefined;
+          memeTag?: string | undefined;
+          tiltDeg?: number | undefined;
+        }
+      >
+    | undefined;
   modeBadge?: string | null | undefined;
   hideRunProgress?: boolean | undefined;
   onLetterPress?: ((letter: string) => void) | undefined;
@@ -51,6 +61,7 @@ function PhoneQwertyKeyboard({
   showKeyGuide = false,
   customRows,
   onLetterPress,
+  keyDisplayMap,
 }: {
   sequence: string[];
   cursor: number;
@@ -67,6 +78,16 @@ function PhoneQwertyKeyboard({
   hideActiveHighlight?: boolean | undefined;
   showKeyGuide?: boolean | undefined;
   customRows?: string[][] | undefined;
+  keyDisplayMap?:
+    | Record<
+        string,
+        {
+          label?: string | undefined;
+          memeTag?: string | undefined;
+          tiltDeg?: number | undefined;
+        }
+      >
+    | undefined;
   modeBadge?: string | null | undefined;
   onLetterPress?: ((letter: string) => void) | undefined;
 }) {
@@ -126,6 +147,9 @@ function PhoneQwertyKeyboard({
               const isDone = effectiveGuide && rawVisualState === 'done';
               const visualState =
                 !effectiveGuide && !isWrong && !isJustHit ? 'idle' : rawVisualState;
+              const override = keyDisplayMap?.[letter];
+              const shownLabel = override?.label ?? letter;
+              const isMemeWord = shownLabel.length > 1;
 
               let cls = 'phone-key';
               if (isWrong) cls = 'phone-key-wrong';
@@ -155,12 +179,17 @@ function PhoneQwertyKeyboard({
                       : undefined
                   }
                   style={{ height: `${QWERTY_PHONE_LAYOUT.keyHeightPx}px` }}
-                  className={`group flex min-w-0 flex-1 touch-none select-none items-center justify-center font-mono text-base font-extrabold transition-colors ${
-                    onLetterPress ? 'cursor-pointer' : 'cursor-default'
-                  } ${cls}`}
+                  className={`group flex min-w-0 flex-1 touch-none select-none items-center justify-center font-mono font-extrabold transition-colors ${
+                    isMemeWord ? 'text-[10px] leading-none tracking-tighter' : 'text-base'
+                  } ${onLetterPress ? 'cursor-pointer' : 'cursor-default'} ${cls}`}
                 >
                   <span
                     key={isWrong ? `w${shakeKey}` : isJustHit ? `h${hitKey}` : 's'}
+                    style={
+                      override?.tiltDeg
+                        ? { transform: `rotate(${override.tiltDeg}deg)` }
+                        : undefined
+                    }
                     className={`pointer-events-none transition-transform duration-75 group-active:translate-y-0.5 group-active:scale-95 ${
                       isWrong
                         ? 'animate-key-shake'
@@ -169,7 +198,7 @@ function PhoneQwertyKeyboard({
                           : ''
                     } ${blackout ? 'opacity-0' : 'opacity-100'}`}
                   >
-                    {letter}
+                    {shownLabel}
                   </span>
                 </button>
               );
@@ -205,6 +234,7 @@ export function KeyRibbon({
   modeBadge,
   hideRunProgress = false,
   onLetterPress,
+  keyDisplayMap,
 }: KeyRibbonProps) {
   const slice = getRunSliceInfo(sequence, cursor);
   const finalStretch = phase === 'racing' && slice.total - cursor <= 6;
@@ -288,6 +318,7 @@ export function KeyRibbon({
           hideActiveHighlight={hideActiveHighlight}
           showKeyGuide={effectiveGuide}
           customRows={customRows}
+          keyDisplayMap={keyDisplayMap}
           onLetterPress={onLetterPress}
         />
       </div>
@@ -311,6 +342,7 @@ export function KeyRibbon({
           hideActiveHighlight={hideActiveHighlight}
           showKeyGuide={effectiveGuide}
           customRows={customRows}
+          keyDisplayMap={keyDisplayMap}
           shiftActive={shiftActive}
           onToggleShift={requireShift ? onToggleShift : undefined}
           spaceLabel={spaceLabel}

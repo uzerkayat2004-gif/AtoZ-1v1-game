@@ -1626,8 +1626,8 @@ export function ResultView({
     const { data, trollSession, dayKey, postNumber, viewer } = result;
     const activeProfile = viewer ?? data.profile;
     const trollImageSpec = {
-      resultKey: `troll:${dayKey}:${data.timeMs ?? data.reachedIndex}:${data.beatGremlin ? 1 : 0}`,
-      badge: '👹 Daily Troll · The Gremlin',
+      resultKey: `troll:${dayKey}:${trollSession.chaosVariant?.id ?? 'classic'}:${data.timeMs ?? data.reachedIndex}:${data.beatGremlin ? 1 : 0}`,
+      badge: `👹 Daily Troll · ${trollSession.chaosVariant?.badge ?? 'The Gremlin'}`,
       headline: data.completed && data.timeMs !== null ? formatMs(data.timeMs) : 'TIME UP',
       subheadline: data.beatGremlin
         ? `Gremlin Slayer · Survived ${trollSession.pranks.length} pranks`
@@ -1669,7 +1669,7 @@ export function ResultView({
           <div className="glass-chamber dot-matrix space-y-4 p-5 text-center sm:p-6">
             <div className="space-y-1">
               <div className="font-mono text-xs font-extrabold uppercase tracking-wider text-lime-600 dark:text-lime-300">
-                👹 Daily Troll · The Gremlin
+                {trollSession.chaosVariant?.badge ?? '👹 Daily Troll'} · The Gremlin
                 {data.isPractice ? ' · Practice' : ''}
               </div>
 

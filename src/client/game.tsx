@@ -50,6 +50,7 @@ import type {
   SequenceMode,
   SeriesFormat,
   SoloFinishResponse,
+  TrollChaosVariantId,
   TrollFinishResponse,
   TrollStartResponse,
   TwistFinishResponse,
@@ -1351,10 +1352,10 @@ export function App() {
     [init?.postNumber, init?.profile, refreshInit]
   );
 
-  const launchTrollRace = useCallback(async () => {
+  const launchTrollRace = useCallback(async (variantId?: TrollChaosVariantId) => {
     try {
       await syncServerClock();
-      const trollSession = await apiClient.startTroll(init?.todayKey);
+      const trollSession = await apiClient.startTroll(init?.todayKey, variantId);
       setScreen({
         kind: 'arena',
         session: { kind: 'troll', trollSession, viewer: init?.profile ?? null },
@@ -2071,6 +2072,47 @@ export function App() {
 
   const showFriendDialog = Boolean(init.profile) && friendOpen;
 
+  const renderVoiceCaptionBanner = (inArena: boolean) => {
+    if (!voiceCaption || !settings.captionsEnabled) return null;
+    return (
+      <div
+        className={
+          inArena
+            ? 'pointer-events-auto mx-auto w-full max-w-md px-1'
+            : 'sticky top-0 z-40 mx-auto w-full max-w-4xl px-3 pt-2'
+        }
+        data-testid="voice-caption-banner"
+      >
+        <div
+          className={`pointer-events-auto flex items-center gap-2 rounded-2xl border border-accent/40 bg-[var(--color-surface)] font-bold text-ink shadow-md ${
+            inArena ? 'px-3 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'
+          }`}
+        >
+          <MessageSquareQuote className="h-4 w-4 shrink-0 text-accent" />
+          <div className="min-w-0 flex-1 leading-snug">
+            {voiceCaption.characterName && (
+              <span className="mr-1.5 hidden font-mono text-[10px] font-extrabold uppercase tracking-wider text-accent sm:inline">
+                {voiceCaption.characterName}:
+              </span>
+            )}
+            <span>{voiceCaption.caption}</span>
+          </div>
+          {voiceCaption.skippable && (
+            <button
+              type="button"
+              onClick={() => soundEngine.stopActiveVoice()}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-black/8 px-2 py-1 font-mono text-[10px] font-extrabold text-ink-2 transition hover:bg-danger/15 hover:text-danger dark:bg-white/10"
+              data-testid="caption-skip-btn"
+            >
+              <SkipForward className="h-3 w-3" />
+              Skip
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="dot-matrix relative min-h-dvh overflow-x-hidden bg-[var(--color-bg)] text-ink">
       {activeToast && (
@@ -2144,40 +2186,8 @@ export function App() {
         </div>
       )}
 
-      {/* Voice / Explainer / Roast / Hype Caption Banner (in-flow so it never covers cards or buttons) */}
-      {voiceCaption && settings.captionsEnabled && (
-        <div
-          className={
-            screen.kind === 'arena'
-              ? 'pointer-events-none fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 w-full max-w-md -translate-x-1/2 px-3 sm:bottom-4'
-              : 'sticky top-0 z-40 mx-auto w-full max-w-4xl px-3 pt-2'
-          }
-          data-testid="voice-caption-banner"
-        >
-          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-accent/40 bg-[var(--color-surface)] px-3.5 py-2 text-xs font-bold text-ink shadow-md">
-            <MessageSquareQuote className="h-4 w-4 shrink-0 text-accent" />
-            <div className="min-w-0 flex-1 leading-snug">
-              {voiceCaption.characterName && (
-                <span className="mr-1.5 hidden font-mono text-[10px] font-extrabold uppercase tracking-wider text-accent sm:inline">
-                  {voiceCaption.characterName}:
-                </span>
-              )}
-              <span>{voiceCaption.caption}</span>
-            </div>
-            {voiceCaption.skippable && (
-              <button
-                type="button"
-                onClick={() => soundEngine.stopActiveVoice()}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-black/8 px-2 py-1 font-mono text-[10px] font-extrabold text-ink-2 transition hover:bg-danger/15 hover:text-danger dark:bg-white/10"
-                data-testid="caption-skip-btn"
-              >
-                <SkipForward className="h-3 w-3" />
-                Skip
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Voice / Explainer / Roast / Hype Caption Banner (sticky top outside Arena; in-flow above keyboard inside Arena) */}
+      {screen.kind !== 'arena' && renderVoiceCaptionBanner(false)}
 
       <div className="relative z-10">
         {screen.kind === 'home' && pendingBeatChallenge && (
@@ -2441,6 +2451,7 @@ export function App() {
             session={screen.session}
             settings={settings}
             theme={theme}
+            arenaCaptionBanner={renderVoiceCaptionBanner(true)}
             onToggleTheme={toggleTheme}
             audioProfile={audioProfile}
             onChangeAudio={setAudioProfile}
@@ -2472,6 +2483,7 @@ export function App() {
             onCupComplete={handleCupComplete}
             onTwistComplete={handleTwistComplete}
             onTrollComplete={handleTrollComplete}
+            onSwitchTrollVariant={(variantId) => void launchTrollRace(variantId)}
             onCustomComplete={handleCustomComplete}
             onFriendGhostComplete={handleFriendGhostComplete}
             onLeaveMidRun={(snapshot) => {
@@ -2839,7 +2851,7 @@ export function App() {
                   } else if (screen.payload.kind === 'twist') {
                     void launchTwistRace();
                   } else if (screen.payload.kind === 'troll') {
-                    void launchTrollRace();
+                    void launchTrollRace(screen.payload.trollSession.chaosVariant?.id);
                   } else if (screen.payload.kind === 'custom-challenge') {
                     if (screen.payload.customSession.isDraftSetup && customDraftParams) {
                       void launchDraftGhostRun(customDraftParams);

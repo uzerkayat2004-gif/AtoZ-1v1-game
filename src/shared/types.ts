@@ -742,7 +742,35 @@ export type TrollPrankKind =
   | 'shake'
   | 'tiny-text'
   | 'color-lie'
-  | 'slow-motion';
+  | 'slow-motion'
+  | 'tap-scramble'
+  | 'abcd-flip'
+  | 'meme-wording'
+  | 'row-flip'
+  | 'drunk-tilt'
+  | 'meme-roast';
+
+export type TrollChaosVariantId =
+  | 'gremlin-classic'
+  | 'abcd-soup'
+  | 'musical-chairs'
+  | 'brainrot-caps'
+  | 'upside-down-floor'
+  | 'moonwalk-reverse';
+
+export type TrollChaosVariantSpec = {
+  id: TrollChaosVariantId;
+  badge: string;
+  name: string;
+  tagline: string;
+  abcdLayout?: boolean | undefined;
+  scrambleEveryTap?: boolean | undefined;
+  memeKeycaps?: boolean | undefined;
+  flipRowsVertical?: boolean | undefined;
+  upsideDownTilt?: boolean | undefined;
+  reverseSequence?: boolean | undefined;
+  clickOnly: boolean;
+};
 
 export type TrollVoiceCategory =
   | 'gremlin_intro'
@@ -782,6 +810,8 @@ export type TrollPrankSpec = {
 export type TrollStatus = {
   dayKey: string;
   isKeyboardDay: boolean;
+  clickOnly?: boolean | undefined;
+  chaosVariant?: TrollChaosVariantSpec | undefined;
   difficultyLabel?: string | undefined;
   limitMs: number;
   gremlinTargetMs: number;
@@ -804,6 +834,8 @@ export type TrollStartResponse = {
   postNumber: number;
   sequence: string[];
   isKeyboardDay: boolean;
+  clickOnly?: boolean | undefined;
+  chaosVariant?: TrollChaosVariantSpec | undefined;
   difficultyLabel?: string | undefined;
   limitMs: number;
   gremlinTargetMs: number;
@@ -820,6 +852,7 @@ export type TrollFinishRequest = {
   timedOut?: boolean | undefined;
   fakeGoPenaltyMs?: number | undefined;
   practiceGuideUsed?: boolean | undefined;
+  inputMode?: RaceInputMode | undefined;
 };
 
 export type TrollFinishResponse = {

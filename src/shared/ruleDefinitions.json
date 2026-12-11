@@ -590,16 +590,17 @@
     "mode": "troll",
     "legacyKind": "gremlin",
     "name": "The Gremlin",
-    "description": "Type A to Z while surviving The Gremlin's seeded pranks today.",
+    "description": "Mouse or tap only — physical keyboard off. Survive flipping layouts, switching keys, and meme pranks!",
     "explainerClipId": "explain_troll_daily",
     "explainerScript": "The Gremlin. Type A to Z while surviving The Gremlin's seeded pranks today.",
     "sequenceKind": "classic",
     "runs": 1,
     "letterCount": 26,
-    "limitMs": 40000,
-    "parMs": 13500,
+    "limitMs": 45000,
+    "parMs": 22500,
+    "clickOnly": true,
     "voiceCharacter": "gremlin",
-    "changesTyping": false
+    "changesTyping": true
   },
   {
     "ruleId": "cup:daily",

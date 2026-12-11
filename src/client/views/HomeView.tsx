@@ -1380,14 +1380,23 @@ export function HomeView({
                               <span className="text-sm font-extrabold text-ink">
                                 Troll · The Gremlin
                               </span>
+                              {trollStatus.chaosVariant && (
+                                <span
+                                  className="rounded-full bg-lime-500/15 px-2 py-0.5 font-mono text-[10px] font-extrabold text-lime-700 dark:text-lime-300"
+                                  data-testid="today-troll-variant-badge"
+                                >
+                                  {trollStatus.chaosVariant.badge}
+                                </span>
+                              )}
                               <span className="rounded-full bg-black/5 px-2 py-0.5 font-mono text-[10px] font-bold text-ink-2 dark:bg-white/8">
                                 {trollStatus.difficultyLabel ?? 'Today'} · Target{' '}
                                 {formatMs(trollStatus.gremlinTargetMs)}
                               </span>
                             </div>
                             <p className="whitespace-normal break-words text-xs font-medium leading-snug text-ink-2">
-                              {trollStatus.pranks.length} secret pranks seeded for everyone today —
-                              beat The Gremlin for Gremlin Slayer.
+                              {trollStatus.chaosVariant?.tagline ??
+                                `${trollStatus.pranks.length} secret pranks seeded for everyone today — beat The Gremlin for Gremlin Slayer.`}{' '}
+                              ({trollStatus.pranks.length} pranks · Mouse / tap only)
                             </p>
                             <div className="pt-0.5 font-mono text-[11px] font-bold text-ink-3">
                               {trollStatus.completed && trollStatus.officialTimeMs !== null ? (

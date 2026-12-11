@@ -7,35 +7,123 @@ import { ALPHABET } from './sequences';
 import type {
   GhostRun,
   KeyLogEntry,
+  TrollChaosVariantId,
+  TrollChaosVariantSpec,
   TrollPrankKind,
   TrollPrankSpec,
   TrollVoiceCategory,
 } from './types';
 
-export const TROLL_LIMIT_MS = 40_000;
+export const TROLL_LIMIT_MS = 45_000;
 export const TROLL_FAKE_GO_PENALTY_MS = 1_000;
 export const TROLL_FAKE_GO_HOLD_MS = 1_450;
 export const TROLL_FREEZE_MS = 1_000;
 export const TROLL_SHUFFLE_MS = 3_000;
-export const TROLL_UPSIDE_DOWN_MS = 2_200;
+export const TROLL_UPSIDE_DOWN_MS = 2_400;
 export const TROLL_GHOST_KEY_MS = 2_400;
-export const TROLL_MIRROR_MS = 2_400;
-export const TROLL_BLACKOUT_BLINK_MS = 600;
-export const TROLL_SHAKE_MS = 2_000;
-export const TROLL_TINY_TEXT_MS = 2_400;
-export const TROLL_COLOR_LIE_MS = 2_400;
+export const TROLL_MIRROR_MS = 2_600;
+export const TROLL_BLACKOUT_BLINK_MS = 650;
+export const TROLL_SHAKE_MS = 2_200;
+export const TROLL_TINY_TEXT_MS = 2_600;
+export const TROLL_COLOR_LIE_MS = 2_600;
 export const TROLL_SLOW_MOTION_MS = 2_200;
-export const TROLL_DECOY_MS = 2_200;
-export const TROLL_FAKE_FINISH_MS = 1_100;
+export const TROLL_DECOY_MS = 2_500;
+export const TROLL_FAKE_FINISH_MS = 1_200;
+export const TROLL_ABCD_FLIP_MS = 3_400;
+export const TROLL_MEME_WORDING_MS = 3_400;
+export const TROLL_ROW_FLIP_MS = 3_200;
+export const TROLL_DRUNK_TILT_MS = 2_800;
 
 export const GREMLIN_LINES = {
   intro: [
-    'Welcome to Gremlin Territory. Try not to blink!',
-    "Hope you brought spare thumbs. Let's chaos-type!",
+    'Welcome to Gremlin Territory. Mouse/tap only — try not to rage quit!',
+    'Hope you brought fast thumbs. No physical keyboard saving you today!',
+    'Keyboard? Scrambled. Brain? Fried. Let the meme chaos begin!',
   ],
-  win: 'Whoa, you actually beat the Gremlin! Respect.',
-  lose: 'Gotcha! The Gremlin wins again, better luck tomorrow!',
+  win: 'Wait WHAT?! You actually survived the brainrot chaos! Gremlin Slain.',
+  lose: 'Skill issue!! The Gremlin farmed clips off your misclicks today!',
 } as const;
+
+export const TROLL_CHAOS_VARIANTS: readonly TrollChaosVariantSpec[] = [
+  {
+    id: 'abcd-soup',
+    badge: '🔠 ABCD SOUP',
+    name: 'ABCD Flipped Board',
+    tagline: 'QWERTY deleted! Keys rearranged A-B-C-D…Z + chaotic pranks.',
+    abcdLayout: true,
+    clickOnly: true,
+  },
+  {
+    id: 'brainrot-caps',
+    badge: '🗣️ BRAINROT KEYS',
+    name: 'Meme Word Keycaps',
+    tagline: 'Keys scream BRUH / NOPE / OHIO + crooked key angles!',
+    memeKeycaps: true,
+    upsideDownTilt: true,
+    clickOnly: true,
+  },
+  {
+    id: 'upside-down-floor',
+    badge: '🙃 CEILING FLOOR',
+    name: 'Row-Flipped Upside Down',
+    tagline: 'Bottom row on top, top row on bottom, plus sneaky ambushes.',
+    flipRowsVertical: true,
+    upsideDownTilt: true,
+    clickOnly: true,
+  },
+  {
+    id: 'musical-chairs',
+    badge: '🔀 SWITCH ON CLICK',
+    name: 'Musical Chairs',
+    tagline: 'Click ANY letter and the entire keyboard immediately switches spots!',
+    scrambleEveryTap: true,
+    clickOnly: true,
+  },
+  {
+    id: 'moonwalk-reverse',
+    badge: '⏪ MOONWALK Z→A',
+    name: 'Backwards Meme Rush',
+    tagline: 'Click Z down to A while dodging flips, traps, and decoys.',
+    reverseSequence: true,
+    clickOnly: true,
+  },
+  {
+    id: 'gremlin-classic',
+    badge: '👹 GREMLIN AMBUSH',
+    name: 'Classic Chaos Run',
+    tagline: 'Mouse/tap A–Z with wild random meme pranks ambushing mid-run.',
+    clickOnly: true,
+  },
+] as const;
+
+export const TROLL_MEME_STUN_ROASTS = [
+  '💀 SKILL ISSUE (+0.25s)',
+  '🧢 HUGE CAP — WRONG KEY',
+  '🤡 CAUGHT IN 4K',
+  '📉 L + RATIO + MISCLICK',
+  '🦥 GRANDMA TYPING PACE',
+  '😭 MY DOG CLICKS BETTER',
+  '💔 EMOTIONAL DAMAGE',
+] as const;
+
+export const TROLL_MEME_KEYCAP_WORDS = [
+  'BRUH',
+  'NOPE',
+  'BONK',
+  'SUS',
+  'L',
+  'RATIO',
+  'OHIO',
+  'COPE',
+  'WHY?',
+  'SLOW',
+  'CAP',
+  'GG',
+  'RIZZ',
+  'RIP',
+  'MEOW',
+  'YEET',
+] as const;
 
 export type PrankTemplate = {
   kind: TrollPrankKind;
@@ -169,10 +257,178 @@ export const PRANK_CATALOG: readonly PrankTemplate[] = [
     kind: 'slow-motion',
     label: 'Sludge Keys',
     voiceCategory: 'gremlin_slow_motion',
-    defaultTaunt: 'Welcome to molasses mode! Every key feels heavy!',
+    defaultTaunt: 'Dial-up brain! Every key moves in slow motion now!',
     overheadMs: 600,
   },
+  {
+    kind: 'tap-scramble',
+    label: 'Switch on Click!',
+    voiceCategory: 'gremlin_shuffle',
+    defaultTaunt: 'Musical chairs! Click one key and EVERY letter jumps seats!',
+    overheadMs: 1_150,
+  },
+  {
+    kind: 'abcd-flip',
+    label: 'ABCD Alphabet Soup',
+    voiceCategory: 'gremlin_mirror',
+    defaultTaunt: 'QWERTY revoked! Enjoy hunting A-B-C-D like an iPad kid!',
+    overheadMs: 950,
+  },
+  {
+    kind: 'meme-wording',
+    label: 'Brainrot Keycaps',
+    voiceCategory: 'gremlin_decoy',
+    defaultTaunt: 'Keycaps caught brainrot! Ignore BRUH & NOPE and lock in!',
+    overheadMs: 900,
+  },
+  {
+    kind: 'row-flip',
+    label: 'Top-Bottom Flip',
+    voiceCategory: 'gremlin_upside_down',
+    defaultTaunt: 'Bottom row moved upstairs! Upside-down floor activated!',
+    overheadMs: 950,
+  },
+  {
+    kind: 'drunk-tilt',
+    label: 'Ohio Spin',
+    voiceCategory: 'gremlin_shake',
+    defaultTaunt: 'Keyboard caught the Ohio spin! Steady that cursor, champ!',
+    overheadMs: 800,
+  },
+  {
+    kind: 'meme-roast',
+    label: 'Emotional Damage',
+    voiceCategory: 'gremlin_color_lie',
+    defaultTaunt: 'eMoTiOnAl DaMaGe! My toaster clicks faster + keys swapped!',
+    overheadMs: 850,
+  },
 ] as const;
+
+export function getTrollVariantById(id?: TrollChaosVariantId | null): TrollChaosVariantSpec {
+  return TROLL_CHAOS_VARIANTS.find((v) => v.id === id) ?? TROLL_CHAOS_VARIANTS[0]!;
+}
+
+/**
+ * Picks today's deterministic Chaos Variant so Daily Troll changes rules/feel day-to-day
+ * (ABCD layout, Switch-on-Click, Brainrot Keycaps, Upside-Down Floor, Moonwalk Z->A, Classic).
+ */
+export function getDailyTrollVariant(dayKey: string): TrollChaosVariantSpec {
+  const dayNum = Math.abs(getDayNumber(dayKey));
+  return TROLL_CHAOS_VARIANTS[dayNum % TROLL_CHAOS_VARIANTS.length] ?? TROLL_CHAOS_VARIANTS[0]!;
+}
+
+export function getAbcdQwertyRows(): string[][] {
+  return [
+    ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'],
+    ['K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S'],
+    ['T', 'U', 'V', 'W', 'X', 'Y', 'Z'],
+  ];
+}
+
+export function flipRowsTopBottom(rows: readonly (readonly string[])[]): string[][] {
+  if (rows.length < 3) return rows.map((r) => [...r]);
+  return [[...rows[2]!], [...rows[1]!], [...rows[0]!]];
+}
+
+export function toMockingCase(text: string): string {
+  let upper = false;
+  return [...text]
+    .map((ch) => {
+      if (!/[a-zA-Z]/.test(ch)) return ch;
+      upper = !upper;
+      return upper ? ch.toUpperCase() : ch.toLowerCase();
+    })
+    .join('');
+}
+
+export type MemeKeyDisplayEntry = {
+  label?: string | undefined;
+  memeTag?: string | undefined;
+  tiltDeg?: number | undefined;
+};
+
+/**
+ * Builds visual keycap overrides (meme words like BRUH / NOPE / OHIO + crooked tilts)
+ * while keeping the active target & upcoming 1-2 keys identifiable so it stays skill-based.
+ */
+export function buildTrollKeyDisplayMap(params: {
+  seed: string;
+  targetLetter: string;
+  upcomingLetters: readonly string[];
+  memeKeycaps: boolean;
+  crookedTilt: boolean;
+}): Record<string, MemeKeyDisplayEntry> | undefined {
+  if (!params.memeKeycaps && !params.crookedTilt) {
+    return undefined;
+  }
+  const safeSet = new Set([params.targetLetter, ...params.upcomingLetters.slice(0, 2)]);
+  const rng = mulberry32(hash32(`troll-keycaps:${params.seed}`));
+  const map: Record<string, MemeKeyDisplayEntry> = {};
+
+  for (let i = 0; i < ALPHABET.length; i++) {
+    const ch = ALPHABET[i]!;
+    const tiltDeg = params.crookedTilt ? Math.round((rng() - 0.5) * 18) : undefined;
+    if (params.memeKeycaps) {
+      if (safeSet.has(ch)) {
+        const safeTags = ['trust?', 'lock in', 'pls', 'here!'] as const;
+        map[ch] = {
+          label: ch,
+          memeTag: safeTags[Math.floor(rng() * safeTags.length)] ?? 'pls',
+          ...(tiltDeg !== undefined ? { tiltDeg } : {}),
+        };
+      } else {
+        const word =
+          TROLL_MEME_KEYCAP_WORDS[Math.floor(rng() * TROLL_MEME_KEYCAP_WORDS.length)] ?? 'BRUH';
+        map[ch] = {
+          label: word,
+          ...(tiltDeg !== undefined ? { tiltDeg } : {}),
+        };
+      }
+    } else if (tiltDeg !== undefined) {
+      map[ch] = { tiltDeg };
+    }
+  }
+  return map;
+}
+
+/**
+ * Adapts seeded daily pranks to match reversed or custom target sequences (e.g. Z->A Moonwalk)
+ * so every trigger letter and taunt matches the player's actual active sequence index.
+ */
+export function adaptTrollPranksToSequence(
+  pranks: readonly TrollPrankSpec[],
+  sequence: readonly string[]
+): TrollPrankSpec[] {
+  const finalLetter = sequence[sequence.length - 1] ?? 'Z';
+  return pranks.map((p) => {
+    const seqTrigger = sequence[p.triggerIndex] ?? p.triggerLetter;
+    const seqNext = sequence[p.triggerIndex + 1] ?? finalLetter;
+    let taunt = p.taunt;
+    if (p.kind === 'fake-finish') {
+      taunt = `Congrats you won—PSYCH! You still forgot ${finalLetter}!`;
+    } else if (p.kind === 'detour' && p.detourLetter) {
+      taunt = `Detour! Hit ${p.detourLetter} before ${seqNext}!`;
+    } else if (p.kind === 'key-swap' && p.swapWithLetter) {
+      taunt = `Key Swap! ${seqNext} and ${p.swapWithLetter} traded places for 3 letters!`;
+    } else if (p.kind === 'meme-roast' && p.swapWithLetter) {
+      taunt = `Emotional Damage! ${seqNext} and ${p.swapWithLetter} swapped seats!`;
+    } else if (p.kind === 'decoy' && p.decoyLetter) {
+      taunt = `Decoy! Don't tap the glowing ${p.decoyLetter}—stay on ${seqNext}!`;
+    } else if (p.kind === 'double-tap') {
+      taunt = `Double Tap! Hit ${seqNext} TWICE to unlock it!`;
+    }
+    return {
+      ...p,
+      triggerLetter: seqTrigger,
+      taunt,
+    };
+  });
+}
+
+export function buildTrollMistakeRoast(mistakeCount: number, seed = ''): string {
+  const idx = (Math.abs(mistakeCount) + hash32(seed)) % TROLL_MEME_STUN_ROASTS.length;
+  return TROLL_MEME_STUN_ROASTS[idx] ?? TROLL_MEME_STUN_ROASTS[0];
+}
 
 export type TrollWeekdayDifficulty = {
   dayOfWeek: number; // 0=Sun..6=Sat
@@ -290,10 +546,13 @@ export function getDailyTrollPranks(dayKey: string): TrollPrankSpec[] {
       const candidates = ALPHABET.filter((ch) => ch !== triggerLetter && ch !== nextLetter);
       detourLetter = candidates[Math.floor(rng() * candidates.length)] ?? 'Q';
       taunt = `Detour! Hit ${detourLetter} before ${nextLetter}!`;
-    } else if (tmpl.kind === 'key-swap') {
+    } else if (tmpl.kind === 'key-swap' || tmpl.kind === 'meme-roast') {
       const candidates = ALPHABET.filter((ch) => ch !== triggerLetter && ch !== nextLetter);
       swapWithLetter = candidates[Math.floor(rng() * candidates.length)] ?? 'X';
-      taunt = `Key Swap! ${nextLetter} and ${swapWithLetter} traded places for 3 letters!`;
+      taunt =
+        tmpl.kind === 'meme-roast'
+          ? `Emotional Damage! ${nextLetter} and ${swapWithLetter} swapped seats!`
+          : `Key Swap! ${nextLetter} and ${swapWithLetter} traded places for 3 letters!`;
     } else if (tmpl.kind === 'decoy') {
       const candidates = ALPHABET.filter((ch) => ch !== triggerLetter && ch !== nextLetter);
       decoyLetter = candidates[Math.floor(rng() * candidates.length)] ?? 'K';
@@ -317,7 +576,7 @@ export function getDailyTrollPranks(dayKey: string): TrollPrankSpec[] {
 }
 
 /**
- * Computes minimum par time for The Gremlin accounting for classic A-Z par (11s),
+ * Computes minimum par time for The Gremlin accounting for mouse/tap-only chaos speed,
  * mandatory prank overhead, and weekday difficulty curve (Monday gentler -> Sunday brutal).
  */
 export function computeGremlinBaseParMs(
@@ -329,7 +588,8 @@ export function computeGremlinBaseParMs(
   for (const prank of pranks) {
     overheadMs += overheadByKind.get(prank.kind) ?? 600;
   }
-  return Math.max(PAR_MS.classic + 1_500, PAR_MS.classic + overheadMs);
+  const mouseTapBaselineMs = PAR_MS.classic + 7_000;
+  return Math.max(PAR_MS.classic + 1_500, mouseTapBaselineMs + overheadMs);
 }
 
 /**

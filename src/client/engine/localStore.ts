@@ -82,9 +82,12 @@ import {
   pickBotReadyDelayMs,
 } from '../../shared/readyStateMachine';
 import {
+  adaptTrollPranksToSequence,
   buildGremlinGhost,
   computeGremlinTargetMs,
   getDailyTrollPranks,
+  getDailyTrollVariant,
+  getTrollVariantById,
   getTrollWeekdayDifficulty,
   isTrollKeyboardDay,
   pickGremlinIntroLine,
@@ -158,6 +161,8 @@ import type {
   SoloFinishRequest,
   SoloFinishResponse,
   SoloStatus,
+  TrollChaosVariantId,
+  TrollChaosVariantSpec,
   TrollFinishRequest,
   TrollFinishResponse,
   TrollStartResponse,
@@ -287,6 +292,9 @@ type ActiveTrollRace = {
   sequence: string[];
   limitMs: number;
   gremlinTargetMs: number;
+  chaosVariant: TrollChaosVariantSpec;
+  clickOnly: boolean;
+  isPracticeVariant: boolean;
   startedAt: number | null;
 };
 
@@ -1443,9 +1451,12 @@ export const localStore = {
     };
 
     const trollDiff = getTrollWeekdayDifficulty(todayKey);
+    const trollVariant = getDailyTrollVariant(todayKey);
     const trollStatus: TrollStatus = {
       dayKey: todayKey,
       isKeyboardDay: isTrollKeyboardDay(todayKey),
+      clickOnly: trollVariant.clickOnly,
+      chaosVariant: trollVariant,
       difficultyLabel: trollDiff.label,
       limitMs: TROLL_LIMIT_MS,
       gremlinTargetMs,
@@ -3233,11 +3244,18 @@ export const localStore = {
     return { ghosts: filtered };
   },
 
-  async startTroll(dayKey?: string): Promise<TrollStartResponse> {
+  async startTroll(dayKey?: string, variantId?: TrollChaosVariantId): Promise<TrollStartResponse> {
     const state = loadPersistedState();
     const dk = dayKey ?? getUtcDayKey();
-    const seq = generateSequenceForKind('classic', { runs: 1, seed: `${dk}:troll` });
-    const pranks = getDailyTrollPranks(dk);
+    const dailyVariant = getDailyTrollVariant(dk);
+    const chosenVariant = variantId ? getTrollVariantById(variantId) : dailyVariant;
+    const isPracticeVariant = Boolean(variantId && chosenVariant.id !== dailyVariant.id);
+    const seq = generateSequenceForKind(chosenVariant.reverseSequence ? 'reverse' : 'classic', {
+      runs: 1,
+      seed: `${dk}:troll`,
+    });
+    const rawPranks = getDailyTrollPranks(dk);
+    const pranks = chosenVariant.reverseSequence ? adaptTrollPranksToSequence(rawPranks, seq) : rawPranks;
     const soloBest = state.soloDailyByDay[dk]?.bestMs;
     const targetMs = computeGremlinTargetMs(pranks, soloBest ? [soloBest] : [], dk);
     const raceId = makeUid('troll');
@@ -3247,6 +3265,9 @@ export const localStore = {
       sequence: seq,
       limitMs: TROLL_LIMIT_MS,
       gremlinTargetMs: targetMs,
+      chaosVariant: chosenVariant,
+      clickOnly: chosenVariant.clickOnly,
+      isPracticeVariant,
       startedAt: null,
     });
     return {
@@ -3257,12 +3278,14 @@ export const localStore = {
       postNumber: getDayNumber(dk),
       sequence: seq,
       isKeyboardDay: isTrollKeyboardDay(dk),
+      clickOnly: chosenVariant.clickOnly,
+      chaosVariant: chosenVariant,
       difficultyLabel: getTrollWeekdayDifficulty(dk).label,
       limitMs: TROLL_LIMIT_MS,
       gremlinTargetMs: targetMs,
       gremlinGhost: buildGremlinGhost({ dayKey: dk, targetMs, letterCount: seq.length }),
       pranks,
-      isPractice: Boolean(state.trollByDay[dk]),
+      isPractice: Boolean(state.trollByDay[dk]) || isPracticeVariant,
     };
   },
 
@@ -3279,8 +3302,11 @@ export const localStore = {
     const race = activeTrollRaces.get(body.raceId);
     const dk = race?.dayKey ?? getUtcDayKey();
     const seq = race?.sequence ?? generateSequenceForKind('classic', { runs: 1, seed: `${dk}:troll` });
-    const pranks = getDailyTrollPranks(dk);
-    const val = validateTrollKeyLog({
+    const rawPranks = getDailyTrollPranks(dk);
+    const pranks = race?.chaosVariant?.reverseSequence
+      ? adaptTrollPranksToSequence(rawPranks, seq)
+      : rawPranks;
+    const rawVal = validateTrollKeyLog({
       pranks,
       keyLog: body.keyLog,
       startedAtMs: race?.startedAt ?? Math.max(0, nowSyncedMs() - 60_000),
@@ -3288,7 +3314,19 @@ export const localStore = {
       fakeGoPenaltyMs: body.fakeGoPenaltyMs ?? 0,
       allowIncomplete: Boolean(body.timedOut),
     });
-    const isPractice = Boolean(body.practiceGuideUsed);
+    const blockedByClickOnly =
+      Boolean(race?.clickOnly) &&
+      (body.inputMode === 'keyboard' || body.inputMode === 'mixed');
+    const val = blockedByClickOnly
+      ? {
+          ...rawVal,
+          valid: false,
+          reason: 'keyboard-not-allowed',
+          completed: false,
+          totalTimeMs: null,
+        }
+      : rawVal;
+    const isPractice = Boolean(body.practiceGuideUsed) || Boolean(race?.isPracticeVariant);
     const targetMs = race?.gremlinTargetMs ?? computeGremlinTargetMs(pranks, [], dk);
     const passed = val.valid && val.completed;
     const finalTimeMs = passed ? val.totalTimeMs : null;

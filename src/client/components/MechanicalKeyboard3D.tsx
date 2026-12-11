@@ -23,6 +23,16 @@ type MechanicalKeyboard3DProps = {
   hideActiveHighlight?: boolean | undefined;
   showKeyGuide?: boolean | undefined;
   customRows?: string[][] | undefined;
+  keyDisplayMap?:
+    | Record<
+        string,
+        {
+          label?: string | undefined;
+          memeTag?: string | undefined;
+          tiltDeg?: number | undefined;
+        }
+      >
+    | undefined;
   shiftActive?: boolean | undefined;
   onToggleShift?: (() => void) | undefined;
   spaceLabel?: string | undefined;
@@ -51,6 +61,7 @@ export function MechanicalKeyboard3D({
   hideActiveHighlight = false,
   showKeyGuide = false,
   customRows,
+  keyDisplayMap,
   shiftActive = false,
   onToggleShift,
   spaceLabel = 'A → Z  CUSTOM MECHANICAL',
@@ -99,6 +110,9 @@ export function MechanicalKeyboard3D({
     const isJustHit = (isJustHitState || letter === justHitLetter) && running;
     const isRivalTarget = effectiveGuide && letter === rivalTargetLetter && !isTarget;
     const isHoming = !blackout && (letter === 'F' || letter === 'J');
+    const override = keyDisplayMap?.[letter];
+    const shownLabel = override?.label ?? letter;
+    const isMemeWord = shownLabel.length > 1;
     const visualState =
       !effectiveGuide && rawVisualState !== 'wrong' && rawVisualState !== 'just-hit'
         ? 'idle'
@@ -143,14 +157,23 @@ export function MechanicalKeyboard3D({
         data-key-state={visualState}
         className={`group relative flex flex-1 touch-none select-none flex-col items-center justify-center font-mono font-extrabold ${
           clickOnly
-            ? 'h-[52px] [@media(min-height:800px)]:h-14 [@media(min-height:1000px)]:h-16 text-lg'
-            : 'h-12 [@media(min-height:900px)]:h-14 text-base'
+            ? `h-[52px] [@media(min-height:800px)]:h-14 [@media(min-height:1000px)]:h-16 ${
+                isMemeWord ? 'text-[11px] leading-none tracking-tight' : 'text-lg'
+              }`
+            : `h-12 [@media(min-height:900px)]:h-14 ${
+                isMemeWord ? 'text-[10px] leading-none tracking-tight' : 'text-base'
+              }`
         } ${
           onLetterPress ? 'cursor-pointer' : 'cursor-default'
         } ${cls}`}
       >
         <span
           key={isWrong ? `w${shakeKey}` : isJustHitState ? `h${hitKey}` : 's'}
+          style={
+            override?.tiltDeg
+              ? { transform: `rotate(${override.tiltDeg}deg)` }
+              : undefined
+          }
           className={`pointer-events-none relative z-10 flex flex-col items-center justify-center transition-transform duration-75 group-active:translate-y-0.5 ${
             isJustHit && !isWrong ? 'translate-y-0.5' : ''
           } ${
@@ -166,19 +189,25 @@ export function MechanicalKeyboard3D({
               blackout ? 'opacity-0' : 'opacity-100'
             }`}
           >
-            {letter}
+            {shownLabel}
           </span>
-          {isHoming && (
-            <span
-              aria-hidden="true"
-              className={`mt-0.5 h-[2px] w-3 rounded-full ${
-                isTarget || isJustHitState || isWrong
-                  ? 'bg-white/80'
-                  : isDone
-                    ? 'bg-emerald-600/60 dark:bg-emerald-300/60'
-                    : 'bg-slate-400/70 dark:bg-slate-400/50'
-              }`}
-            />
+          {override?.memeTag && !blackout ? (
+            <span className="mt-0.5 text-[8px] font-bold leading-none opacity-75">
+              {override.memeTag}
+            </span>
+          ) : (
+            isHoming && (
+              <span
+                aria-hidden="true"
+                className={`mt-0.5 h-[2px] w-3 rounded-full ${
+                  isTarget || isJustHitState || isWrong
+                    ? 'bg-white/80'
+                    : isDone
+                      ? 'bg-emerald-600/60 dark:bg-emerald-300/60'
+                      : 'bg-slate-400/70 dark:bg-slate-400/50'
+                }`}
+              />
+            )
           )}
         </span>
         {isTarget && !stunned && (
