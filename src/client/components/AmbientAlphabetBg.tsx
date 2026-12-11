@@ -113,10 +113,15 @@ export function AmbientAlphabetBg({
 }: AmbientAlphabetBgProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const themeRef = useRef<ThemeMode>(theme);
+  const dimmedRef = useRef<boolean>(dimmed);
 
   useEffect(() => {
     themeRef.current = theme;
   }, [theme]);
+
+  useEffect(() => {
+    dimmedRef.current = dimmed;
+  }, [dimmed]);
 
   useEffect(() => {
     if (hidden) return;
@@ -129,12 +134,12 @@ export function AmbientAlphabetBg({
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    let dpr = Math.min(1.25, window.devicePixelRatio || 1);
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = Math.min(1.25, window.devicePixelRatio || 1);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
@@ -143,7 +148,9 @@ export function AmbientAlphabetBg({
     };
     resize();
 
-    const count = Math.min(34, Math.max(18, Math.floor((width * height) / 44000)));
+    const maxCount = width < 768 ? 16 : 26;
+    const minCount = width < 768 ? 10 : 16;
+    const count = Math.min(maxCount, Math.max(minCount, Math.floor((width * height) / 56000)));
     const glyphs: GlyphParticle[] = Array.from({ length: count }, (_, i) => {
       const z = 0.3 + ((i * 37) % 70) / 100;
       const char = LETTERS[i % 26] ?? 'A';
@@ -206,16 +213,36 @@ export function AmbientAlphabetBg({
     window.addEventListener('atoz:keypulse', onKeyPulse);
 
     let rafId = 0;
+    let lastDrawTime = performance.now();
+    let hasActiveFlash = false;
 
-    const render = () => {
+    const renderFrame = (now: number) => {
+      rafId = 0;
+      if (document.visibilityState === 'hidden') {
+        return;
+      }
+
+      const activePulse = shockwaves.length > 0 || hasActiveFlash;
+      const targetIntervalMs = activePulse ? 16 : dimmedRef.current ? 42 : 33;
+      const elapsed = now - lastDrawTime;
+
+      if (!reducedMotion && elapsed < targetIntervalMs - 2) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+
+      const dtScale = Math.min(3, Math.max(0.5, elapsed / 16.6667));
+      lastDrawTime = now;
+      hasActiveFlash = false;
+
       ctx.clearRect(0, 0, width, height);
       const palette = themeRef.current === 'dark' ? DARK_SWATCHES : LIGHT_SWATCHES;
 
       for (let i = shockwaves.length - 1; i >= 0; i--) {
         const sw = shockwaves[i];
         if (!sw) continue;
-        sw.radius += (sw.maxRadius - sw.radius) * 0.065 + 4;
-        sw.alpha *= 0.94;
+        sw.radius += ((sw.maxRadius - sw.radius) * 0.065 + 4) * dtScale;
+        sw.alpha *= Math.pow(0.94, dtScale);
 
         ctx.save();
         ctx.beginPath();
@@ -242,19 +269,23 @@ export function AmbientAlphabetBg({
           if (distSq > 1 && distSq < radius * radius) {
             const dist = Math.sqrt(distSq);
             const force = ((radius - dist) / radius) * 0.6 * g.z;
-            g.x += (dx / dist) * force * 4.2;
-            g.y += (dy / dist) * force * 4.2;
+            g.x += (dx / dist) * force * 4.2 * dtScale;
+            g.y += (dy / dist) * force * 4.2 * dtScale;
           }
 
-          g.x += g.vx;
-          g.y += g.vy;
-          g.angle += g.vAngle;
+          g.x += g.vx * dtScale;
+          g.y += g.vy * dtScale;
+          g.angle += g.vAngle * dtScale;
 
           const baseVy = -0.22 * g.z;
-          g.vy += (baseVy - g.vy) * 0.03;
+          g.vy += (baseVy - g.vy) * Math.min(1, 0.03 * dtScale);
 
-          if (g.flash > 0.01) g.flash *= 0.92;
-          else g.flash = 0;
+          if (g.flash > 0.01) {
+            g.flash *= Math.pow(0.92, dtScale);
+            hasActiveFlash = true;
+          } else {
+            g.flash = 0;
+          }
 
           const pad = 80;
           if (g.y < -pad) {
@@ -297,15 +328,29 @@ export function AmbientAlphabetBg({
         ctx.restore();
       }
 
-      if (!reducedMotion) {
-        rafId = requestAnimationFrame(render);
+      if (!reducedMotion && document.visibilityState === 'visible') {
+        rafId = requestAnimationFrame(renderFrame);
       }
     };
 
-    render();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!reducedMotion && !rafId) {
+        lastDrawTime = performance.now();
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    renderFrame(performance.now());
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', resize);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseleave', onLeave);
@@ -320,51 +365,21 @@ export function AmbientAlphabetBg({
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none fixed inset-0 z-0 overflow-hidden select-none transition-opacity duration-500 ${
+      className={`pointer-events-none fixed inset-0 z-0 overflow-hidden select-none transition-opacity duration-300 ${
         dimmed ? 'opacity-45' : 'opacity-100'
       }`}
+      style={{ contain: 'strict' }}
     >
       <div
-        className="absolute left-1/2 -top-[24%] h-[600px] w-[920px] -translate-x-1/2 rounded-full blur-[150px]"
-        style={{
-          background: isDark
-            ? 'radial-gradient(ellipse, rgba(235, 168, 123, 0.08) 0%, rgba(245, 230, 211, 0.03) 48%, transparent 72%)'
-            : 'radial-gradient(ellipse, rgba(99, 102, 241, 0.18) 0%, rgba(56, 189, 248, 0.14) 45%, transparent 72%)',
-        }}
-      />
-      {!isDark && (
-        <>
-          <div
-            className="absolute -left-[10%] top-[12%] h-[540px] w-[540px] rounded-full blur-[140px]"
-            style={{
-              background: 'radial-gradient(circle, rgba(99, 102, 241, 0.16) 0%, transparent 70%)',
-            }}
-          />
-          <div
-            className="absolute -right-[8%] top-[8%] h-[520px] w-[520px] rounded-full blur-[140px]"
-            style={{
-              background: 'radial-gradient(circle, rgba(56, 189, 248, 0.18) 0%, transparent 70%)',
-            }}
-          />
-          <div
-            className="absolute bottom-[-18%] left-[20%] h-[580px] w-[620px] rounded-full blur-[150px]"
-            style={{
-              background: 'radial-gradient(circle, rgba(52, 211, 153, 0.15) 0%, transparent 72%)',
-            }}
-          />
-        </>
-      )}
-
-      <canvas
-        ref={canvasRef}
         className="absolute inset-0"
         style={{
-          maskImage:
-            'radial-gradient(ellipse 95% 88% at 50% 48%, rgba(0,0,0,0.95) 35%, rgba(0,0,0,0.4) 85%, transparent 100%)',
-          WebkitMaskImage:
-            'radial-gradient(ellipse 95% 88% at 50% 48%, rgba(0,0,0,0.95) 35%, rgba(0,0,0,0.4) 85%, transparent 100%)',
+          background: isDark
+            ? 'radial-gradient(ellipse 68% 48% at 50% 6%, rgba(235, 168, 123, 0.08) 0%, rgba(245, 230, 211, 0.025) 45%, transparent 74%)'
+            : 'radial-gradient(ellipse 68% 48% at 50% 6%, rgba(99, 102, 241, 0.14) 0%, rgba(56, 189, 248, 0.1) 42%, transparent 74%), radial-gradient(circle 420px at 8% 34%, rgba(99, 102, 241, 0.12) 0%, transparent 70%), radial-gradient(circle 400px at 92% 30%, rgba(56, 189, 248, 0.13) 0%, transparent 70%), radial-gradient(circle 460px at 42% 94%, rgba(52, 211, 153, 0.1) 0%, transparent 72%)',
         }}
       />
+
+      <canvas ref={canvasRef} className="absolute inset-0" />
     </div>
   );
 }

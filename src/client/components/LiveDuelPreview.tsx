@@ -9,13 +9,45 @@ export function LiveDuelPreview() {
   const [p2Stunned, setP2Stunned] = useState(false);
   const [ms, setMs] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [isVisible, setIsVisible] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true);
+      return;
+    }
+    const updateActive = (inView: boolean) => {
+      setIsVisible(inView && document.visibilityState !== 'hidden');
+    };
+    let currentlyInView = false;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        currentlyInView = Boolean(entries[0]?.isIntersecting);
+        updateActive(currentlyInView);
+      },
+      { threshold: 0.05 },
+    );
+    observer.observe(el);
+    const onVis = () => updateActive(currentlyInView);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   useEffect(() => {
     const clear = () => {
       timers.current.forEach((id) => window.clearTimeout(id));
       timers.current = [];
     };
+    if (!isVisible) {
+      clear();
+      return;
+    }
     const at = (fn: () => void, t: number) => timers.current.push(window.setTimeout(fn, t));
 
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -66,7 +98,7 @@ export function LiveDuelPreview() {
 
     run();
     return clear;
-  }, []);
+  }, [isVisible]);
 
   const lead = p1 - p2;
   const tugPct = Math.max(15, Math.min(85, 50 + lead * 7));
@@ -77,7 +109,7 @@ export function LiveDuelPreview() {
   };
 
   return (
-    <div className="glass-bezel">
+    <div ref={rootRef} className="glass-bezel">
       <div className="glass-chamber dot-matrix p-4 sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-2 sm:mb-5">
           <div className="subtile inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-bold text-ink shadow-2xs sm:text-xs">

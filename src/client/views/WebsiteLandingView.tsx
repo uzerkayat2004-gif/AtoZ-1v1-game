@@ -119,20 +119,18 @@ export function WebsiteLandingView({
   });
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const updateStageOffscreen = () => {
-      const track = zoomTrackRef.current;
-      if (track) {
-        setStageOffscreen(track.getBoundingClientRect().bottom < 120);
-      }
-    };
-    updateStageOffscreen();
-    window.addEventListener('scroll', updateStageOffscreen, { passive: true });
-    window.addEventListener('resize', updateStageOffscreen, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', updateStageOffscreen);
-      window.removeEventListener('resize', updateStageOffscreen);
-    };
+    const track = zoomTrackRef.current;
+    if (typeof IntersectionObserver === 'undefined' || !track) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setStageOffscreen(!entry.isIntersecting && entry.boundingClientRect.top < 120);
+      },
+      { rootMargin: '-120px 0px 0px 0px', threshold: 0 },
+    );
+    observer.observe(track);
+    return () => observer.disconnect();
   }, []);
 
   // Hero copy softly recedes as you scroll down into the sticky keyboard theater
@@ -141,11 +139,9 @@ export function WebsiteLandingView({
 
   // Original scroll-zoom choreography:
   // Desktop: compact 0.68x below Hero CTAs -> smoothly zooms to 1.04x center-screen as you scroll!
-  // Mobile: stays thumb-friendly 0.95x -> 1.0x so phone keys are always easy to tap.
+  // Mobile renders statically at full thumb-friendly size to keep touch scrolling instantaneous.
   const kbScaleDesktop = useTransform(smoothProgress, [0, 0.4, 0.88, 1], [0.68, 1.04, 1.04, 0.98]);
-  const kbScaleMobile = useTransform(smoothProgress, [0, 0.4, 0.88, 1], [0.95, 1.0, 1.0, 0.99]);
   const kbYDesktop = useTransform(smoothProgress, [0, 0.4, 0.88, 1], [0, 22, 22, 8]);
-  const kbYMobile = useTransform(smoothProgress, [0, 0.4, 0.88, 1], [0, 6, 6, 0]);
   const stageHaloOpacity = useTransform(smoothProgress, [0.15, 0.4], [0, 1]);
 
   const scrollToZoomedKeyboard = useCallback(() => {
@@ -251,7 +247,7 @@ export function WebsiteLandingView({
             initial={{ opacity: 0, y: -10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            className="inline-flex items-center gap-2 rounded-full border-2 border-white bg-white/92 px-3.5 py-1 text-xs font-bold text-slate-800 shadow-[0_6px_20px_-6px_rgba(91,76,255,0.25)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1E1D1B] dark:text-[#F5F2EB] dark:shadow-xs"
+            className="inline-flex items-center gap-2 rounded-full border-2 border-white bg-white/96 px-3.5 py-1 text-xs font-bold text-slate-800 shadow-[0_6px_20px_-6px_rgba(91,76,255,0.22)] dark:border-white/10 dark:bg-[#1E1D1B] dark:text-[#F5F2EB] dark:shadow-xs"
           >
             <Flame className="h-3.5 w-3.5 text-[#F59E0B]" />
             Free Web &amp; Mobile Game · Live 1v1 Alphabet Racing
@@ -312,23 +308,35 @@ export function WebsiteLandingView({
             {/* Ambient Spotlight Halo when Keyboard Zooms to Cover Screen */}
             <motion.div
               aria-hidden="true"
-              style={{ opacity: stageHaloOpacity }}
-              className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto h-[480px] max-w-4xl -translate-y-1/2 rounded-full bg-gradient-to-r from-[#5B4CFF]/22 via-[#0EA5E9]/18 to-[#10B981]/18 blur-3xl dark:from-[#EBA87B]/12 dark:via-[#F5E6D3]/6 dark:to-transparent"
+              style={{
+                opacity: stageHaloOpacity,
+                background:
+                  theme === 'dark'
+                    ? 'radial-gradient(ellipse 64% 56% at 50% 50%, rgba(235, 168, 123, 0.14) 0%, rgba(245, 230, 211, 0.05) 48%, transparent 74%)'
+                    : 'radial-gradient(ellipse 64% 56% at 50% 50%, rgba(91, 76, 255, 0.18) 0%, rgba(14, 165, 233, 0.14) 42%, transparent 74%)',
+              }}
+              className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto h-[480px] max-w-4xl -translate-y-1/2 rounded-full"
             />
 
             {/* Scaling Interactive Keyboard Theater */}
             <motion.div
-              style={{
-                scale: isDesktopViewport ? kbScaleDesktop : kbScaleMobile,
-                y: isDesktopViewport ? kbYDesktop : kbYMobile,
-                transformOrigin: 'top center',
-              }}
+              {...(isDesktopViewport
+                ? {
+                    style: {
+                      scale: kbScaleDesktop,
+                      y: kbYDesktop,
+                      transformOrigin: 'top center',
+                    },
+                  }
+                : {})}
               onClick={() => {
                 if (!heroZoomed && isDesktopViewport) {
                   scrollToZoomedKeyboard();
                 }
               }}
-              className="relative z-10 mx-auto w-full max-w-[960px] will-change-transform"
+              className={`relative z-10 mx-auto w-full max-w-[960px] ${
+                isDesktopViewport ? 'will-change-transform' : ''
+              }`}
               data-testid="website-zoom-stage"
             >
               <WebsiteHeroWarmup

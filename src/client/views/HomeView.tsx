@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -50,18 +50,12 @@ import type {
   ThemeMode,
 } from '../../shared/types';
 import { AvatarCircle } from '../components/AvatarBadge';
+import { BoardsView } from '../components/BoardsView';
+import { CareerView } from '../components/CareerView';
 import { CountryFlag } from '../components/CountryFlag';
+import { CupView } from '../components/CupView';
 import { Logo } from '../components/Logo';
-
-const BoardsView = lazy(() =>
-  import('../components/BoardsView').then((m) => ({ default: m.BoardsView }))
-);
-const CareerView = lazy(() =>
-  import('../components/CareerView').then((m) => ({ default: m.CareerView }))
-);
-const CupView = lazy(() =>
-  import('../components/CupView').then((m) => ({ default: m.CupView }))
-);
+import { preloadTabChunk } from '../engine/navPerf';
 import { ScreenNavBar } from '../components/ScreenNavBar';
 import { TierBadge } from '../components/TierBadge';
 import { TopAudioControls } from '../components/TopAudioControls';
@@ -182,6 +176,7 @@ export function HomeView({
   const [podiumTab, setPodiumTab] = useState<'1v1' | 'solo'>(readStoredPodiumTab);
   const podium1v1Ref = useRef<HTMLButtonElement | null>(null);
   const podiumSoloRef = useRef<HTMLButtonElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
@@ -218,10 +213,17 @@ export function HomeView({
 
   useEffect(() => {
     const t = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setNowMs(getServerNowMs());
     }, 15_000);
     return () => window.clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [activeTab, modesSub]);
 
   const {
     daily,
@@ -359,7 +361,10 @@ export function HomeView({
                     <button
                       type="button"
                       onClick={() => switchTab(item.id)}
-                      className={`flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition ${
+                      onMouseEnter={() => preloadTabChunk(item.id)}
+                      onFocus={() => preloadTabChunk(item.id)}
+                      onTouchStart={() => preloadTabChunk(item.id)}
+                      className={`flex min-w-0 flex-1 cursor-pointer touch-manipulation items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition ${
                         active
                           ? 'border border-indigo-200/80 bg-indigo-50/90 text-ink shadow-2xs dark:border-white/10 dark:bg-[#262522]'
                           : 'text-ink-2 hover:bg-black/4 hover:text-ink dark:hover:bg-white/4'
@@ -577,7 +582,10 @@ export function HomeView({
         </div>
 
         {/* Main Content Area */}
-        <main className="today-main-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-4 md:pb-6 lg:px-8">
+        <main
+          ref={mainScrollRef}
+          className="today-main-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-4 md:pb-6 lg:px-8"
+        >
         {activeTab !== 'today' && (
           <div className="mx-auto mb-2.5 w-full max-w-3xl">
             <ScreenNavBar
@@ -589,7 +597,7 @@ export function HomeView({
         )}
         {/* TAB 1: TODAY (Default) — Clean single-column layout */}
         {activeTab === 'today' && (
-          <div className="today-clean-stack mx-auto flex w-full max-w-3xl flex-col gap-3.5" data-testid="today-clean-layout">
+          <div className="today-clean-stack animate-tab-enter mx-auto flex w-full max-w-3xl flex-col gap-3.5" data-testid="today-clean-layout">
             {init.isPastDayPost && (
               <div
                 className="subtile flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent/25 px-3.5 py-2 text-xs"
@@ -1590,7 +1598,7 @@ export function HomeView({
 
         {/* TAB 2: 1v1 VS STAGE */}
         {activeTab === '1v1' && (
-          <div className="m-auto flex w-full max-w-4xl flex-col items-center space-y-4 py-2 text-center sm:space-y-5 sm:py-4">
+          <div className="animate-tab-enter m-auto flex w-full max-w-4xl flex-col items-center space-y-4 py-2 text-center sm:space-y-5 sm:py-4">
             <button
               type="button"
               onClick={() => switchTab('modes')}
@@ -1712,7 +1720,7 @@ export function HomeView({
 
         {/* TAB 3: MODES */}
         {activeTab === 'modes' && (
-          <div className="w-full space-y-5">
+          <div key={`modes-${modesSub}`} className="animate-tab-enter w-full space-y-5">
             {modesSub === 'grid' ? (
               <>
                 <div>
@@ -1987,7 +1995,7 @@ export function HomeView({
 
         {/* TAB 3: DAILY CUP */}
         {activeTab === 'cup' && (
-          <Suspense fallback={null}>
+          <div className="animate-tab-enter">
             <CupView
               cup={cup}
               loading={cupLoading}
@@ -2004,12 +2012,12 @@ export function HomeView({
               onRequireLogin={onRequireLogin}
               onExplain={() => onReplayFeatureExplainer('cup')}
             />
-          </Suspense>
+          </div>
         )}
 
         {/* TAB 4: RANKINGS */}
         {activeTab === 'rankings' && (
-          <Suspense fallback={null}>
+          <div className="animate-tab-enter">
             <BoardsView
               boards={init.boards}
               cupSummary={cupSummary}
@@ -2021,13 +2029,13 @@ export function HomeView({
               refreshing={refreshingBoards}
               onExplain={() => onReplayFeatureExplainer('rankings')}
             />
-          </Suspense>
+          </div>
         )}
 
         {/* TAB 5: CAREER */}
         {activeTab === 'career' && (
-          profile ? (
-            <Suspense fallback={null}>
+          <div className="animate-tab-enter">
+            {profile ? (
               <CareerView
                 profile={profile}
                 rankedStanding={rankedStanding}
@@ -2039,8 +2047,7 @@ export function HomeView({
                 onOpenMyChallenges={onOpenMyChallenges}
                 onExplain={() => onReplayFeatureExplainer('career')}
               />
-            </Suspense>
-          ) : (
+            ) : (
             <div className="mx-auto max-w-md space-y-3 py-6 text-center">
               <button
                 type="button"
@@ -2078,14 +2085,15 @@ export function HomeView({
                 </button>
               </div>
             </div>
-          )
+          )}
+          </div>
         )}
         <div className="h-5 shrink-0" aria-hidden="true" />
         </main>
 
         {/* Fixed Mobile Bottom Navigation Bar (< 768px) — all 6 tabs visible with thumb reach */}
         <nav
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-line/80 bg-[var(--color-surface)]/95 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)] backdrop-blur-lg md:hidden dark:shadow-[0_-4px_24px_rgba(0,0,0,0.45)]"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-line/80 bg-[var(--color-surface)]/98 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)] md:hidden dark:shadow-[0_-4px_24px_rgba(0,0,0,0.45)]"
           aria-label="Primary navigation"
           data-testid="mobile-bottom-nav"
         >
@@ -2097,9 +2105,12 @@ export function HomeView({
                 key={item.id}
                 type="button"
                 onClick={() => switchTab(item.id)}
+                onTouchStart={() => preloadTabChunk(item.id)}
+                onMouseEnter={() => preloadTabChunk(item.id)}
+                onFocus={() => preloadTabChunk(item.id)}
                 aria-current={active ? 'page' : undefined}
                 data-testid={`mobile-nav-${item.id}`}
-                className={`flex min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-extrabold transition select-none ${
+                className={`flex min-w-0 cursor-pointer touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-extrabold transition select-none ${
                   active
                     ? 'bg-accent/14 text-accent'
                     : 'text-ink-2 active:bg-black/5 dark:active:bg-white/5'

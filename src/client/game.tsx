@@ -57,6 +57,7 @@ import type {
 } from '../shared/types';
 import { AmbientAlphabetBg } from './components/AmbientAlphabetBg';
 import { type CreateCustomChallengeSubmitParams } from './components/CreateCustomChallengeModal';
+import { BoardsView } from './components/BoardsView';
 import { ScreenNavBar } from './components/ScreenNavBar';
 import { TopAudioControls } from './components/TopAudioControls';
 import { apiClient, syncServerClock } from './engine/apiClient';
@@ -69,6 +70,21 @@ import {
   type AppUpdaterHandle,
 } from './engine/appUpdater';
 import { formatMs } from './engine/typingEngine';
+import {
+  loadArenaView,
+  loadCountryPickerModal,
+  loadCupCeremonyModal,
+  loadCustomChallengeView,
+  loadFeatureExplainerCard,
+  loadHowToPlayModal,
+  loadMyChallengesView,
+  loadQueueAndFriendModal,
+  loadResultView,
+  loadSettingsModal,
+  loadWebsiteLandingView,
+  scheduleIdleChunkPreload,
+  shouldAllowFocusRefresh,
+} from './engine/navPerf';
 import { installDesktopFrameGuards } from './engine/webBridge';
 import {
   soundEngine,
@@ -91,44 +107,37 @@ import {
 import { HomeView, type ShellNavTab } from './views/HomeView';
 import { type AnyResultPayload } from './views/ResultView';
 
-const ArenaView = lazy(() =>
-  import('./views/ArenaView').then((m) => ({ default: m.ArenaView }))
-);
-const ResultView = lazy(() =>
-  import('./views/ResultView').then((m) => ({ default: m.ResultView }))
-);
-const BoardsView = lazy(() =>
-  import('./components/BoardsView').then((m) => ({ default: m.BoardsView }))
-);
+const ArenaView = lazy(() => loadArenaView().then((m) => ({ default: m.ArenaView })));
+const ResultView = lazy(() => loadResultView().then((m) => ({ default: m.ResultView })));
 const FeatureExplainerCard = lazy(() =>
-  import('./components/FeatureExplainerCard').then((m) => ({ default: m.FeatureExplainerCard }))
+  loadFeatureExplainerCard().then((m) => ({ default: m.FeatureExplainerCard }))
 );
 const CountryPickerModal = lazy(() =>
-  import('./components/CountryPickerModal').then((m) => ({ default: m.CountryPickerModal }))
+  loadCountryPickerModal().then((m) => ({ default: m.CountryPickerModal }))
 );
 const CupCeremonyModal = lazy(() =>
-  import('./components/CupCeremonyModal').then((m) => ({ default: m.CupCeremonyModal }))
+  loadCupCeremonyModal().then((m) => ({ default: m.CupCeremonyModal }))
 );
 const CustomChallengeViewPanel = lazy(() =>
-  import('./components/CustomChallengeView').then((m) => ({ default: m.CustomChallengeViewPanel }))
+  loadCustomChallengeView().then((m) => ({ default: m.CustomChallengeViewPanel }))
 );
 const HowToPlayModal = lazy(() =>
-  import('./components/HowToPlayModal').then((m) => ({ default: m.HowToPlayModal }))
+  loadHowToPlayModal().then((m) => ({ default: m.HowToPlayModal }))
 );
 const MyChallengesView = lazy(() =>
-  import('./components/MyChallengesView').then((m) => ({ default: m.MyChallengesView }))
+  loadMyChallengesView().then((m) => ({ default: m.MyChallengesView }))
 );
 const FriendDuelModal = lazy(() =>
-  import('./components/QueueAndFriendModal').then((m) => ({ default: m.FriendDuelModal }))
+  loadQueueAndFriendModal().then((m) => ({ default: m.FriendDuelModal }))
 );
 const QueueOverlay = lazy(() =>
-  import('./components/QueueAndFriendModal').then((m) => ({ default: m.QueueOverlay }))
+  loadQueueAndFriendModal().then((m) => ({ default: m.QueueOverlay }))
 );
 const SettingsModal = lazy(() =>
-  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+  loadSettingsModal().then((m) => ({ default: m.SettingsModal }))
 );
 const WebsiteLandingView = lazy(() =>
-  import('./views/WebsiteLandingView').then((m) => ({ default: m.WebsiteLandingView }))
+  loadWebsiteLandingView().then((m) => ({ default: m.WebsiteLandingView }))
 );
 
 function shouldStartOnWebsite(): boolean {
@@ -318,6 +327,7 @@ export function App() {
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
   const updaterRef = useRef<AppUpdaterHandle | null>(null);
+  const lastInitRefreshAtRef = useRef<number>(0);
 
   const handleCheckForUpdates = useCallback(async (): Promise<boolean> => {
     if (!installedMobileApp || !updaterRef.current) return false;
@@ -739,6 +749,7 @@ export function App() {
   }, [cup, homeTab, init?.postDayKey, showWebsite]);
 
   const refreshInit = useCallback(async () => {
+    lastInitRefreshAtRef.current = Date.now();
     try {
       await syncServerClock();
       const data = await apiClient.getInit(postDataChallengeId);
@@ -1230,8 +1241,22 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    return scheduleIdleChunkPreload({ onWebsite: showWebsite });
+  }, [showWebsite]);
+
+  useEffect(() => {
+    if (lastInitRefreshAtRef.current === 0) {
+      lastInitRefreshAtRef.current = Date.now();
+    }
     const onFocus = () => {
-      if (screen.kind !== 'arena') {
+      const now = Date.now();
+      if (
+        shouldAllowFocusRefresh(lastInitRefreshAtRef.current, now, {
+          hidden: typeof document !== 'undefined' && document.hidden,
+          online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
+          screenKind: screen.kind,
+        })
+      ) {
         void refreshInit();
       }
     };
@@ -2050,12 +2075,12 @@ export function App() {
     <div className="dot-matrix relative min-h-dvh overflow-x-hidden bg-[var(--color-bg)] text-ink">
       {activeToast && (
         <div
-          className={`fixed top-3 right-3 z-50 flex max-w-sm items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-md ${
+          className={`fixed top-3 right-3 z-50 flex max-w-sm items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-lg ${
             activeToast.appearance === 'error'
-              ? 'border-danger/50 bg-rose-950/90 text-rose-100'
+              ? 'border-danger/50 bg-rose-950/96 text-rose-100'
               : activeToast.appearance === 'success'
-                ? 'border-win/50 bg-emerald-950/90 text-emerald-100'
-                : 'border-accent/40 bg-[var(--color-surface)]/95 text-ink'
+                ? 'border-win/50 bg-emerald-950/96 text-emerald-100'
+                : 'border-accent/40 bg-[var(--color-surface)]/98 text-ink'
           }`}
           role="status"
           data-testid="inapp-toast"
@@ -2081,7 +2106,7 @@ export function App() {
           className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 mx-auto w-full max-w-md px-3 md:bottom-4"
           data-testid="app-update-banner"
         >
-          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-accent/45 bg-[var(--color-surface)]/98 px-3.5 py-2.5 shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-accent/45 bg-[var(--color-surface)] px-3.5 py-2.5 shadow-xl">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
                 <RefreshCw className={`h-4 w-4 ${applyingUpdate ? 'animate-spin' : ''}`} />
@@ -2129,7 +2154,7 @@ export function App() {
           }
           data-testid="voice-caption-banner"
         >
-          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-accent/40 bg-[var(--color-surface)]/98 px-3.5 py-2 text-xs font-bold text-ink shadow-md backdrop-blur-md">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-accent/40 bg-[var(--color-surface)] px-3.5 py-2 text-xs font-bold text-ink shadow-md">
             <MessageSquareQuote className="h-4 w-4 shrink-0 text-accent" />
             <div className="min-w-0 flex-1 leading-snug">
               {voiceCaption.characterName && (
@@ -2262,14 +2287,7 @@ export function App() {
                 compact
               />
             </div>
-            <Suspense
-              fallback={
-                <div className="flex min-h-[240px] items-center justify-center">
-                  <Loader2 className="h-5 w-5 animate-spin text-accent" />
-                </div>
-              }
-            >
-              <BoardsView
+            <BoardsView
               boards={init.boards}
               cupSummary={init.cupSummary}
               livePulse={livePulse}
@@ -2284,7 +2302,6 @@ export function App() {
               onRefresh={() => void handleRefreshBoards()}
               refreshing={refreshingBoards}
             />
-            </Suspense>
             {init.todayPostUrl && (
               <div className="mx-auto max-w-3xl px-4 pt-3 pb-4 text-center text-xs text-ink-3">
                 Today&apos;s post link:{' '}
