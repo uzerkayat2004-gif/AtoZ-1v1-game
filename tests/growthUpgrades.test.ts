@@ -214,7 +214,8 @@ describe('Mobile PWA Theme & Logo Polish + Mid-Run Challenge Leave', () => {
     };
     expect(manifest.theme_color).toBe('#141312');
     expect(manifest.background_color).toBe('#141312');
-    expect(manifest.icons.some((i) => i.src.includes('?v=5'))).toBe(true);
+    expect(manifest.icons.some((i) => i.src.includes('?v=6'))).toBe(true);
+    expect(manifest.icons.some((i) => i.src.includes('icon-512-maskable.png?v=6'))).toBe(true);
 
     const iconSvg = readFileSync(resolve(process.cwd(), 'public/icon.svg'), 'utf8');
     expect(iconSvg).not.toContain('>AZ</text>');

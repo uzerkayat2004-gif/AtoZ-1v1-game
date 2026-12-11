@@ -88,6 +88,44 @@ export function isInstalledMobileApp(env?: DeviceDetectionEnv): boolean {
   return standaloneMq || iosStandalone || appParam;
 }
 
+/**
+ * Returns true when running inside the old pre-v2 standalone WebAPK (launched at "/"
+ * without ?app=1), whose Android APK wrapper still has the legacy AZ icon / blue bar.
+ */
+export function isLegacyMobileWebApk(env?: DeviceDetectionEnv & { pathname?: string | undefined }): boolean {
+  if (!isMobileDevice(env)) return false;
+
+  const standaloneMq =
+    env?.displayModeStandalone ??
+    (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(display-mode: standalone)').matches
+      : false);
+  const iosStandalone =
+    env?.navigatorStandalone ??
+    (typeof navigator !== 'undefined'
+      ? Boolean((navigator as { standalone?: boolean }).standalone)
+      : false);
+  if (!standaloneMq && !iosStandalone) return false;
+
+  const searchStr =
+    env?.search ?? (typeof window !== 'undefined' ? window.location.search : '');
+  const pathname =
+    env?.pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/');
+  const params = new URLSearchParams(searchStr);
+  if (params.get('app') === '1') return false;
+  if (
+    params.has('join') ||
+    params.has('room') ||
+    params.has('c') ||
+    params.has('challenge') ||
+    params.has('friend') ||
+    params.has('beat')
+  ) {
+    return false;
+  }
+  return pathname === '/' || pathname === '';
+}
+
 export function cleanupDesktopPwaArtifacts(): () => void {
   if (typeof window === 'undefined' || isMobileDevice()) {
     return () => undefined;

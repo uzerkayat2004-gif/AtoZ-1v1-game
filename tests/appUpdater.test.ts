@@ -4,6 +4,7 @@ import {
   formatShortBuildId,
   isBuildOutdated,
   isInstalledMobileApp,
+  isLegacyMobileWebApk,
   isMobileDevice,
   shouldCheckForUpdate,
 } from '../src/client/engine/appUpdater';
@@ -74,6 +75,32 @@ describe('PWA Auto-Updater', () => {
         navigatorStandalone: true,
       })
     ).toBe(true);
+
+    // Detects legacy pre-v2 standalone WebAPK launched at "/" without ?app=1
+    expect(
+      isLegacyMobileWebApk({
+        userAgent: ANDROID_CHROME_UA,
+        displayModeStandalone: true,
+        pathname: '/',
+        search: '',
+      })
+    ).toBe(true);
+    expect(
+      isLegacyMobileWebApk({
+        userAgent: ANDROID_CHROME_UA,
+        displayModeStandalone: true,
+        pathname: '/play',
+        search: '?app=1',
+      })
+    ).toBe(false);
+    expect(
+      isLegacyMobileWebApk({
+        userAgent: WINDOWS_CHROME_UA,
+        displayModeStandalone: true,
+        pathname: '/',
+        search: '',
+      })
+    ).toBe(false);
   });
 
   it('detects outdated production builds without false alarms in dev', () => {

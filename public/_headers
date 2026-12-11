@@ -13,6 +13,9 @@
 /icon-512.png
   Cache-Control: no-cache, must-revalidate
 
+/icon-512-maskable.png
+  Cache-Control: no-cache, must-revalidate
+
 /apple-touch-icon.png
   Cache-Control: no-cache, must-revalidate
 
