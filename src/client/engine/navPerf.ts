@@ -45,9 +45,12 @@ function preloadOnce(key: string, loader: () => Promise<unknown>): void {
 
 /** Preloads secondary chunks associated with a navigation tab on hover, focus, or touch. */
 export function preloadTabChunk(
-  tab: 'today' | '1v1' | 'cup' | 'modes' | 'rankings' | 'career',
+  tab: 'today' | '1v1' | 'cup' | 'modes' | 'skins' | 'rankings' | 'career',
 ): void {
   switch (tab) {
+    case 'skins':
+      preloadOnce('arena', loadArenaView);
+      break;
     case 'cup':
       preloadOnce('arena', loadArenaView);
       preloadOnce('cup-ceremony', loadCupCeremonyModal);

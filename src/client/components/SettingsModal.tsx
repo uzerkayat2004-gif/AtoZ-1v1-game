@@ -6,10 +6,8 @@ import {
   Copy,
   Flag,
   Home,
-  Lock,
   Moon,
   Music,
-  Palette,
   Play,
   RefreshCw,
   Square,
@@ -20,10 +18,6 @@ import {
 } from 'lucide-react';
 import { APP_VERSION } from '../../shared/config';
 import { getCountryByCode } from '../../shared/countries';
-import {
-  getKeyboardSkinStatuses,
-  resolveActiveKeyboardSkin,
-} from '../../shared/keyboardSkins';
 import {
   DEFAULT_MUSIC_TRACK_ID,
   formatTrackDuration,
@@ -168,9 +162,6 @@ export function SettingsModal({
   const [previewTrackId, setPreviewTrackId] = useState<PlayableMusicTrackId | null>(() =>
     soundEngine.getPreviewTrackId()
   );
-
-  const skinStatuses = getKeyboardSkinStatuses(profile);
-  const activeSkinId = resolveActiveKeyboardSkin(settings.keyboardSkin, profile);
 
   const handleSaveSync = async () => {
     setSyncSaving(true);
@@ -761,61 +752,6 @@ export function SettingsModal({
                   </p>
                 </div>
               )}
-            </div>
-
-            {/* Unlockable Keyboard Skins */}
-            <div className="space-y-2 rounded-2xl border border-line p-3" data-testid="settings-keyboard-skins">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-ink-2">
-                  <Palette className="h-3.5 w-3.5 text-accent" />
-                  Keyboard Skins
-                </span>
-                <span className="font-mono text-[10px] font-bold text-ink-3">
-                  {skinStatuses.filter((s) => s.unlocked).length}/{skinStatuses.length} unlocked
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {skinStatuses.map((skin) => {
-                  const selected = activeSkinId === skin.id;
-                  return (
-                    <button
-                      key={skin.id}
-                      type="button"
-                      disabled={!skin.unlocked}
-                      onClick={() => onUpdateSetting('keyboardSkin', skin.id)}
-                      data-testid={`kb-skin-${skin.id}`}
-                      className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition ${
-                        selected
-                          ? 'border-accent bg-accent/10 ring-1 ring-accent/35'
-                          : skin.unlocked
-                            ? 'cursor-pointer border-line bg-white/70 hover:border-accent/50 dark:bg-white/5'
-                            : 'cursor-not-allowed border-line/70 bg-black/3 opacity-60 dark:bg-white/3'
-                      }`}
-                    >
-                      <div className="flex w-full items-center justify-between gap-1">
-                        <span className="flex items-center gap-1">
-                          {skin.swatches.map((hex, idx) => (
-                            <span
-                              key={`${skin.id}-${idx}`}
-                              className="h-3.5 w-3.5 rounded-full border border-black/15"
-                              style={{ backgroundColor: hex }}
-                            />
-                          ))}
-                        </span>
-                        {selected ? (
-                          <Check className="h-3.5 w-3.5 text-accent" />
-                        ) : !skin.unlocked ? (
-                          <Lock className="h-3 w-3 text-ink-3" />
-                        ) : null}
-                      </div>
-                      <div className="text-xs font-extrabold text-ink">{skin.name}</div>
-                      <div className="text-[10px] font-semibold leading-tight text-ink-3">
-                        {skin.unlocked ? skin.tagline : skin.unlockHint}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
             {/* Cross-Device Guest Sync Code */}

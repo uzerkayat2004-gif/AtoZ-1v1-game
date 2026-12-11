@@ -1,4 +1,9 @@
-import type { KeyboardSkinId } from './keyboardSkins';
+import type {
+  KeyboardCapShape,
+  KeyboardFinish,
+  KeyboardLighting,
+  KeyboardSkinId,
+} from './keyboardSkins';
 import type { MusicTrackId } from './musicTracks';
 
 export type SequenceMode = 'classic' | 'reverse' | 'shuffled';
@@ -102,6 +107,9 @@ export type GameSettings = {
   practiceKeyGuide?: boolean | undefined;
   hapticsEnabled?: boolean | undefined;
   keyboardSkin?: KeyboardSkinId | undefined;
+  keyboardCapShape?: KeyboardCapShape | undefined;
+  keyboardFinish?: KeyboardFinish | undefined;
+  keyboardLighting?: KeyboardLighting | undefined;
 };
 
 /**

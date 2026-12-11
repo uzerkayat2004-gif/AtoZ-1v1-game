@@ -16,7 +16,10 @@ import {
   decodeBeatChallenge,
   type BeatChallengePayload,
 } from '../shared/beatChallenge';
-import { resolveActiveKeyboardSkin } from '../shared/keyboardSkins';
+import {
+  resolveActiveKeyboardSkin,
+  resolveKeyboardHardwareVariants,
+} from '../shared/keyboardSkins';
 import { resolveInitialAppLanding } from '../shared/navigation';
 import { generateSequence } from '../shared/sequences';
 import { getViewerCupCeremonyOutcome, type CupCeremonyOutcome } from '../shared/cup';
@@ -434,13 +437,33 @@ export function App() {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    const { dataset } = document.documentElement;
     const activeSkin = resolveActiveKeyboardSkin(settings.keyboardSkin, init?.profile);
     if (activeSkin === 'classic') {
-      delete document.documentElement.dataset.kbSkin;
+      delete dataset.kbSkin;
     } else {
-      document.documentElement.dataset.kbSkin = activeSkin;
+      dataset.kbSkin = activeSkin;
     }
-  }, [settings.keyboardSkin, init?.profile]);
+    const { capShape, finish, lighting } = resolveKeyboardHardwareVariants(settings);
+    if (capShape === 'cherry') {
+      delete dataset.kbShape;
+    } else {
+      dataset.kbShape = capShape;
+    }
+    if (finish === 'satin') {
+      delete dataset.kbFinish;
+    } else {
+      dataset.kbFinish = finish;
+    }
+    if (lighting === 'clean') {
+      delete dataset.kbLighting;
+    } else {
+      dataset.kbLighting = lighting;
+    }
+  }, [
+    settings,
+    init?.profile,
+  ]);
 
   const handleEnterAppFromWebsite = useCallback(
     (target?: { tab?: ShellNavTab | undefined; action?: 'friend' | 'sprint' | 'ranked' | 'dojo' | undefined }) => {
@@ -2255,6 +2278,9 @@ export function App() {
             onToggleMusic={handleToggleMusic}
             soundMuted={settings.masterMuted}
             onToggleSound={toggleSound}
+            settings={settings}
+            audioProfile={audioProfile}
+            onUpdateSetting={handleUpdateSetting}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenHowToPlay={() => setHowToPlayOpen(true)}
             onUpdatePlayerName={handleUpdatePlayerName}
@@ -3118,6 +3144,15 @@ export function App() {
               setInit((prev) => (prev ? { ...prev, profile: restoredProfile } : prev));
               if (restoredSettings?.keyboardSkin) {
                 handleUpdateSetting('keyboardSkin', restoredSettings.keyboardSkin);
+              }
+              if (restoredSettings?.keyboardCapShape) {
+                handleUpdateSetting('keyboardCapShape', restoredSettings.keyboardCapShape);
+              }
+              if (restoredSettings?.keyboardFinish) {
+                handleUpdateSetting('keyboardFinish', restoredSettings.keyboardFinish);
+              }
+              if (restoredSettings?.keyboardLighting) {
+                handleUpdateSetting('keyboardLighting', restoredSettings.keyboardLighting);
               }
               if (typeof restoredSettings?.captionsEnabled === 'boolean') {
                 handleUpdateSetting('captionsEnabled', restoredSettings.captionsEnabled);

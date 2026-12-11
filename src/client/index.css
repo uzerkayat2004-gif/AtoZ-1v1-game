@@ -1051,6 +1051,15 @@ html.dark .splash-letter-lit {
   animation: tab-enter 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes kb-halo-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 12px var(--kb-halo-color, rgba(91, 76, 255, 0.35)));
+  }
+  50% {
+    filter: drop-shadow(0 0 24px var(--kb-halo-color, rgba(91, 76, 255, 0.65)));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-key-shake,
   .animate-key-flash,
@@ -1065,23 +1074,255 @@ html.dark .splash-letter-lit {
   .splash-bg-letter {
     animation: none !important;
   }
+  html[data-kb-lighting='pulse'] .mech-case-outer,
+  html[data-kb-lighting='pulse'] .phone-kb-dock {
+    animation: none !important;
+  }
 }
 
 /* ============================================================
-   UNLOCKABLE KEYBOARD SKINS (Desktop 3D + Mobile Phone Keyboards)
+   STUDIO KEYBOARD SKINS (12 Skins × 3 Shapes × 3 Finishes × 3 Lighting)
    ============================================================ */
 
-/* 1. Midnight Carbon */
+html {
+  --kb-halo-color: rgba(91, 76, 255, 0.36);
+}
+html.dark {
+  --kb-halo-color: rgba(235, 168, 123, 0.34);
+}
+
+/* --- Hardware Variant 1: Keycap Shape (cherry | artisan | mochi) --- */
+html[data-kb-shape='artisan'] .mech-cap,
+html[data-kb-shape='artisan'] .mech-cap-mod,
+html[data-kb-shape='artisan'] .mech-cap-active,
+html[data-kb-shape='artisan'] .mech-cap-next,
+html[data-kb-shape='artisan'] .mech-cap-done,
+html[data-kb-shape='artisan'] .mech-cap-flash,
+html[data-kb-shape='artisan'] .mech-cap-stun,
+html[data-kb-shape='artisan'] .mech-cap-novelty-coral,
+html[data-kb-shape='artisan'] .mech-cap-novelty-amber {
+  border-radius: 6px !important;
+}
+html[data-kb-shape='artisan'] .mech-cap::before {
+  border-radius: 4px !important;
+  inset: 2px 3px 4px 3px !important;
+}
+html[data-kb-shape='artisan'] .phone-key,
+html[data-kb-shape='artisan'] .phone-key-active,
+html[data-kb-shape='artisan'] .phone-key-done,
+html[data-kb-shape='artisan'] .phone-key-flash,
+html[data-kb-shape='artisan'] .phone-key-wrong {
+  border-radius: 4px !important;
+}
+
+html[data-kb-shape='mochi'] .mech-cap,
+html[data-kb-shape='mochi'] .mech-cap-mod,
+html[data-kb-shape='mochi'] .mech-cap-active,
+html[data-kb-shape='mochi'] .mech-cap-next,
+html[data-kb-shape='mochi'] .mech-cap-done,
+html[data-kb-shape='mochi'] .mech-cap-flash,
+html[data-kb-shape='mochi'] .mech-cap-stun,
+html[data-kb-shape='mochi'] .mech-cap-novelty-coral,
+html[data-kb-shape='mochi'] .mech-cap-novelty-amber {
+  border-radius: 17px !important;
+}
+html[data-kb-shape='mochi'] .mech-cap::before {
+  border-radius: 13px !important;
+  inset: 3px 5px 5px 5px !important;
+}
+html[data-kb-shape='mochi'] .phone-key,
+html[data-kb-shape='mochi'] .phone-key-active,
+html[data-kb-shape='mochi'] .phone-key-done,
+html[data-kb-shape='mochi'] .phone-key-flash,
+html[data-kb-shape='mochi'] .phone-key-wrong {
+  border-radius: 14px !important;
+}
+
+/* --- Hardware Variant 2: Surface Material Finish (satin | frosted | glossy) --- */
+html[data-kb-finish='frosted'] .mech-cap,
+html[data-kb-finish='frosted'] .mech-cap-mod,
+html[data-kb-finish='frosted'] .phone-key {
+  backdrop-filter: blur(8px) saturate(1.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -2px 6px rgba(255, 255, 255, 0.12),
+    0 4px 0 rgba(15, 23, 42, 0.28) !important;
+}
+html[data-kb-finish='frosted'] .mech-cap::before {
+  opacity: 0.45 !important;
+}
+
+html[data-kb-finish='glossy'] .mech-cap::after,
+html[data-kb-finish='glossy'] .mech-cap-active::after {
+  content: "";
+  position: absolute;
+  inset: 2px 3px 45% 3px;
+  border-radius: 8px 8px 18px 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.04) 100%);
+  pointer-events: none;
+  z-index: 2;
+}
+html[data-kb-finish='glossy'] .phone-key,
+html[data-kb-finish='glossy'] .phone-key-active {
+  background-image: linear-gradient(175deg, rgba(255, 255, 255, 0.28) 0%, transparent 45%) !important;
+}
+
+/* --- Hardware Variant 3: Lighting Effect (clean | underglow | pulse) --- */
+html[data-kb-lighting='underglow'] .mech-case-outer {
+  box-shadow:
+    0 9px 0 rgba(10, 12, 20, 0.65),
+    0 0 0 1.5px var(--kb-halo-color),
+    0 0 28px 2px var(--kb-halo-color),
+    0 24px 52px -12px rgba(0, 0, 0, 0.45) !important;
+}
+html[data-kb-lighting='underglow'] .phone-kb-dock {
+  box-shadow:
+    0 0 0 1px var(--kb-halo-color),
+    0 0 22px var(--kb-halo-color) !important;
+}
+
+html[data-kb-lighting='pulse'] .mech-case-outer {
+  box-shadow:
+    0 9px 0 rgba(10, 12, 20, 0.7),
+    0 0 0 1.5px var(--kb-halo-color),
+    0 0 34px 4px var(--kb-halo-color),
+    0 24px 56px -10px rgba(0, 0, 0, 0.52) !important;
+  animation: kb-halo-pulse 2.4s ease-in-out infinite;
+}
+html[data-kb-lighting='pulse'] .phone-kb-dock {
+  box-shadow:
+    0 0 0 1.5px var(--kb-halo-color),
+    0 0 26px var(--kb-halo-color) !important;
+  animation: kb-halo-pulse 2.4s ease-in-out infinite;
+}
+
+/* --- 1. Daylight Classic (default overrides already set halo) --- */
+
+/* --- 2. Obsidian Forge (CNC Titanium + Molten Ember) --- */
+html[data-kb-skin='obsidian-forge'] {
+  --kb-halo-color: rgba(255, 107, 43, 0.45);
+}
+html[data-kb-skin='obsidian-forge'] .mech-case-outer {
+  background: linear-gradient(180deg, #27272A 0%, #18181B 75%, #09090B 100%) !important;
+  border-color: rgba(255, 107, 43, 0.3) !important;
+  box-shadow: 0 9px 0 #09090B, 0 26px 52px -12px rgba(255, 107, 43, 0.25) !important;
+}
+html[data-kb-skin='obsidian-forge'] .mech-plate-well {
+  background: #111114 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+html[data-kb-skin='obsidian-forge'] .mech-cap,
+html[data-kb-skin='obsidian-forge'] .phone-key {
+  background: linear-gradient(180deg, #323238 0%, #232329 100%) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 4px 0 #101014, inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+  color: #F4F4F5 !important;
+}
+html[data-kb-skin='obsidian-forge'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(63, 63, 70, 0.7) 0%, rgba(35, 35, 41, 0.85) 100%) !important;
+}
+html[data-kb-skin='obsidian-forge'] .mech-cap-mod {
+  background: linear-gradient(180deg, #222226 0%, #17171B 100%) !important;
+  border-color: rgba(255, 107, 43, 0.22) !important;
+  box-shadow: 0 4px 0 #09090B !important;
+  color: #FDBA74 !important;
+}
+html[data-kb-skin='obsidian-forge'] .mech-cap-active,
+html[data-kb-skin='obsidian-forge'] .phone-key-active {
+  background: linear-gradient(180deg, #FF9259 0%, #FF6B2B 100%) !important;
+  border-color: #FED7AA !important;
+  box-shadow: 0 4px 0 #9A3412, 0 0 0 3px rgba(255, 107, 43, 0.36) !important;
+  color: #1A0A04 !important;
+}
+html[data-kb-skin='obsidian-forge'] .mech-cap-next {
+  background: linear-gradient(180deg, #3D281D 0%, #2B1B13 100%) !important;
+  border-color: rgba(255, 146, 89, 0.65) !important;
+  color: #FFEDD5 !important;
+}
+html[data-kb-skin='obsidian-forge'] .mech-cap-done,
+html[data-kb-skin='obsidian-forge'] .phone-key-done {
+  background: rgba(255, 107, 43, 0.16) !important;
+  border-color: rgba(255, 146, 89, 0.42) !important;
+  box-shadow: 0 2px 0 #7C2D12 !important;
+  color: #FDBA74 !important;
+}
+html[data-kb-skin='obsidian-forge'] .phone-kb-dock {
+  background: rgba(18, 18, 22, 0.96) !important;
+}
+
+/* --- 3. Nordic Frost (Arctic Silver + Glacier Sapphire) --- */
+html[data-kb-skin='nordic-frost'] {
+  --kb-halo-color: rgba(14, 165, 233, 0.38);
+}
+html[data-kb-skin='nordic-frost'] .mech-case-outer {
+  background: linear-gradient(180deg, #F0F6FC 0%, #DCE8F5 78%, #C6DAEE 100%) !important;
+  border-color: #FFFFFF !important;
+  box-shadow: 0 9px 0 #7FA2C9, 0 24px 50px -12px rgba(2, 132, 199, 0.25) !important;
+}
+html[data-kb-skin='nordic-frost'] .mech-plate-well {
+  background: #CFE0F2 !important;
+  border-color: rgba(148, 184, 224, 0.6) !important;
+}
+html[data-kb-skin='nordic-frost'] .mech-cap,
+html[data-kb-skin='nordic-frost'] .phone-key {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F0F8FF 100%) !important;
+  border-color: #C7E2FA !important;
+  box-shadow: 0 4px 0 #94BFE8 !important;
+  color: #0C4A6E !important;
+}
+html[data-kb-skin='nordic-frost'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(240, 249, 255, 0.8) 0%, rgba(255, 255, 255, 0.95) 100%) !important;
+}
+html[data-kb-skin='nordic-frost'] .mech-cap-mod {
+  background: linear-gradient(180deg, #E0F2FE 0%, #BAE6FD 100%) !important;
+  border-color: #7DD3FC !important;
+  box-shadow: 0 4px 0 #38BDF8 !important;
+  color: #0369A1 !important;
+}
+html[data-kb-skin='nordic-frost'] .mech-cap-active,
+html[data-kb-skin='nordic-frost'] .phone-key-active {
+  background: linear-gradient(180deg, #38BDF8 0%, #0284C7 100%) !important;
+  border-color: #E0F2FE !important;
+  box-shadow: 0 4px 0 #075985, 0 0 0 3px rgba(14, 165, 233, 0.35) !important;
+  color: #FFFFFF !important;
+}
+html[data-kb-skin='nordic-frost'] .mech-cap-next {
+  background: linear-gradient(180deg, #F0F9FF 0%, #E0F2FE 100%) !important;
+  border-color: #38BDF8 !important;
+  color: #0369A1 !important;
+}
+html[data-kb-skin='nordic-frost'] .phone-kb-dock {
+  background: rgba(220, 232, 245, 0.96) !important;
+}
+
+/* --- 4. Midnight Carbon --- */
+html[data-kb-skin='midnight'] {
+  --kb-halo-color: rgba(235, 168, 123, 0.36);
+}
 html[data-kb-skin='midnight'] .mech-case-outer {
   background: linear-gradient(180deg, #242320 0%, #191816 78%, #121110 100%) !important;
   border-color: rgba(255, 246, 235, 0.14) !important;
   box-shadow: 0 8px 0 #0B0A09, 0 24px 50px -12px rgba(0, 0, 0, 0.7) !important;
 }
-html[data-kb-skin='midnight'] .mech-cap {
+html[data-kb-skin='midnight'] .mech-plate-well {
+  background: #131210 !important;
+  border-color: rgba(255, 246, 235, 0.08) !important;
+}
+html[data-kb-skin='midnight'] .mech-cap,
+html[data-kb-skin='midnight'] .phone-key {
   background: linear-gradient(180deg, #33312E 0%, #262522 100%) !important;
   border-color: rgba(255, 246, 235, 0.12) !important;
   box-shadow: 0 4px 0 #11100F !important;
   color: #F5F2EB !important;
+}
+html[data-kb-skin='midnight'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(56, 53, 49, 0.7) 0%, rgba(36, 35, 32, 0.8) 100%) !important;
+}
+html[data-kb-skin='midnight'] .mech-cap-mod {
+  background: linear-gradient(180deg, #24221F 0%, #1B1A17 100%) !important;
+  border-color: rgba(235, 168, 123, 0.2) !important;
+  box-shadow: 0 4px 0 #0E0D0C !important;
+  color: #EBA87B !important;
 }
 html[data-kb-skin='midnight'] .mech-cap-active,
 html[data-kb-skin='midnight'] .phone-key-active {
@@ -1093,24 +1334,34 @@ html[data-kb-skin='midnight'] .phone-key-active {
 html[data-kb-skin='midnight'] .phone-kb-dock {
   background: rgba(20, 19, 18, 0.96) !important;
 }
-html[data-kb-skin='midnight'] .phone-key {
-  background: #2D2B28 !important;
-  border-color: rgba(255, 246, 235, 0.1) !important;
-  box-shadow: 0 2px 0 #11100F !important;
-  color: #F5F2EB !important;
-}
 
-/* 2. Sakura Matcha */
+/* --- 5. Sakura Matcha --- */
+html[data-kb-skin='sakura'] {
+  --kb-halo-color: rgba(236, 72, 153, 0.35);
+}
 html[data-kb-skin='sakura'] .mech-case-outer {
   background: linear-gradient(180deg, #FFF1F7 0%, #FCE7F3 78%, #FBCFE8 100%) !important;
   border-color: #FFFFFF !important;
   box-shadow: 0 8px 0 #F472B6, 0 24px 50px -12px rgba(236, 72, 153, 0.25) !important;
+}
+html[data-kb-skin='sakura'] .mech-plate-well {
+  background: #FDE2EE !important;
+  border-color: rgba(244, 114, 182, 0.32) !important;
 }
 html[data-kb-skin='sakura'] .mech-cap,
 html[data-kb-skin='sakura'] .phone-key {
   background: linear-gradient(180deg, #FFFFFF 0%, #FFF5F8 100%) !important;
   border-color: #FBCFE8 !important;
   box-shadow: 0 3px 0 #F9A8D4 !important;
+  color: #831843 !important;
+}
+html[data-kb-skin='sakura'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(255, 241, 247, 0.65) 0%, rgba(255, 255, 255, 0.95) 100%) !important;
+}
+html[data-kb-skin='sakura'] .mech-cap-mod {
+  background: linear-gradient(180deg, #FCE7F3 0%, #FBCFE8 100%) !important;
+  border-color: #F472B6 !important;
+  box-shadow: 0 4px 0 #EC4899 !important;
   color: #831843 !important;
 }
 html[data-kb-skin='sakura'] .mech-cap-active,
@@ -1120,22 +1371,84 @@ html[data-kb-skin='sakura'] .phone-key-active {
   box-shadow: 0 4px 0 #BE185D, 0 0 0 3px rgba(236, 72, 153, 0.3) !important;
   color: #FFFFFF !important;
 }
+html[data-kb-skin='sakura'] .mech-cap-done,
+html[data-kb-skin='sakura'] .phone-key-done {
+  background: linear-gradient(180deg, #DCFCE7 0%, #BBF7D0 100%) !important;
+  border-color: #86EFAC !important;
+  color: #166534 !important;
+}
 html[data-kb-skin='sakura'] .phone-kb-dock {
   background: rgba(252, 231, 243, 0.96) !important;
 }
 
-/* 3. Cyber Gold */
+/* --- 6. Ceremonial Matcha (Cream Resin + Forest Jade) --- */
+html[data-kb-skin='matcha-latte'] {
+  --kb-halo-color: rgba(5, 150, 105, 0.34);
+}
+html[data-kb-skin='matcha-latte'] .mech-case-outer {
+  background: linear-gradient(180deg, #F5F7F0 0%, #E6EDE0 78%, #D4E0CD 100%) !important;
+  border-color: #FFFFFF !important;
+  box-shadow: 0 9px 0 #8CA884, 0 24px 50px -12px rgba(5, 150, 105, 0.22) !important;
+}
+html[data-kb-skin='matcha-latte'] .mech-plate-well {
+  background: #DCE6D5 !important;
+  border-color: rgba(16, 185, 129, 0.22) !important;
+}
+html[data-kb-skin='matcha-latte'] .mech-cap,
+html[data-kb-skin='matcha-latte'] .phone-key {
+  background: linear-gradient(180deg, #FFFFFA 0%, #F4F9F0 100%) !important;
+  border-color: #CFE2C6 !important;
+  box-shadow: 0 4px 0 #9BB892 !important;
+  color: #14532D !important;
+}
+html[data-kb-skin='matcha-latte'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(244, 249, 240, 0.7) 0%, rgba(255, 255, 250, 0.92) 100%) !important;
+}
+html[data-kb-skin='matcha-latte'] .mech-cap-mod {
+  background: linear-gradient(180deg, #D8EAD2 0%, #B8D8B0 100%) !important;
+  border-color: #86EFAC !important;
+  box-shadow: 0 4px 0 #4D8B55 !important;
+  color: #064E3B !important;
+}
+html[data-kb-skin='matcha-latte'] .mech-cap-active,
+html[data-kb-skin='matcha-latte'] .phone-key-active {
+  background: linear-gradient(180deg, #34D399 0%, #059669 100%) !important;
+  border-color: #D1FAE5 !important;
+  box-shadow: 0 4px 0 #065F46, 0 0 0 3px rgba(5, 150, 105, 0.3) !important;
+  color: #FFFFFF !important;
+}
+html[data-kb-skin='matcha-latte'] .phone-kb-dock {
+  background: rgba(232, 239, 229, 0.96) !important;
+}
+
+/* --- 7. Cyber Gold --- */
+html[data-kb-skin='cyber-gold'] {
+  --kb-halo-color: rgba(245, 158, 11, 0.42);
+}
 html[data-kb-skin='cyber-gold'] .mech-case-outer {
   background: linear-gradient(180deg, #1E293B 0%, #0F172A 80%, #090E1A 100%) !important;
-  border-color: rgba(251, 191, 36, 0.35) !important;
+  border-color: rgba(251, 191, 36, 0.4) !important;
   box-shadow: 0 8px 0 #020617, 0 24px 52px -12px rgba(245, 158, 11, 0.25) !important;
+}
+html[data-kb-skin='cyber-gold'] .mech-plate-well {
+  background: #0B1220 !important;
+  border-color: rgba(251, 191, 36, 0.18) !important;
 }
 html[data-kb-skin='cyber-gold'] .mech-cap,
 html[data-kb-skin='cyber-gold'] .phone-key {
   background: linear-gradient(180deg, #273449 0%, #1E293B 100%) !important;
-  border-color: rgba(251, 191, 36, 0.22) !important;
+  border-color: rgba(251, 191, 36, 0.24) !important;
   box-shadow: 0 3px 0 #0B1120 !important;
   color: #FEF3C7 !important;
+}
+html[data-kb-skin='cyber-gold'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(51, 65, 85, 0.72) 0%, rgba(30, 41, 59, 0.85) 100%) !important;
+}
+html[data-kb-skin='cyber-gold'] .mech-cap-mod {
+  background: linear-gradient(180deg, #172032 0%, #0F172A 100%) !important;
+  border-color: rgba(251, 191, 36, 0.35) !important;
+  box-shadow: 0 4px 0 #020617 !important;
+  color: #FCD34D !important;
 }
 html[data-kb-skin='cyber-gold'] .mech-cap-active,
 html[data-kb-skin='cyber-gold'] .phone-key-active {
@@ -1144,15 +1457,76 @@ html[data-kb-skin='cyber-gold'] .phone-key-active {
   box-shadow: 0 4px 0 #B45309, 0 0 0 3px rgba(245, 158, 11, 0.35) !important;
   color: #1C1917 !important;
 }
+html[data-kb-skin='cyber-gold'] .mech-cap-done,
+html[data-kb-skin='cyber-gold'] .phone-key-done {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  box-shadow: 0 2px 0 #78350F !important;
+  color: #FDE68A !important;
+}
 html[data-kb-skin='cyber-gold'] .phone-kb-dock {
   background: rgba(15, 23, 42, 0.96) !important;
 }
 
-/* 4. Gremlin Neon */
+/* --- 8. Vaporwave 1984 (Synthwave Horizon) --- */
+html[data-kb-skin='synthwave'] {
+  --kb-halo-color: rgba(244, 63, 94, 0.46);
+}
+html[data-kb-skin='synthwave'] .mech-case-outer {
+  background: linear-gradient(135deg, #2E1065 0%, #1B0F36 58%, #0F172A 100%) !important;
+  border-color: rgba(244, 114, 182, 0.42) !important;
+  box-shadow: 0 9px 0 #0D0520, 0 26px 54px -10px rgba(244, 63, 94, 0.34) !important;
+}
+html[data-kb-skin='synthwave'] .mech-plate-well {
+  background: #130A29 !important;
+  border-color: rgba(34, 211, 238, 0.25) !important;
+}
+html[data-kb-skin='synthwave'] .mech-cap,
+html[data-kb-skin='synthwave'] .phone-key {
+  background: linear-gradient(180deg, #3B1F70 0%, #26144C 100%) !important;
+  border-color: rgba(34, 211, 238, 0.28) !important;
+  box-shadow: 0 4px 0 #120829 !important;
+  color: #CCFBF1 !important;
+}
+html[data-kb-skin='synthwave'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(76, 29, 149, 0.6) 0%, rgba(38, 20, 76, 0.86) 100%) !important;
+}
+html[data-kb-skin='synthwave'] .mech-cap-mod {
+  background: linear-gradient(180deg, #4C1D95 0%, #311068 100%) !important;
+  border-color: rgba(244, 114, 182, 0.4) !important;
+  box-shadow: 0 4px 0 #1A083C !important;
+  color: #F9A8D4 !important;
+}
+html[data-kb-skin='synthwave'] .mech-cap-active,
+html[data-kb-skin='synthwave'] .phone-key-active {
+  background: linear-gradient(135deg, #FB7185 0%, #EC4899 55%, #06B6D4 100%) !important;
+  border-color: #FDF2F8 !important;
+  box-shadow: 0 4px 0 #9D174D, 0 0 0 3px rgba(244, 63, 94, 0.4) !important;
+  color: #FFFFFF !important;
+}
+html[data-kb-skin='synthwave'] .mech-cap-done,
+html[data-kb-skin='synthwave'] .phone-key-done {
+  background: rgba(6, 182, 212, 0.2) !important;
+  border-color: rgba(34, 211, 238, 0.45) !important;
+  box-shadow: 0 2px 0 #164E63 !important;
+  color: #67E8F9 !important;
+}
+html[data-kb-skin='synthwave'] .phone-kb-dock {
+  background: rgba(27, 15, 54, 0.96) !important;
+}
+
+/* --- 9. Gremlin Neon --- */
+html[data-kb-skin='gremlin'] {
+  --kb-halo-color: rgba(34, 197, 94, 0.42);
+}
 html[data-kb-skin='gremlin'] .mech-case-outer {
   background: linear-gradient(180deg, #2A1944 0%, #1B102E 80%, #120920 100%) !important;
   border-color: rgba(74, 222, 128, 0.38) !important;
   box-shadow: 0 8px 0 #0C0617, 0 24px 52px -12px rgba(34, 197, 94, 0.28) !important;
+}
+html[data-kb-skin='gremlin'] .mech-plate-well {
+  background: #140B24 !important;
+  border-color: rgba(74, 222, 128, 0.2) !important;
 }
 html[data-kb-skin='gremlin'] .mech-cap,
 html[data-kb-skin='gremlin'] .phone-key {
@@ -1160,6 +1534,15 @@ html[data-kb-skin='gremlin'] .phone-key {
   border-color: rgba(74, 222, 128, 0.25) !important;
   box-shadow: 0 3px 0 #120920 !important;
   color: #DCFCE7 !important;
+}
+html[data-kb-skin='gremlin'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(69, 43, 112, 0.65) 0%, rgba(38, 22, 64, 0.85) 100%) !important;
+}
+html[data-kb-skin='gremlin'] .mech-cap-mod {
+  background: linear-gradient(180deg, #24153D 0%, #170D28 100%) !important;
+  border-color: rgba(74, 222, 128, 0.32) !important;
+  box-shadow: 0 4px 0 #0B0516 !important;
+  color: #86EFAC !important;
 }
 html[data-kb-skin='gremlin'] .mech-cap-active,
 html[data-kb-skin='gremlin'] .phone-key-active {
@@ -1172,18 +1555,121 @@ html[data-kb-skin='gremlin'] .phone-kb-dock {
   background: rgba(26, 16, 43, 0.96) !important;
 }
 
-/* 5. Grandmaster Prism */
+/* --- 10. Crimson Katana (Steel Charcoal + Vermilion Lacquer) --- */
+html[data-kb-skin='crimson-katana'] {
+  --kb-halo-color: rgba(239, 68, 68, 0.45);
+}
+html[data-kb-skin='crimson-katana'] .mech-case-outer {
+  background: linear-gradient(180deg, #241B20 0%, #161114 78%, #0C090B 100%) !important;
+  border-color: rgba(239, 68, 68, 0.38) !important;
+  box-shadow: 0 9px 0 #080607, 0 26px 52px -12px rgba(239, 68, 68, 0.3) !important;
+}
+html[data-kb-skin='crimson-katana'] .mech-plate-well {
+  background: #100C0E !important;
+  border-color: rgba(239, 68, 68, 0.16) !important;
+}
+html[data-kb-skin='crimson-katana'] .mech-cap,
+html[data-kb-skin='crimson-katana'] .phone-key {
+  background: linear-gradient(180deg, #2E2329 0%, #21191D 100%) !important;
+  border-color: rgba(254, 202, 202, 0.16) !important;
+  box-shadow: 0 4px 0 #0D090B !important;
+  color: #FEE2E2 !important;
+}
+html[data-kb-skin='crimson-katana'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(58, 42, 50, 0.72) 0%, rgba(33, 25, 29, 0.86) 100%) !important;
+}
+html[data-kb-skin='crimson-katana'] .mech-cap-mod {
+  background: linear-gradient(180deg, #7F1D1D 0%, #581212 100%) !important;
+  border-color: rgba(248, 113, 113, 0.4) !important;
+  box-shadow: 0 4px 0 #350909 !important;
+  color: #FECACA !important;
+}
+html[data-kb-skin='crimson-katana'] .mech-cap-active,
+html[data-kb-skin='crimson-katana'] .phone-key-active {
+  background: linear-gradient(180deg, #F87171 0%, #DC2626 100%) !important;
+  border-color: #FEE2E2 !important;
+  box-shadow: 0 4px 0 #7F1D1D, 0 0 0 3px rgba(239, 68, 68, 0.4) !important;
+  color: #FFFFFF !important;
+}
+html[data-kb-skin='crimson-katana'] .mech-cap-done,
+html[data-kb-skin='crimson-katana'] .phone-key-done {
+  background: rgba(239, 68, 68, 0.18) !important;
+  border-color: rgba(248, 113, 113, 0.4) !important;
+  box-shadow: 0 2px 0 #450A0A !important;
+  color: #FCA5A5 !important;
+}
+html[data-kb-skin='crimson-katana'] .phone-kb-dock {
+  background: rgba(22, 17, 20, 0.96) !important;
+}
+
+/* --- 11. Emerald Circuit (Telemetry Matrix PCB) --- */
+html[data-kb-skin='emerald-circuit'] {
+  --kb-halo-color: rgba(16, 185, 129, 0.46);
+}
+html[data-kb-skin='emerald-circuit'] .mech-case-outer {
+  background: linear-gradient(180deg, #0D2922 0%, #071915 78%, #030E0B 100%) !important;
+  border-color: rgba(16, 185, 129, 0.4) !important;
+  box-shadow: 0 9px 0 #020A08, 0 26px 54px -12px rgba(16, 185, 129, 0.3) !important;
+}
+html[data-kb-skin='emerald-circuit'] .mech-plate-well {
+  background: #04120E !important;
+  border-color: rgba(52, 211, 153, 0.2) !important;
+}
+html[data-kb-skin='emerald-circuit'] .mech-cap,
+html[data-kb-skin='emerald-circuit'] .phone-key {
+  background: linear-gradient(180deg, #133A30 0%, #0B251F 100%) !important;
+  border-color: rgba(52, 211, 153, 0.24) !important;
+  box-shadow: 0 4px 0 #030F0C !important;
+  color: #D1FAE5 !important;
+}
+html[data-kb-skin='emerald-circuit'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(20, 72, 58, 0.7) 0%, rgba(11, 37, 31, 0.88) 100%) !important;
+}
+html[data-kb-skin='emerald-circuit'] .mech-cap-mod {
+  background: linear-gradient(180deg, #082019 0%, #04130E 100%) !important;
+  border-color: rgba(16, 185, 129, 0.35) !important;
+  box-shadow: 0 4px 0 #010806 !important;
+  color: #6EE7B7 !important;
+}
+html[data-kb-skin='emerald-circuit'] .mech-cap-active,
+html[data-kb-skin='emerald-circuit'] .phone-key-active {
+  background: linear-gradient(180deg, #34D399 0%, #10B981 100%) !important;
+  border-color: #ECFDF5 !important;
+  box-shadow: 0 4px 0 #047857, 0 0 0 3px rgba(16, 185, 129, 0.42) !important;
+  color: #022C22 !important;
+}
+html[data-kb-skin='emerald-circuit'] .phone-kb-dock {
+  background: rgba(7, 25, 21, 0.96) !important;
+}
+
+/* --- 12. Grandmaster Prism --- */
+html[data-kb-skin='prism'] {
+  --kb-halo-color: rgba(56, 189, 248, 0.48);
+}
 html[data-kb-skin='prism'] .mech-case-outer {
   background: linear-gradient(135deg, #312E81 0%, #4C1D95 50%, #0E7490 100%) !important;
-  border-color: rgba(186, 230, 253, 0.45) !important;
-  box-shadow: 0 8px 0 #1E1B4B, 0 24px 56px -10px rgba(56, 189, 248, 0.35) !important;
+  border-color: rgba(186, 230, 253, 0.5) !important;
+  box-shadow: 0 8px 0 #1E1B4B, 0 24px 56px -10px rgba(56, 189, 248, 0.38) !important;
+}
+html[data-kb-skin='prism'] .mech-plate-well {
+  background: rgba(15, 13, 46, 0.72) !important;
+  border-color: rgba(165, 243, 252, 0.24) !important;
 }
 html[data-kb-skin='prism'] .mech-cap,
 html[data-kb-skin='prism'] .phone-key {
   background: linear-gradient(180deg, #3730A3 0%, #1E1B4B 100%) !important;
-  border-color: rgba(165, 243, 252, 0.28) !important;
+  border-color: rgba(165, 243, 252, 0.3) !important;
   box-shadow: 0 3px 0 #0F0D2E !important;
   color: #F0F9FF !important;
+}
+html[data-kb-skin='prism'] .mech-cap::before {
+  background: radial-gradient(circle at 50% 35%, rgba(79, 70, 229, 0.55) 0%, rgba(30, 27, 75, 0.84) 100%) !important;
+}
+html[data-kb-skin='prism'] .mech-cap-mod {
+  background: linear-gradient(135deg, #4338CA 0%, #0E7490 100%) !important;
+  border-color: rgba(186, 230, 253, 0.4) !important;
+  box-shadow: 0 4px 0 #1E1B4B !important;
+  color: #E0F2FE !important;
 }
 html[data-kb-skin='prism'] .mech-cap-active,
 html[data-kb-skin='prism'] .phone-key-active {

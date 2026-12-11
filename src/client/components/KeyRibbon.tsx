@@ -41,6 +41,7 @@ type KeyRibbonProps = {
       >
     | undefined;
   modeBadge?: string | null | undefined;
+  spaceLabel?: string | undefined;
   hideRunProgress?: boolean | undefined;
   onLetterPress?: ((letter: string) => void) | undefined;
 };
@@ -232,6 +233,7 @@ export function KeyRibbon({
   onToggleShift,
   customRows,
   modeBadge,
+  spaceLabel: customSpaceLabel,
   hideRunProgress = false,
   onLetterPress,
   keyDisplayMap,
@@ -242,8 +244,9 @@ export function KeyRibbon({
   const running = phase === 'racing';
 
   const effectiveGuide = Boolean(showKeyGuide && !blackout && !hideActiveHighlight);
-  const spaceLabel =
-    phase === 'ready' || phase === 'countdown'
+  const spaceLabel = customSpaceLabel
+    ? customSpaceLabel
+    : phase === 'ready' || phase === 'countdown'
       ? 'A → Z · QWERTY'
       : stunned
         ? 'WRONG KEY · 0.25s'

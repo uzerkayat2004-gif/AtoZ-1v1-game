@@ -15,6 +15,7 @@ import {
   HelpCircle,
   LogIn,
   Moon,
+  Palette,
   Pencil,
   Play,
   Settings,
@@ -39,9 +40,11 @@ import { SEQUENCE_LABELS } from '../../shared/sequences';
 import type { FeatureExplainerId } from '../../shared/featureExplainers';
 import { getDailyAnnouncerForDay } from '../../shared/voices';
 import type {
+  AudioProfile,
   BotPreset,
   CupMatch,
   CupTournamentView,
+  GameSettings,
   InitPayload,
   LeaderboardRow,
   LivePulseData,
@@ -55,6 +58,7 @@ import { CareerView } from '../components/CareerView';
 import { CountryFlag } from '../components/CountryFlag';
 import { CupView } from '../components/CupView';
 import { Logo } from '../components/Logo';
+import { SkinsView } from '../components/SkinsView';
 import { preloadTabChunk } from '../engine/navPerf';
 import { ScreenNavBar } from '../components/ScreenNavBar';
 import { TierBadge } from '../components/TierBadge';
@@ -63,7 +67,7 @@ import { getServerNowMs } from '../engine/apiClient';
 import { soundEngine } from '../engine/soundEngine';
 import { formatLimitSeconds, formatMs } from '../engine/typingEngine';
 
-export type ShellNavTab = 'today' | '1v1' | 'cup' | 'modes' | 'rankings' | 'career';
+export type ShellNavTab = 'today' | '1v1' | 'cup' | 'modes' | 'skins' | 'rankings' | 'career';
 
 type HomeViewProps = {
   init: InitPayload;
@@ -81,6 +85,9 @@ type HomeViewProps = {
   onToggleMusic: () => void;
   soundMuted: boolean;
   onToggleSound: () => void;
+  settings: GameSettings;
+  audioProfile: AudioProfile;
+  onUpdateSetting: <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => void;
   onOpenSettings: () => void;
   onOpenHowToPlay: () => void;
   onUpdatePlayerName: (name: string) => Promise<void>;
@@ -111,6 +118,7 @@ const NAV_ITEMS: Array<{ id: ShellNavTab; label: string; icon: typeof Swords }> 
   { id: '1v1', label: '1v1', icon: Swords },
   { id: 'cup', label: 'Cup', icon: Trophy },
   { id: 'modes', label: 'Modes', icon: Gamepad2 },
+  { id: 'skins', label: 'Skins', icon: Palette },
   { id: 'rankings', label: 'Rankings', icon: BarChart3 },
   { id: 'career', label: 'Career', icon: Shield },
 ];
@@ -145,6 +153,9 @@ export function HomeView({
   onToggleMusic,
   soundMuted,
   onToggleSound,
+  settings,
+  audioProfile,
+  onUpdateSetting,
   onOpenSettings,
   onOpenHowToPlay,
   onUpdatePlayerName,
@@ -2002,6 +2013,18 @@ export function HomeView({
           </div>
         )}
 
+        {/* TAB 3B: KEYBOARD SKINS STUDIO */}
+        {activeTab === 'skins' && (
+          <div className="animate-tab-enter">
+            <SkinsView
+              profile={profile}
+              settings={settings}
+              audioProfile={audioProfile}
+              onUpdateSetting={onUpdateSetting}
+            />
+          </div>
+        )}
+
         {/* TAB 3: DAILY CUP */}
         {activeTab === 'cup' && (
           <div className="animate-tab-enter">
@@ -2100,9 +2123,9 @@ export function HomeView({
         <div className="h-5 shrink-0" aria-hidden="true" />
         </main>
 
-        {/* Fixed Mobile Bottom Navigation Bar (< 768px) — all 6 tabs visible with thumb reach */}
+        {/* Fixed Mobile Bottom Navigation Bar (< 768px) — all 7 tabs visible with thumb reach */}
         <nav
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-line/80 bg-[var(--color-surface)]/98 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)] md:hidden dark:shadow-[0_-4px_24px_rgba(0,0,0,0.45)]"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-line/80 bg-[var(--color-surface)]/98 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,0.06)] md:hidden dark:shadow-[0_-4px_24px_rgba(0,0,0,0.45)]"
           aria-label="Primary navigation"
           data-testid="mobile-bottom-nav"
         >
@@ -2119,14 +2142,23 @@ export function HomeView({
                 onFocus={() => preloadTabChunk(item.id)}
                 aria-current={active ? 'page' : undefined}
                 data-testid={`mobile-nav-${item.id}`}
-                className={`flex min-w-0 cursor-pointer touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-extrabold transition select-none ${
+                className={`flex min-w-0 cursor-pointer touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[9.5px] font-extrabold transition select-none sm:text-[10px] ${
                   active
                     ? 'bg-accent/14 text-accent'
                     : 'text-ink-2 active:bg-black/5 dark:active:bg-white/5'
                 }`}
               >
-                <Icon className="h-[18px] w-[18px] shrink-0" />
-                <span className="max-w-full truncate px-0.5 leading-tight">{item.label}</span>
+                <Icon className="h-[17px] w-[17px] shrink-0 sm:h-[18px] sm:w-[18px]" />
+                <span className="max-w-full truncate px-0.5 leading-tight">
+                  {item.id === 'rankings' ? (
+                    <>
+                      <span className="sm:hidden">Ranks</span>
+                      <span className="hidden sm:inline">Rankings</span>
+                    </>
+                  ) : (
+                    item.label
+                  )}
+                </span>
               </button>
             );
           })}

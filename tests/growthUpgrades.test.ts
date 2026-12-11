@@ -12,8 +12,12 @@ import {
 import {
   getKeyboardSkinStatuses,
   isKeyboardSkinUnlocked,
+  KEYBOARD_CAP_SHAPES,
+  KEYBOARD_FINISHES,
+  KEYBOARD_LIGHTINGS,
   KEYBOARD_SKINS,
   resolveActiveKeyboardSkin,
+  resolveKeyboardHardwareVariants,
 } from '../src/shared/keyboardSkins';
 import { ALPHABET } from '../src/shared/sequences';
 import {
@@ -173,31 +177,67 @@ describe('Streak Freeze & Daily Grand Slam', () => {
   });
 });
 
-describe('Unlockable Keyboard Skins', () => {
-  it('exposes 6 skins with classic unlocked by default and others locked for brand new players', () => {
-    expect(KEYBOARD_SKINS).toHaveLength(6);
+describe('Unlockable Keyboard Skins & Dedicated Studio Tab', () => {
+  it('exposes 12 studio skins and 3 hardware variant axes, with starter skins unlocked by default', () => {
+    expect(KEYBOARD_SKINS).toHaveLength(12);
+    expect(KEYBOARD_CAP_SHAPES).toHaveLength(3);
+    expect(KEYBOARD_FINISHES).toHaveLength(3);
+    expect(KEYBOARD_LIGHTINGS).toHaveLength(3);
     const fresh = makeProfile();
     const statuses = getKeyboardSkinStatuses(fresh);
     expect(statuses.find((s) => s.id === 'classic')?.unlocked).toBe(true);
+    expect(statuses.find((s) => s.id === 'obsidian-forge')?.unlocked).toBe(true);
     expect(statuses.find((s) => s.id === 'midnight')?.unlocked).toBe(false);
     expect(statuses.find((s) => s.id === 'prism')?.unlocked).toBe(false);
     expect(resolveActiveKeyboardSkin('cyber-gold', fresh)).toBe('classic');
+    expect(resolveKeyboardHardwareVariants({})).toEqual({
+      capShape: 'cherry',
+      finish: 'satin',
+      lighting: 'underglow',
+    });
+    expect(
+      resolveKeyboardHardwareVariants({
+        keyboardCapShape: 'mochi',
+        keyboardFinish: 'glossy',
+        keyboardLighting: 'pulse',
+      })
+    ).toEqual({
+      capShape: 'mochi',
+      finish: 'glossy',
+      lighting: 'pulse',
+    });
   });
 
   it('unlocks milestone skins when profile requirements are met', () => {
     const pro = makeProfile({
-      bestStreak: 3,
+      bestStreak: 4,
       grandSlamCount: 1,
-      rating: 1120,
+      rating: 1260,
+      rankedWins: 5,
       sprintPbMs: 6500,
       cupWins: 1,
     });
-    expect(isKeyboardSkinUnlocked('midnight', pro)).toBe(true);
-    expect(isKeyboardSkinUnlocked('sakura', pro)).toBe(true);
-    expect(isKeyboardSkinUnlocked('cyber-gold', pro)).toBe(true);
-    expect(isKeyboardSkinUnlocked('gremlin', pro)).toBe(true);
-    expect(isKeyboardSkinUnlocked('prism', pro)).toBe(true);
+    for (const skin of KEYBOARD_SKINS) {
+      expect(isKeyboardSkinUnlocked(skin.id, pro)).toBe(true);
+    }
     expect(resolveActiveKeyboardSkin('cyber-gold', pro)).toBe('cyber-gold');
+    expect(resolveActiveKeyboardSkin('synthwave', pro)).toBe('synthwave');
+    expect(resolveActiveKeyboardSkin('emerald-circuit', pro)).toBe('emerald-circuit');
+  });
+
+  it('renders Skins exclusively in its dedicated tab and never inside SettingsModal', () => {
+    const settingsSrc = readFileSync(
+      resolve(process.cwd(), 'src/client/components/SettingsModal.tsx'),
+      'utf8'
+    );
+    const homeSrc = readFileSync(
+      resolve(process.cwd(), 'src/client/views/HomeView.tsx'),
+      'utf8'
+    );
+    expect(settingsSrc).not.toContain('settings-keyboard-skins');
+    expect(settingsSrc).not.toContain('kb-skin-');
+    expect(homeSrc).toContain("id: 'skins'");
+    expect(homeSrc).toContain('<SkinsView');
   });
 });
 
