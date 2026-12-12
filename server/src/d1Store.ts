@@ -43,6 +43,8 @@ export type ScoreSubmitPayload = {
   sequence?: string[] | undefined;
   keyLog?: KeyLogEntry[] | undefined;
   clickOnly?: boolean | undefined;
+  mistakeStunMs?: number | undefined;
+  typoTaxMs?: number | undefined;
 };
 
 const VALID_DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -164,12 +166,16 @@ export async function submitGlobalScore(
       serverNowMs: now,
       falseStarted: false,
       ...(payload.clickOnly ? { clickOnly: true } : {}),
+      ...(typeof payload.mistakeStunMs === 'number' && Number.isFinite(payload.mistakeStunMs)
+        ? { mistakeStunMs: Math.max(0, Math.min(2000, Math.round(payload.mistakeStunMs))) }
+        : {}),
     });
     if (!check.valid) {
       return { ok: false, error: describeValidationRejection(check.reason) };
     }
     if (check.timeMs !== null) {
-      verifiedMs = check.timeMs;
+      const typoTaxMs = clampInt(payload.typoTaxMs, 0, 5000, 0);
+      verifiedMs = check.timeMs + check.mistakesInLog * typoTaxMs;
     }
     verifiedAccuracy = check.accuracyPct;
   } else if (verifiedMs !== null && (verifiedMs < 1500 || verifiedMs > 120000)) {
@@ -232,7 +238,7 @@ export async function submitGlobalScore(
       .run();
   }
 
-  if (payload.cupChampion || payload.boardId === 'cup-win') {
+  if (payload.cupChampion === true) {
     await db
       .prepare('UPDATE players SET cup_wins = cup_wins + 1, updated_at = ? WHERE user_id = ?')
       .bind(now, payload.userId)

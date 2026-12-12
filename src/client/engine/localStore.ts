@@ -1690,6 +1690,22 @@ export const localStore = {
     return { serverStartAt: startAt };
   },
 
+  getActiveSoloRaceMeta(raceId: string): {
+    sequence: string[];
+    clickOnly: boolean;
+    mistakeStunMs?: number | undefined;
+    typoTaxMs?: number | undefined;
+  } | null {
+    const race = activeSoloRaces.get(raceId);
+    if (!race) return null;
+    const rule = getRuleById(race.ruleId);
+    return {
+      sequence: [...race.sequence],
+      clickOnly: Boolean(race.clickOnly || race.mirrored),
+      ...(rule?.typoTaxMs !== undefined ? { mistakeStunMs: 0, typoTaxMs: rule.typoTaxMs } : {}),
+    };
+  },
+
   async finishSoloRace(body: SoloFinishRequest): Promise<SoloFinishResponse> {
     if (consumedLocalFinishRaceIds.has(body.raceId)) {
       throw new Error('Invalid, expired, or already-used raceId.');

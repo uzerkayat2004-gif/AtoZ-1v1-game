@@ -79,7 +79,15 @@ export function ResultImageActions({ spec, compact = false }: ResultImageActions
 
   return (
     <div className="space-y-1.5" data-testid="result-image-actions">
-      <div className="grid grid-cols-3 gap-1.5">
+      <div
+        className={
+          orderedActions.length >= 3
+            ? 'grid grid-cols-3 gap-1.5'
+            : orderedActions.length === 2
+              ? 'grid grid-cols-2 gap-1.5'
+              : 'grid grid-cols-1 gap-1.5'
+        }
+      >
         {orderedActions.map((action) => {
           const isBusy = busyAction === action;
           return (

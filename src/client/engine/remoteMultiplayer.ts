@@ -684,6 +684,8 @@ export const remoteMultiplayer = {
       sequence?: string[] | undefined;
       keyLog?: KeyLogEntry[] | undefined;
       clickOnly?: boolean | undefined;
+      mistakeStunMs?: number | undefined;
+      typoTaxMs?: number | undefined;
     },
     claim: RemotePlayerClaim
   ): Promise<{ ok: boolean; duplicate?: boolean }> {

@@ -848,7 +848,7 @@ export function CupView({
                     : `${humanEntrantsTotal} contenders competing today`}
               </div>
               <p className="max-w-md text-xs font-medium leading-relaxed text-ink-2">
-                Enter an 8-player GSL bracket with{' '}
+                Enter {(cup.groups?.length || 2) === 2 ? 'an 8-player' : `a ${(cup.groups?.length || 2) * 4}-player`} GSL bracket with{' '}
                 <span className="whitespace-nowrap">single-elimination</span> playoffs anytime today.
                 Race real contenders&apos; keystroke Ghosts + calibrated bots with zero round locks.
               </p>

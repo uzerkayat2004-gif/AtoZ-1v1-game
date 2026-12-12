@@ -201,7 +201,7 @@ function handleMatchSideEffects(match: MatchState, serverNow?: number): void {
             {
               username: profile.username,
               countryCode: profile.countryCode,
-              raceId: `match_${match.matchId}`,
+              raceId: `match_${match.matchId}_${selfId}`,
               boardId: match.mode === 'duel-daily' ? 'today-1v1' : 'today-solo',
               dayKey: match.dayKey,
               monthKey: match.dayKey.slice(0, 7),
@@ -365,6 +365,7 @@ export const apiClient = {
   },
 
   async finishSoloRace(body: SoloFinishRequest): Promise<SoloFinishResponse> {
+    const soloMeta = localStore.getActiveSoloRaceMeta(body.raceId);
     const res = await localStore.finishSoloRace(body);
     if (isRemoteMultiplayerConfigured() && res.accepted && res.timeMs !== null && !res.isPractice && !body.practiceGuideUsed) {
       const profile = localStore.getLocalProfileSnapshot();
@@ -384,6 +385,16 @@ export const apiClient = {
             timeMs: res.timeMs ?? undefined,
             accuracyPct: res.accuracyPct,
             sprintCandidateMs: profile.sprintPbMs,
+            ...(soloMeta
+              ? {
+                  sequence: soloMeta.sequence,
+                  clickOnly: soloMeta.clickOnly,
+                  ...(soloMeta.mistakeStunMs !== undefined
+                    ? { mistakeStunMs: soloMeta.mistakeStunMs }
+                    : {}),
+                  ...(soloMeta.typoTaxMs !== undefined ? { typoTaxMs: soloMeta.typoTaxMs } : {}),
+                }
+              : {}),
             keyLog: body.keyLog,
           },
           claim
@@ -641,23 +652,25 @@ export const apiClient = {
             bestSplitMs: bestSplit,
             cup: res.finishResponse.cup,
           });
-          if (res.finishResponse.isChampion || res.finishResponse.seriesWon) {
+          if (res.finishResponse.isChampion) {
             void rm.remoteMultiplayer
               .submitGlobalScore(
                 {
                   username: profile.username,
                   countryCode: profile.countryCode,
-                  raceId: `cup_${body.matchId}`,
+                  raceId: `cup_${body.matchId}_${profile.userId}`,
                   boardId: 'cup-win',
                   dayKey: body.dayKey,
                   monthKey: body.dayKey.slice(0, 7),
-                  cupChampion: res.finishResponse.isChampion,
-                  won: res.finishResponse.isChampion,
+                  cupChampion: true,
+                  won: true,
                 },
                 claim
               )
               .then(() => syncProfileToD1BestEffort())
               .catch(() => undefined);
+          } else if (res.finishResponse.seriesWon) {
+            void syncProfileToD1BestEffort();
           }
         }
         return res;
@@ -726,25 +739,27 @@ export const apiClient = {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
       const wonMatch = res.cup.champion?.userId === profile.userId;
-      try {
-        const rm = await getRemoteMultiplayer();
-        const claim = localStore.getLocalPlayerClaim();
-        await rm.remoteMultiplayer.submitGlobalScore(
-          {
-            username: profile.username,
-            countryCode: profile.countryCode,
-            raceId: `cup_${body.matchId}`,
-            boardId: 'cup-win',
-            dayKey,
-            monthKey: dayKey.slice(0, 7),
-            cupChampion: wonMatch,
-            won: wonMatch,
-          },
-          claim
-        );
-        await syncProfileToD1BestEffort();
-      } catch {
-        // Best-effort global sync
+      if (wonMatch) {
+        try {
+          const rm = await getRemoteMultiplayer();
+          const claim = localStore.getLocalPlayerClaim();
+          await rm.remoteMultiplayer.submitGlobalScore(
+            {
+              username: profile.username,
+              countryCode: profile.countryCode,
+              raceId: `cup_${body.matchId}_${profile.userId}`,
+              boardId: 'cup-win',
+              dayKey,
+              monthKey: dayKey.slice(0, 7),
+              cupChampion: true,
+              won: true,
+            },
+            claim
+          );
+          await syncProfileToD1BestEffort();
+        } catch {
+          // Best-effort global sync
+        }
       }
     }
     return res;

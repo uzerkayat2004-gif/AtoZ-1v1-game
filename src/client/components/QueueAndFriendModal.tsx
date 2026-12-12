@@ -220,7 +220,12 @@ function QueueSearchDialog({
   };
 
   const modalNode = (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Matchmaking Queue"
+    >
       <div className="glass-bezel max-h-[92dvh] w-full max-w-sm overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber space-y-5 p-6 text-center">
           <div className="flex items-center justify-between gap-2">
@@ -543,6 +548,14 @@ function FriendDuelDialogBody({
       role="dialog"
       aria-modal="true"
       aria-label="Friend Duel"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          if (room && !matchedDoneRef.current) {
+            void apiClient.leaveRoom(room.code).catch(() => undefined);
+          }
+          onClose();
+        }
+      }}
     >
       <div className="glass-bezel max-h-[92dvh] w-full max-w-md overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber space-y-3 p-4 sm:p-5">

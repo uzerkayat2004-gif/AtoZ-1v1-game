@@ -220,7 +220,7 @@ function ResultPlayBox({
         PLAY
       </div>
       {topSlot}
-      {onPlayAgain && (
+      {onPlayAgain ? (
         <div
           className={
             onSecondaryAction && playLabel.length <= 12
@@ -249,7 +249,17 @@ function ResultPlayBox({
             </button>
           )}
         </div>
-      )}
+      ) : onSecondaryAction ? (
+        <button
+          type="button"
+          onClick={onSecondaryAction}
+          className="btn btn-secondary w-full"
+          data-testid="result-boards-btn"
+        >
+          <Trophy className="h-4 w-4 shrink-0" />
+          <span className="truncate">{secondaryLabel}</span>
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={onBackHome}
@@ -1362,7 +1372,7 @@ export function ResultView({
               >
                 {response.isChampion && <Crown className="h-4 w-4 text-amber-500" />}
                 {response.isChampion
-                  ? '🏆 Daily Cup Champion!'
+                  ? 'Daily Cup Champion!'
                   : response.seriesWon === false
                     ? hasNextCupMatch
                       ? `Match Lost (${myScore}–${oppScore})`
@@ -1378,6 +1388,11 @@ export function ResultView({
                           : `Finished (${myScore}–${oppScore})`}
               </div>
               <h1 className="text-xl font-extrabold text-ink">{cm.roundLabel}</h1>
+              {opp && (
+                <p className="text-xs font-semibold text-ink-2">
+                  vs <strong className="text-ink">{opp.username}</strong> ({myScore}–{oppScore})
+                </p>
+              )}
               {response.isChampion && (
                 <p className="text-xs font-bold text-amber-500">
                   +1 Cup Win &amp; 24h Champion Crown unlocked!
@@ -1411,6 +1426,43 @@ export function ResultView({
                 </div>
               </div>
             </div>
+
+            {cm.rounds.length > 0 && (
+              <div className="subtile space-y-1.5 rounded-2xl p-3 text-left">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-ink-3">
+                  Rounds
+                </div>
+                {cm.rounds.map((r, i) => {
+                  const s = r.p1.userId === viewer.userId ? r.p1 : r.p2;
+                  const o = r.p1.userId === viewer.userId ? r.p2 : r.p1;
+                  const rWon = r.winnerUserId === viewer.userId;
+                  return (
+                    <div
+                      key={`${r.roundNumber}-${i}`}
+                      className="flex items-center justify-between font-mono text-xs"
+                    >
+                      <span className="font-bold text-ink-2">R{r.roundNumber}</span>
+                      <span>
+                        <strong className={rWon ? 'text-win' : 'text-ink'}>
+                          {s.timeMs ? formatMs(s.timeMs) : s.completed ? '--' : 'DNF'}
+                        </strong>{' '}
+                        <span className="text-ink-3">vs</span>{' '}
+                        <span className="text-ink-2">
+                          {o.timeMs ? formatMs(o.timeMs) : o.completed ? '--' : 'DNF'}
+                        </span>
+                      </span>
+                      <span
+                        className={`font-bold ${
+                          rWon ? 'text-win' : r.winnerUserId === null ? 'text-ink-3' : 'text-danger'
+                        }`}
+                      >
+                        {rWon ? 'WON' : r.winnerUserId === null ? 'TIED' : 'LOST'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {isCupMatchPlayableNow(response.cup.viewerActiveMatch, viewer.userId) ? (
               <ResultPlayBox
@@ -1452,6 +1504,26 @@ export function ResultView({
                   : 'Preview Result Card (1080×1350)'
               }
               copyingCard={copyingCard}
+              emojiGrid={buildResultEmojiPayload({
+                sequence: result.lastRoundSequence,
+                keyLog: result.lastRoundKeyLog,
+                header: `AtoZ Day ${postNumber} · ${
+                  response.isChampion ? '🏆 Daily Cup Champion' : `${cm.roundLabel} · Daily Cup`
+                }`,
+                statsLine: `${bestSplitMs > 0 ? formatMs(bestSplitMs) : '--'} · ${avgAccuracyPct}% acc · ${myScore}–${oppScore}`,
+              })}
+              beatChallenge={
+                bestSplitMs > 0
+                  ? buildBeatPayload({
+                      name: viewer.username,
+                      countryCode: viewer.countryCode,
+                      timeMs: bestSplitMs,
+                      modeLabel: `${cm.roundLabel} · Daily Cup`,
+                      sequence: result.lastRoundSequence,
+                      keyLog: result.lastRoundKeyLog,
+                    })
+                  : undefined
+              }
             />
           </div>
         </div>

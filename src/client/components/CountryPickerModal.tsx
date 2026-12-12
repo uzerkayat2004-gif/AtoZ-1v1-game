@@ -82,6 +82,9 @@ export function CountryPickerModal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="glass-bezel max-h-[92dvh] w-full max-w-md overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber space-y-3.5 p-4 sm:p-5">

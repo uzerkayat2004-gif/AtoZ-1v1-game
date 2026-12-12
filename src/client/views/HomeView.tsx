@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
   BarChart3,
   Bot,
@@ -1482,7 +1481,9 @@ export function HomeView({
                                 ? `Entered · ${cup?.humanEntrantCount ?? cupSummary.entrantCount} players`
                                 : (cup?.humanEntrantCount ?? 0) > 0
                                   ? `${cup?.humanEntrantCount} contenders today`
-                                  : 'Open all day · 8-player bracket'}
+                                  : (cup?.groups?.length ?? 2) === 2
+                                    ? 'Open all day · 8-player GSL bracket'
+                                    : `Open all day · ${(cup?.groups?.length ?? 2) * 4}-player GSL bracket`}
                           </div>
                         </div>
                       </div>
@@ -1964,15 +1965,6 @@ export function HomeView({
               </>
             ) : (
               <div className="space-y-4">
-                <button
-                  type="button"
-                  onClick={() => setModesSub('grid')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-ink-2 hover:text-ink"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  All Modes
-                </button>
-
                 <div className="glass-bezel">
                   <div className="glass-chamber space-y-3 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">

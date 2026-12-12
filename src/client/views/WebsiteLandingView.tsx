@@ -68,7 +68,7 @@ const WEBSITE_FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: 'How does the Daily Cup and Weekly Speed League work?',
-    a: 'Every day at 00:00 UTC (5:30 AM IST), a fresh Async Ghost Daily Cup opens for 24 hours. Join anytime, seed into an 8-player GSL bracket alongside real human contenders’ recorded keystroke Ghosts and calibrated Cup Bots, and advance round-by-round straight into the Bo5 Grand Final with zero waiting locks. Your fastest daily runs also earn Weekly Speed League points (Mon–Sun UTC).',
+    a: 'Every day at 00:00 UTC (5:30 AM IST), a fresh Async Ghost Daily Cup opens for 24 hours. Join anytime, seed into a GSL group bracket alongside real human contenders’ recorded keystroke Ghosts and calibrated Cup Bots, and advance round-by-round straight into the Bo5 Grand Final with zero waiting locks. Your fastest daily runs also earn Weekly Speed League points (Mon–Sun UTC).',
   },
   {
     q: 'Can I keep my streak, Elo, and unlocked keyboard skins across devices?',
