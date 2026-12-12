@@ -14,6 +14,7 @@ export interface Env {
   MATCHMAKER: DurableObjectNamespace;
   ROOM: DurableObjectNamespace;
   MATCH: DurableObjectNamespace;
+  CUP: DurableObjectNamespace;
   DB?: D1Database;
   ALLOWED_ORIGINS?: string;
   TOKEN_SECRET?: string;

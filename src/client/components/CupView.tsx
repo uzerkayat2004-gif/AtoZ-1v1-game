@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Clock,
   Crown,
+  Ghost,
   HelpCircle,
   Play,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
   Swords,
   Trophy,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { showToast } from '../utils/toast';
 import {
@@ -29,6 +31,7 @@ import {
   getCupGroupStandings,
   getCupSimpleStatusChip,
   getViewerCupSummaryLine,
+  isCupMatchPlayableNow,
 } from '../../shared/cup';
 import type {
   CupGroup,
@@ -47,6 +50,7 @@ import {
   toggleDesktopCupReminder,
 } from '../utils/cupReminder';
 import { AvatarCircle } from './AvatarBadge';
+import { CountryFlag } from './CountryFlag';
 import { CupWatchModal } from './CupWatchModal';
 import { ShareCardModal } from './ShareCardModal';
 
@@ -114,10 +118,12 @@ function BracketMatchCard({
   match,
   viewerId,
   onWatch,
+  onPlay,
 }: {
   match: CupMatch;
   viewerId: string | null;
   onWatch: (m: CupMatch) => void;
+  onPlay?: ((m: CupMatch) => void) | undefined;
 }) {
   const onYourPath = Boolean(
     viewerId && (match.p1?.userId === viewerId || match.p2?.userId === viewerId)
@@ -134,6 +140,7 @@ function BracketMatchCard({
   const isPlayed = isFinished && !match.forfeitReason && match.rounds.length > 0;
   const isGrandFinal = match.roundKind === 'final';
   const watchable = isFinished && match.canWatch && match.rounds.length > 0;
+  const playableNow = Boolean(onPlay && isCupMatchPlayableNow(match, viewerId));
   const p1IsWinner = Boolean(isFinished && match.winnerUserId && match.winnerUserId === match.p1?.userId);
   const p2IsWinner = Boolean(isFinished && match.winnerUserId && match.winnerUserId === match.p2?.userId);
   const p1NoShow =
@@ -146,10 +153,11 @@ function BracketMatchCard({
   return (
     <div
       onClick={() => {
-        if (watchable) onWatch(match);
+        if (playableNow && onPlay) onPlay(match);
+        else if (watchable) onWatch(match);
       }}
       className={`rounded-2xl border p-2.5 transition ${
-        watchable ? 'cursor-pointer hover:border-accent' : ''
+        playableNow || watchable ? 'cursor-pointer hover:border-accent' : ''
       } ${
         onYourPath
           ? 'border-accent bg-accent/10 shadow-[0_0_16px_-4px_rgba(91,76,255,0.3)] dark:shadow-[0_0_16px_-4px_rgba(235,168,123,0.3)]'
@@ -197,6 +205,19 @@ function BracketMatchCard({
                 </button>
               )}
             </>
+          ) : playableNow ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPlay?.(match);
+              }}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[var(--color-accent-ink)]"
+              data-testid="cup-match-inline-play-btn"
+            >
+              <Play className="h-2.5 w-2.5 fill-current" />
+              Play
+            </button>
           ) : isWaiting ? (
             <span className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9.5px] font-extrabold text-amber-600 dark:text-amber-300">
               Waiting
@@ -206,7 +227,7 @@ function BracketMatchCard({
               className="shrink-0 font-mono text-[9px] font-bold text-ink-3"
               data-testid="cup-match-window-time"
             >
-              {formatLocalTimeWithZone(match.windowStartAt)}
+              {match.p1 && match.p2 ? `Ready · Bo${match.seriesFormat}` : `TBD · Bo${match.seriesFormat}`}
             </span>
           )}
         </div>
@@ -226,7 +247,13 @@ function BracketMatchCard({
             data-testid="cup-match-vs"
           >
             <span>vs</span>
-            <span>Ends {formatLocalTimeWithZone(match.windowEndAt)}</span>
+            <span>
+              {match.p1 && match.p2
+                ? !match.p1.isBot && !match.p2.isBot
+                  ? 'Human Ghost'
+                  : `Async Bo${match.seriesFormat}`
+                : 'Awaiting'}
+            </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <PlayerNameChip
@@ -303,10 +330,12 @@ function GslGroupCard({
   group,
   viewerId,
   onWatch,
+  onPlay,
 }: {
   group: CupGroup;
   viewerId: string | null;
   onWatch: (m: CupMatch) => void;
+  onPlay?: ((m: CupMatch) => void) | undefined;
 }) {
   const standings = getCupGroupStandings(group);
   return (
@@ -360,7 +389,13 @@ function GslGroupCard({
 
       <div className="grid grid-cols-1 gap-2.5" data-testid={`cup-group-matches-${group.groupIndex}`}>
         {group.matches.map((m) => (
-          <BracketMatchCard key={m.matchId} match={m} viewerId={viewerId} onWatch={onWatch} />
+          <BracketMatchCard
+            key={m.matchId}
+            match={m}
+            viewerId={viewerId}
+            onWatch={onWatch}
+            onPlay={onPlay}
+          />
         ))}
       </div>
     </div>
@@ -546,15 +581,7 @@ export function CupView({
       ? activeMatch.p2
       : activeMatch.p1
     : null;
-  const isOfflineBracket = cup.phaseLabel === 'Live Offline Bracket';
-  const activeMatchPlayable = Boolean(
-    activeMatch &&
-      viewerId &&
-      activeMatch.p1 &&
-      activeMatch.p2 &&
-      !activeMatch.playedBy.includes(viewerId) &&
-      (isOfflineBracket || (nowMs >= activeMatch.windowStartAt && nowMs < activeMatch.windowEndAt))
-  );
+  const activeMatchPlayable = isCupMatchPlayableNow(activeMatch, viewerId);
   const viewerAlreadySubmittedActive = Boolean(
     activeMatch && viewerId && activeMatch.playedBy.includes(viewerId)
   );
@@ -569,53 +596,137 @@ export function CupView({
   const bestHuman = botsWonCup ? findBestHumanInCup(cup) : null;
   const yourResultLine = getViewerCupSummaryLine(cup, viewerId);
   const viewerMatchesPlayed = countRealHumanMatchesPlayed(cup, viewerId);
+  const humanEntrantsTotal =
+    cup.humanEntrantCount ?? cup.entrants.filter((e) => !e.isBot).length;
+  const standingsRows = cup.dailyStandings ?? [];
 
-  const timelineItems = cup.windows.map((w) => {
-    const label =
-      w.phase === 'joining'
-        ? 'Sign-ups close'
-        : w.phase === 'groups'
-          ? 'Groups'
-          : w.phase === 'r16'
-            ? 'Round of 16'
-            : w.phase === 'quarters'
-              ? 'Quarters'
-              : w.phase === 'semis'
-                ? 'Semis'
-                : 'Final';
-    const done = statusChip === 'FINISHED' || nowMs >= w.endAt;
-    const isCurrent = statusChip !== 'FINISHED' && cup.phase === w.phase;
-    return {
-      key: w.phase,
-      label,
-      timeLabel: formatLocalTimeWithZone(w.phase === 'joining' ? w.endAt : w.startAt),
-      done,
-      isCurrent,
-    };
-  });
+  const viewerInGroupsElim = Boolean(
+    cup.joined && viewerId && cup.groups.some((g) => g.eliminatedUserIds.includes(viewerId))
+  );
+  const viewerInPlayoffs = Boolean(
+    cup.joined &&
+      viewerId &&
+      cup.playoffMatches.some((m) => m.p1?.userId === viewerId || m.p2?.userId === viewerId)
+  );
+  const viewerInSemisOrQf = Boolean(
+    cup.joined &&
+      viewerId &&
+      cup.playoffMatches.some(
+        (m) => m.roundKind !== 'final' && (m.p1?.userId === viewerId || m.p2?.userId === viewerId)
+      )
+  );
+  const viewerElimInPlayoffs = Boolean(
+    cup.joined &&
+      viewerId &&
+      cup.playoffMatches.some(
+        (m) =>
+          m.roundKind !== 'final' &&
+          m.status === 'finished' &&
+          m.winnerUserId &&
+          m.winnerUserId !== viewerId &&
+          (m.p1?.userId === viewerId || m.p2?.userId === viewerId)
+      )
+  );
+  const viewerInFinal = Boolean(
+    cup.joined &&
+      viewerId &&
+      (activeMatch?.roundKind === 'final' ||
+        finalMatch?.p1?.userId === viewerId ||
+        finalMatch?.p2?.userId === viewerId)
+  );
+  const viewerWonCup = Boolean(cup.joined && viewerId && cup.champion?.userId === viewerId);
+  const viewerLostFinal = Boolean(
+    cup.joined &&
+      viewerId &&
+      finalMatch?.status === 'finished' &&
+      finalMatch.winnerUserId &&
+      finalMatch.winnerUserId !== viewerId &&
+      (finalMatch.p1?.userId === viewerId || finalMatch.p2?.userId === viewerId)
+  );
+  const timelineItems = [
+    {
+      key: 'joining',
+      label: '1. Join Field',
+      detail: cup.joined ? 'Entered' : 'Open anytime',
+      done: cup.joined,
+      eliminated: false,
+      isCurrent: !cup.joined,
+    },
+    {
+      key: 'groups',
+      label: '2. Groups',
+      detail: viewerInGroupsElim
+        ? 'Eliminated'
+        : viewerInPlayoffs || viewerWonCup
+          ? 'Qualified'
+          : 'GSL Bo3',
+      done: Boolean(cup.joined && (viewerInPlayoffs || viewerWonCup)),
+      eliminated: viewerInGroupsElim,
+      isCurrent:
+        cup.joined &&
+        !cup.champion &&
+        !cup.viewerEliminated &&
+        Boolean(
+          activeMatch &&
+            (activeMatch.roundKind === 'group-open' ||
+              activeMatch.roundKind === 'group-winners' ||
+              activeMatch.roundKind === 'group-elim' ||
+              activeMatch.roundKind === 'group-decider')
+        ),
+    },
+    {
+      key: 'playoffs',
+      label: '3. Playoffs',
+      detail: viewerElimInPlayoffs
+        ? 'Eliminated'
+        : cup.bracketSize >= 8
+          ? 'QF / SF Bo3'
+          : 'Semis Bo3',
+      done: Boolean(viewerInFinal || viewerWonCup),
+      eliminated: viewerElimInPlayoffs,
+      isCurrent:
+        cup.joined &&
+        !cup.champion &&
+        !cup.viewerEliminated &&
+        viewerInSemisOrQf &&
+        activeMatch?.roundKind !== 'final',
+    },
+    {
+      key: 'final',
+      label: '4. Grand Final',
+      detail: viewerWonCup ? 'Champion' : viewerLostFinal ? 'Runner-up' : 'Bo5 Crown',
+      done: viewerWonCup,
+      eliminated: viewerLostFinal,
+      isCurrent: cup.joined && !cup.champion && activeMatch?.roundKind === 'final',
+    },
+  ];
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-3.5 px-2 pt-2 pb-16 sm:px-4 sm:pt-3 sm:pb-14">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-3.5">
         {/* Centered Daily Cup Header */}
         <div className="flex flex-col items-center gap-1.5 text-center" data-testid="cup-header">
-          <div className="eyebrow">Async Daily Tournament · {cup.dayKey}</div>
+          <div className="eyebrow">Async Ghost Tournament · {cup.dayKey}</div>
           <h1 className="flex items-center justify-center gap-2 text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
             <Trophy className="h-5 w-5 shrink-0 text-amber-500" />
             <span>Daily Cup</span>
           </h1>
-          <div className="mt-0.5 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <span
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-xs font-extrabold ${statusChipCls}`}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold sm:px-3 sm:py-1 sm:text-xs ${statusChipCls}`}
               data-testid="cup-status-chip"
             >
               {statusChip}
+            </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line bg-white/70 px-2 py-0.5 font-mono text-[10px] font-bold text-ink-2 dark:bg-[#1E1D1B] sm:px-2.5 sm:py-1 sm:text-[11px]">
+              <Users className="h-3 w-3 text-accent" />
+              {humanEntrantsTotal} {humanEntrantsTotal === 1 ? 'contender' : 'contenders'} today
             </span>
             {onExplain && (
               <button
                 type="button"
                 onClick={onExplain}
-                className="subtile inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-xs font-extrabold text-ink-2 transition hover:border-accent hover:text-accent"
+                className="subtile inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-xs font-extrabold text-ink-2 transition hover:border-accent hover:text-accent sm:h-7 sm:w-7"
                 aria-label="What is Daily Cup?"
                 title="What is Daily Cup?"
                 data-testid="cup-view-help-btn"
@@ -626,47 +737,123 @@ export function CupView({
             <button
               type="button"
               onClick={onRefresh}
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm shrink-0 px-1.5 sm:px-2"
               aria-label="Refresh Cup"
+              title="Refresh Cup standings"
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
           </div>
+          {cup.yesterdayChampion && (
+            <div className="font-mono text-[11px] font-bold text-ink-3">
+              Yesterday&apos;s Crown: {cup.yesterdayChampion.isBot ? '🤖 ' : '🏆 '}
+              <span className="text-ink-2">{cup.yesterdayChampion.username}</span>
+            </div>
+          )}
         </div>
 
-        {/* 1. Always-visible centered "Next Cup" card at top */}
-        <div className="glass-bezel w-full" data-testid="cup-next-card">
-          <div className="glass-chamber dot-matrix flex flex-col items-center gap-3 p-5 text-center">
-            <div className="inline-flex items-center justify-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-accent">
-              <Clock className="h-3.5 w-3.5 shrink-0" />
-              <span>{statusChip === 'SIGN-UPS OPEN' ? "Today's Cup · Sign-ups Open" : 'Next Cup'}</span>
-            </div>
-            <div className="text-lg font-extrabold leading-snug text-ink sm:text-xl">
-              {(() => {
-                if (statusChip !== 'SIGN-UPS OPEN') return `Starts ${nextCupLocalStart}`;
-                const lockRemainMs =
-                  (cup.windows.find((w) => w.phase === 'joining')?.endAt ?? nextCupStartMs) - nowMs;
-                if (lockRemainMs > 0) {
-                  return `${cup.entrants.length} players entered · Locks in ${formatRemainingTimeShort(lockRemainMs)}`;
-                }
-                return cup.entrants.length === 0
-                  ? "Today's bracket is ready — tap Join to start"
-                  : `${cup.entrants.length} players entered · Ready to start`;
-              })()}
-            </div>
-            <p className="max-w-md font-mono text-xs font-bold leading-relaxed text-ink-2">
-              {statusChip === 'SIGN-UPS OPEN' ? (
-                <>Next Cup tomorrow starts {nextCupLocalStart} (in {nextCupCountdown})</>
-              ) : (
-                <>
-                  in {nextCupCountdown} · Fresh GSL groups +{' '}
-                  <span className="whitespace-nowrap">single-elimination</span> playoffs
-                </>
-              )}
-            </p>
+        {/* 1A. Ready Active Match Hero Card (shown first whenever viewer has an active playable Cup match!) */}
+        {cup.joined && activeMatch && (
+          <div
+            className="glass-bezel w-full"
+            data-testid="cup-next-match-card"
+          >
+            <div className="glass-chamber dot-matrix flex flex-col items-center gap-3.5 p-5 text-center">
+              <div className="inline-flex items-center justify-center gap-1.5 rounded-full border border-accent/35 bg-accent/12 px-3 py-1 font-mono text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                <Swords className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {activeMatch.roundLabel} · Best of {activeMatch.seriesFormat}
+                </span>
+              </div>
 
-            <div className="flex flex-col items-center gap-1.5 pt-0.5">
-              {statusChip === 'SIGN-UPS OPEN' && !cup.joined ? (
+              <div className="flex max-w-full flex-wrap items-center justify-center gap-2.5">
+                <span className="rounded-lg bg-accent/12 px-2.5 py-1 font-mono text-xs font-extrabold text-accent">
+                  YOU
+                </span>
+                <span className="font-mono text-xs font-extrabold text-ink-3">VS</span>
+                {activeOpp ? (
+                  <div className="subtile flex items-center gap-1.5 rounded-xl px-2.5 py-1">
+                    <PlayerNameChip player={activeOpp} isSelf={false} isWinner={false} />
+                  </div>
+                ) : (
+                  <span className="font-mono text-xs font-bold text-ink-3">Waiting on feeder match</span>
+                )}
+              </div>
+
+              {activeOpp && (
+                <div className="subtile flex max-w-md items-center gap-2 rounded-xl px-3.5 py-2 text-left text-xs font-medium text-ink-2">
+                  {activeOpp.isBot ? (
+                    <>
+                      <Bot className="h-4 w-4 shrink-0 text-amber-500" />
+                      <span>
+                        <strong className="text-ink">Calibrated Cup Bot:</strong> Race the{' '}
+                        {activeMatch.roundLabel} Ghost now. Win to advance immediately &amp; lock
+                        your real splits for rivals.
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Ghost className="h-4 w-4 shrink-0 text-accent" />
+                      <span>
+                        <strong className="text-ink">Live Human Contender Ghost:</strong> You&apos;re
+                        racing <strong className="text-ink">{activeOpp.username}</strong>&apos;s real
+                        recorded Today Cup run lane-by-lane!
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {activeMatchPlayable ? (
+                <button
+                  type="button"
+                  disabled={startingMatch}
+                  onClick={() => onPlayMatch(activeMatch)}
+                  className="btn btn-primary btn-lg w-full max-w-xs px-7"
+                  data-testid="cup-play-match-btn"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  {startingMatch ? 'Starting Series...' : `Play ${activeMatch.roundLabel}`}
+                </button>
+              ) : viewerAlreadySubmittedActive ? (
+                <span className="rounded-full bg-amber-500/15 px-3.5 py-1.5 font-mono text-xs font-extrabold text-amber-600 dark:text-amber-300">
+                  Ghost posted · Advancing bracket
+                </span>
+              ) : (
+                <span className="rounded-full bg-black/6 px-3.5 py-1.5 font-mono text-xs font-bold text-ink-2 dark:bg-white/8">
+                  Awaiting bracket slot
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 1B. Open Join / Tomorrow Countdown Card */}
+        {!cup.joined && (
+          <div className="glass-bezel w-full" data-testid="cup-next-card">
+            <div className="glass-chamber dot-matrix flex flex-col items-center gap-3.5 p-5 text-center">
+              <div className="inline-flex items-center justify-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                <span>Today&apos;s Cup · Open 24 Hours</span>
+              </div>
+              <div className="text-lg font-extrabold leading-snug text-ink sm:text-xl">
+                {cup.defendingChampion
+                  ? `Target Crown: ${cup.defendingChampion.username}${
+                      cup.defendingChampion.bestSplitMs
+                        ? ` (${formatMs(cup.defendingChampion.bestSplitMs)})`
+                        : ''
+                    }`
+                  : humanEntrantsTotal === 0
+                    ? "Be today's first Cup contender — claim #1"
+                    : `${humanEntrantsTotal} contenders competing today`}
+              </div>
+              <p className="max-w-md text-xs font-medium leading-relaxed text-ink-2">
+                Enter an 8-player GSL bracket with{' '}
+                <span className="whitespace-nowrap">single-elimination</span> playoffs anytime today.
+                Race real contenders&apos; keystroke Ghosts + calibrated bots with zero round locks.
+              </p>
+
+              <div className="flex flex-col items-center gap-2 pt-0.5">
                 <button
                   type="button"
                   disabled={joining}
@@ -675,52 +862,15 @@ export function CupView({
                   data-testid="cup-join-btn"
                 >
                   <Trophy className="h-4 w-4" />
-                  {!loggedIn ? 'Log in to Join' : joining ? 'Joining...' : 'Join'}
+                  {!loggedIn ? 'Log in to Join' : joining ? 'Building Bracket...' : "Join Today's Cup"}
                 </button>
-              ) : statusChip === 'SIGN-UPS OPEN' && cup.joined ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-win/15 px-3.5 py-1.5 font-mono text-xs font-extrabold text-win">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Joined ✓
+                <span className="font-mono text-[11px] font-bold text-ink-3">
+                  Resets at {nextCupLocalStart} ({nextCupCountdown})
                 </span>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={remindBusy}
-                    onClick={() => void handleToggleRemind()}
-                    className={`btn btn-sm px-5 ${remindedNext ? 'btn-secondary' : 'btn-primary'}`}
-                    data-testid="cup-remind-btn"
-                  >
-                    {remindedNext ? (
-                      <>
-                        <BellRing className="h-3.5 w-3.5 text-accent" />
-                        Reminder set ✓
-                      </>
-                    ) : (
-                      <>
-                        <Bell className="h-3.5 w-3.5" />
-                        {remindBusy ? 'Checking...' : 'Remind me'}
-                      </>
-                    )}
-                  </button>
-                  {reminderState.statusMessage && (
-                    <p
-                      className={`max-w-sm text-[11px] font-semibold ${
-                        reminderState.permission === 'denied' ||
-                        reminderState.permission === 'unsupported'
-                          ? 'text-amber-600 dark:text-amber-300'
-                          : 'text-ink-3'
-                      }`}
-                      data-testid="cup-remind-status"
-                    >
-                      {reminderState.statusMessage}
-                    </p>
-                  )}
-                </>
-              )}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* 2. Finished Champion Card (centered) */}
         {(statusChip === 'FINISHED' || cup.champion) && (
@@ -741,7 +891,7 @@ export function CupView({
             )}
             <div className="space-y-1">
               <div className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-300">
-                {botsWonCup ? "Bots Won Today's Cup" : "Today's Champion"}
+                {botsWonCup ? 'Cup Bot Won Your Bracket' : "Bracket Champion"}
               </div>
               <div className="text-base font-extrabold text-ink sm:text-lg">
                 {botsWonCup
@@ -750,7 +900,7 @@ export function CupView({
               </div>
               {finalBestMs !== null && (
                 <div className="font-mono text-xs font-bold text-ink-2">
-                  Grand Final best time: {formatMs(finalBestMs)}
+                  Grand Final best split: {formatMs(finalBestMs)}
                 </div>
               )}
               {botsWonCup && bestHuman && (
@@ -791,83 +941,42 @@ export function CupView({
           </div>
         )}
 
-        {/* 3. Player's Own Result Card (centered, same width & padding) */}
+        {/* 3. Player's Own Result / Progress Card */}
         <div
-          className="card flex w-full flex-col items-center gap-1 rounded-2xl p-5 text-center"
+          className="card flex w-full flex-col items-center gap-1.5 rounded-2xl p-4 text-center sm:p-5"
           data-testid="cup-your-result-line"
         >
           <span className="text-sm font-extrabold text-ink">{yourResultLine}</span>
           <span className="font-mono text-xs font-bold text-ink-3" data-testid="cup-matches-played">
             {cup.joined
-              ? `${viewerMatchesPlayed} ${viewerMatchesPlayed === 1 ? 'match' : 'matches'} played · `
+              ? `${viewerMatchesPlayed} ${viewerMatchesPlayed === 1 ? 'series' : 'series'} played · `
               : ''}
-            {cup.entrants.length} entered today
+            {cup.phaseLabel}
           </span>
         </div>
 
-        {/* 4. Active Match Callout (centered) */}
-        {statusChip === 'LIVE NOW' && activeMatch && (
-          <div
-            className="card flex w-full flex-col items-center gap-3 rounded-2xl border border-accent/40 p-5 text-center"
-            data-testid="cup-next-match-card"
-          >
-            <div className="inline-flex items-center justify-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-accent">
-              <Swords className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                Your match · {activeMatch.roundLabel} (Bo{activeMatch.seriesFormat})
-              </span>
-            </div>
-            <div className="flex max-w-full items-center justify-center gap-2">
-              <span className="text-xs font-bold text-ink-2">vs</span>
-              {activeOpp ? (
-                <PlayerNameChip player={activeOpp} isSelf={false} isWinner={false} />
-              ) : (
-                <span className="font-mono text-xs font-bold text-ink-3">Waiting on feeder match</span>
-              )}
-            </div>
-            <div className="font-mono text-xs font-semibold text-ink-2">
-              Closes {formatLocalTimeWithZone(activeMatch.windowEndAt)} (
-              {formatRemainingTimeShort(activeMatch.windowEndAt - nowMs)})
-            </div>
-
-            {activeMatchPlayable ? (
-              <button
-                type="button"
-                disabled={startingMatch}
-                onClick={() => onPlayMatch(activeMatch)}
-                className="btn btn-primary btn-lg px-7"
-                data-testid="cup-play-match-btn"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                {startingMatch ? 'Starting...' : 'Your match: Play'}
-              </button>
-            ) : viewerAlreadySubmittedActive ? (
-              <span className="rounded-full bg-amber-500/15 px-3.5 py-1.5 font-mono text-xs font-extrabold text-amber-600 dark:text-amber-300">
-                Ghost posted · Waiting on opponent
-              </span>
-            ) : (
-              <span className="rounded-full bg-black/6 px-3.5 py-1.5 font-mono text-xs font-bold text-ink-2 dark:bg-white/8">
-                Opens {formatLocalTimeWithZone(activeMatch.windowStartAt)}
-              </span>
-            )}
+        {/* 4. Tournament Progress Stepper + Tomorrow Reset Reminder */}
+        <div className="card w-full space-y-3 rounded-2xl p-4 sm:p-5" data-testid="cup-timeline">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[11px] font-extrabold uppercase tracking-wider text-ink-3">
+              Your Bracket Path
+            </span>
+            <span className="font-mono text-[10px] font-bold text-ink-3">
+              Next Cup in {nextCupCountdown} ({nextCupLocalStart})
+            </span>
           </div>
-        )}
-
-        {/* 5. Simple Timeline for Today (centered) */}
-        <div className="card w-full space-y-3 rounded-2xl p-5 text-center" data-testid="cup-timeline">
-          <div className="font-mono text-[11px] font-extrabold uppercase tracking-wider text-ink-3">
-            Today&apos;s Cup Schedule (Local Time)
-          </div>
-          <div className="flex flex-wrap items-stretch justify-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {timelineItems.map((item) => (
               <div
                 key={item.key}
-                className={`flex min-w-[120px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-2 text-center ${
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2.5 py-2 text-center ${
                   item.isCurrent
                     ? 'border-accent bg-accent/10'
                     : item.done
-                      ? 'border-win/30 bg-win/6'
-                      : 'border-line bg-white/60 dark:bg-[#1E1D1B]/60'
+                      ? 'border-win/35 bg-win/8'
+                      : item.eliminated
+                        ? 'border-rose-400/35 bg-rose-500/8'
+                        : 'border-line bg-white/60 dark:bg-[#1E1D1B]/60'
                 }`}
               >
                 <div className="flex items-center justify-center gap-1">
@@ -875,16 +984,115 @@ export function CupView({
                     {item.label}
                   </span>
                   {item.done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-win" />}
+                  {item.eliminated && <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" />}
                 </div>
-                <div className="whitespace-nowrap font-mono text-[10px] font-bold text-ink-2">
-                  {item.timeLabel}
+                <div
+                  className={`whitespace-nowrap font-mono text-[10px] font-bold ${
+                    item.eliminated ? 'text-danger' : item.done ? 'text-win' : 'text-ink-2'
+                  }`}
+                >
+                  {item.detail}
                 </div>
               </div>
             ))}
           </div>
+
+          {cup.joined && (
+            <div className="flex flex-col items-center gap-1.5 border-t border-line/60 pt-2.5 text-center">
+              <button
+                type="button"
+                disabled={remindBusy}
+                onClick={() => void handleToggleRemind()}
+                className={`btn btn-sm px-4 ${remindedNext ? 'btn-secondary' : 'btn-ghost'}`}
+                data-testid="cup-remind-btn"
+              >
+                {remindedNext ? (
+                  <>
+                    <BellRing className="h-3.5 w-3.5 text-accent" />
+                    Reminder set ✓
+                  </>
+                ) : (
+                  <>
+                    <Bell className="h-3.5 w-3.5" />
+                    {remindBusy ? 'Checking...' : 'Remind me for tomorrow’s Cup'}
+                  </>
+                )}
+              </button>
+              {reminderState.statusMessage && (
+                <p
+                  className={`max-w-sm text-[11px] font-semibold ${
+                    reminderState.permission === 'denied' ||
+                    reminderState.permission === 'unsupported'
+                      ? 'text-amber-600 dark:text-amber-300'
+                      : 'text-ink-3'
+                  }`}
+                  data-testid="cup-remind-status"
+                >
+                  {reminderState.statusMessage}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* 6. Short 4-step "How the Cup works" */}
+        {/* 5. Today's Real Human Contenders Standings */}
+        {standingsRows.length > 0 && (
+          <div
+            className="card w-full space-y-2.5 rounded-2xl p-4 sm:p-5"
+            data-testid="cup-daily-standings"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-wider text-ink-2">
+                <Crown className="h-3.5 w-3.5 text-amber-500" />
+                Today&apos;s Cup Contenders
+              </span>
+              <span className="font-mono text-[10px] font-bold text-ink-3">
+                Ranked by Stage &amp; Best Split
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {standingsRows.slice(0, 10).map((row) => (
+                <div
+                  key={row.userId}
+                  className={`subtile flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${
+                    row.isCurrentUser ? 'border border-accent bg-accent/10' : ''
+                  }`}
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="w-5 shrink-0 font-mono text-[11px] font-extrabold text-amber-600 dark:text-amber-300">
+                      #{row.rank}
+                    </span>
+                    <CountryFlag code={row.countryCode} size="inline" />
+                    <span className="min-w-0 truncate whitespace-nowrap font-bold text-ink">
+                      {row.username}
+                    </span>
+                    {row.isChampion && (
+                      <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-amber-600 dark:text-amber-300">
+                        CHAMP
+                      </span>
+                    )}
+                    {row.isCurrentUser && (
+                      <span className="shrink-0 rounded bg-accent/15 px-1 py-0.5 font-mono text-[9px] font-extrabold text-accent">
+                        YOU
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-bold sm:gap-2.5">
+                    <span className="text-ink-2">{row.stageLabel}</span>
+                    <span className="hidden text-ink-3 sm:inline">
+                      {row.wins}–{row.losses}
+                    </span>
+                    <span className="min-w-[44px] text-right font-extrabold text-ink">
+                      {row.bestSplitMs !== null ? formatMs(row.bestSplitMs) : '—'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 6. Clear 4-step "How Ghost Cup Works" */}
         <div className="card w-full rounded-2xl p-4 sm:p-5">
           <button
             type="button"
@@ -895,7 +1103,7 @@ export function CupView({
           >
             <span className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-ink-2">
               <HelpCircle className="h-3.5 w-3.5 text-accent" />
-              How the Cup works
+              How Async Ghost Cup Works
             </span>
             <ChevronDown
               className={`h-4 w-4 text-ink-3 transition-transform ${showHowItWorks ? 'rotate-180' : ''}`}
@@ -904,37 +1112,49 @@ export function CupView({
 
           {showHowItWorks && (
             <ol className="mt-3 space-y-1.5 border-t border-line/70 pt-3 text-left text-xs leading-relaxed text-ink-2">
-              <li>1. Click Join during Sign-ups to enter a random 4-player GSL group.</li>
-              <li>2. Play each Bo3 match asynchronously anytime inside its round window.</li>
               <li>
-                3. Top 2 from each group advance into{' '}
-                <span className="whitespace-nowrap">single-elimination</span> playoffs.
+                1. Click Join anytime today to seed into a fresh 4-player GSL group alongside
+                today&apos;s real contenders and calibrated Cup Bots.
               </li>
-              <li>4. Win the Bo5 Grand Final to claim the Cup Trophy and Champion badge.</li>
+              <li>
+                2. Play every Best-of-3 match asynchronously — human rivals replay their{' '}
+                <strong>real server-recorded keystroke Ghosts</strong> live in the lane beside you.
+              </li>
+              <li>
+                3. Zero waiting locks: advance immediately into{' '}
+                <span className="whitespace-nowrap">single-elimination</span> playoffs as soon as
+                your group resolves.
+              </li>
+              <li>
+                4. Win the Best-of-5 Grand Final to claim the Trophy, update Today&apos;s Contenders
+                Standings, and lock your Ghost for challengers to beat.
+              </li>
             </ol>
           )}
         </div>
 
-        {/* 7. Show full bracket button */}
-        <button
-          type="button"
-          aria-expanded={showFullBracket}
-          onClick={() => setShowFullBracket((v) => !v)}
-          className="btn btn-secondary w-full justify-between"
-          data-testid="cup-bracket-toggle"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Users className="h-4 w-4" />
-            {showFullBracket ? 'Hide full bracket' : 'Show full bracket'}
-          </span>
-          <ChevronDown
-            className={`h-4 w-4 transition-transform ${showFullBracket ? 'rotate-180' : ''}`}
-          />
-        </button>
+        {/* 7. Show full bracket button (only once bracket is populated) */}
+        {(cup.joined || cup.groups.length > 0 || cup.playoffMatches.length > 0) && (
+          <button
+            type="button"
+            aria-expanded={showFullBracket}
+            onClick={() => setShowFullBracket((v) => !v)}
+            className="btn btn-secondary w-full justify-between"
+            data-testid="cup-bracket-toggle"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-4 w-4" />
+              {showFullBracket ? 'Hide full bracket' : 'Show full bracket'}
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 transition-transform ${showFullBracket ? 'rotate-180' : ''}`}
+            />
+          </button>
+        )}
       </div>
 
       {/* Expanded Groups & Playoffs (side-by-side groups only on xl where room is ample) */}
-      {showFullBracket && (
+      {showFullBracket && (cup.joined || cup.groups.length > 0 || cup.playoffMatches.length > 0) && (
         <div className="space-y-5 pt-1">
           {cup.groups.length > 0 && (
             <section className="space-y-3">
@@ -953,6 +1173,7 @@ export function CupView({
                     group={g}
                     viewerId={viewerId}
                     onWatch={setWatchingMatch}
+                    onPlay={onPlayMatch}
                   />
                 ))}
               </div>
@@ -983,6 +1204,7 @@ export function CupView({
                                     match={m}
                                     viewerId={viewerId}
                                     onWatch={setWatchingMatch}
+                                    onPlay={onPlayMatch}
                                   />
                                 </div>
                                 {hasNext && (
@@ -1037,6 +1259,7 @@ export function CupView({
                             match={m}
                             viewerId={viewerId}
                             onWatch={setWatchingMatch}
+                            onPlay={onPlayMatch}
                           />
                         ))}
                       </div>

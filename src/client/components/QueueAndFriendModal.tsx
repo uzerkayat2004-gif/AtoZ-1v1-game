@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { showToast } from '../utils/toast';
 import { buildFriendRoomSharePayload } from '../../shared/shareLinks';
 import { ArrowLeft, Check, Copy, Home, Link2, Loader2, Play, Swords, Users, X } from 'lucide-react';
@@ -218,9 +219,9 @@ function QueueSearchDialog({
     }
   };
 
-  return (
+  const modalNode = (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-      <div className="glass-bezel w-full max-w-sm">
+      <div className="glass-bezel max-h-[92dvh] w-full max-w-sm overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber space-y-5 p-6 text-center">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -310,6 +311,8 @@ function QueueSearchDialog({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }
 
 export function QueueOverlay({
@@ -534,7 +537,7 @@ function FriendDuelDialogBody({
     }
   };
 
-  return (
+  const modalNode = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-xs"
       role="dialog"
@@ -809,6 +812,8 @@ function FriendDuelDialogBody({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }
 
 export function FriendDuelModal({

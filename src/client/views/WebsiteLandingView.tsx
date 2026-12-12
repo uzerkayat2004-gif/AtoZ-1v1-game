@@ -6,8 +6,10 @@ import {
   CalendarDays,
   ChevronDown,
   Flame,
+  Globe2,
   Link2,
   Moon,
+  Palette,
   Sparkles,
   Sun,
   Swords,
@@ -66,7 +68,7 @@ const WEBSITE_FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: 'How does the Daily Cup and Weekly Speed League work?',
-    a: 'Every day at 00:00 UTC (5:30 AM IST), a new Daily Challenge and 24-hour Daily Cup open with GSL group stages and Best-of-3 / Best-of-5 playoffs. Your fastest daily runs also earn Weekly Speed League points (Mon–Sun UTC).',
+    a: 'Every day at 00:00 UTC (5:30 AM IST), a fresh Async Ghost Daily Cup opens for 24 hours. Join anytime, seed into an 8-player GSL bracket alongside real human contenders’ recorded keystroke Ghosts and calibrated Cup Bots, and advance round-by-round straight into the Bo5 Grand Final with zero waiting locks. Your fastest daily runs also earn Weekly Speed League points (Mon–Sun UTC).',
   },
   {
     q: 'Can I keep my streak, Elo, and unlocked keyboard skins across devices?',
@@ -178,21 +180,28 @@ export function WebsiteLandingView({
             <button
               type="button"
               onClick={() => onEnterApp({ tab: 'today' })}
-              className="cursor-pointer rounded-full px-3.5 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
+              className="cursor-pointer rounded-full px-3 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
             >
               Daily Arena
             </button>
             <button
               type="button"
-              onClick={() => onEnterApp({ tab: 'modes' })}
-              className="cursor-pointer rounded-full px-3.5 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
+              onClick={() => onEnterApp({ tab: 'cup' })}
+              className="cursor-pointer rounded-full px-3 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
             >
-              Modes
+              Daily Cup
+            </button>
+            <button
+              type="button"
+              onClick={() => onEnterApp({ tab: 'skins' })}
+              className="cursor-pointer rounded-full px-3 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
+            >
+              Skins
             </button>
             <button
               type="button"
               onClick={() => onEnterApp({ tab: 'rankings' })}
-              className="cursor-pointer rounded-full px-3.5 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
+              className="cursor-pointer rounded-full px-3 py-1.5 text-ink-2 transition hover:bg-white hover:text-ink dark:hover:bg-[#272522]"
             >
               Rankings
             </button>
@@ -238,7 +247,11 @@ export function WebsiteLandingView({
       {/* 1. BALANCED HERO + STICKY SCROLL-ZOOM 3D KEYBOARD ROBOT DUEL STAGE */}
       <div ref={heroFlowRef} className="relative">
         <motion.div
-          {...(isDesktopViewport ? { style: { opacity: copyOpacity, scale: copyScale } } : {})}
+          style={
+            isDesktopViewport
+              ? { opacity: copyOpacity, scale: copyScale }
+              : { opacity: 1, scale: 1 }
+          }
           className={`mx-auto max-w-3xl space-y-5 px-4 pb-6 pt-8 text-center transition-opacity duration-300 sm:space-y-6 sm:px-6 sm:pb-8 sm:pt-12 ${
             isTyping && isDesktopViewport ? 'opacity-25' : ''
           }`}
@@ -320,15 +333,15 @@ export function WebsiteLandingView({
 
             {/* Scaling Interactive Keyboard Theater */}
             <motion.div
-              {...(isDesktopViewport
-                ? {
-                    style: {
+              style={
+                isDesktopViewport
+                  ? {
                       scale: kbScaleDesktop,
                       y: kbYDesktop,
                       transformOrigin: 'top center',
-                    },
-                  }
-                : {})}
+                    }
+                  : { scale: 1, y: 0 }
+              }
               onClick={() => {
                 if (!heroZoomed && isDesktopViewport) {
                   scrollToZoomedKeyboard();
@@ -442,13 +455,13 @@ export function WebsiteLandingView({
       <section className="py-14 sm:py-20">
         <motion.div {...REVEAL} className="mx-auto max-w-5xl space-y-8 px-4 sm:px-6">
           <div className="space-y-1.5">
-            <div className="eyebrow">Game Modes</div>
+            <div className="eyebrow">Game Modes &amp; Studio</div>
             <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-              Six ways to race every day.
+              Eight ways to race, customize &amp; climb.
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <TiltGlassCard onClick={() => onEnterApp({ tab: 'today' })} className="p-5">
               <div className="flex h-full flex-col justify-between gap-4">
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent">
@@ -477,6 +490,20 @@ export function WebsiteLandingView({
               </div>
             </TiltGlassCard>
 
+            <TiltGlassCard onClick={() => onEnterApp({ tab: 'cup' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
+                  <Trophy className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">Async Ghost Daily Cup</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    Enter anytime today, race contenders&apos; Ghosts in GSL groups &amp; Bo5 Finals.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+
             <TiltGlassCard onClick={() => onEnterApp({ tab: 'modes', action: 'friend' })} className="p-5">
               <div className="flex h-full flex-col justify-between gap-4">
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/15 text-danger">
@@ -485,21 +512,7 @@ export function WebsiteLandingView({
                 <div>
                   <h3 className="text-base font-extrabold text-ink">Friend Duel &amp; Challenges</h3>
                   <p className="mt-1 text-xs leading-relaxed text-ink-2">
-                    Share a room code or challenge link — friends jump straight into the race.
-                  </p>
-                </div>
-              </div>
-            </TiltGlassCard>
-
-            <TiltGlassCard onClick={() => onEnterApp({ tab: 'cup' })} className="p-5">
-              <div className="flex h-full flex-col justify-between gap-4">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
-                  <Trophy className="h-5 w-5" />
-                </span>
-                <div>
-                  <h3 className="text-base font-extrabold text-ink">24-Hour Daily Cup</h3>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
-                    GSL group stage + Bo3 playoffs &amp; Bo5 Grand Final tournament every day.
+                    Share a 5-letter room code or custom challenge link for instant head-to-head runs.
                   </p>
                 </div>
               </div>
@@ -519,6 +532,20 @@ export function WebsiteLandingView({
               </div>
             </TiltGlassCard>
 
+            <TiltGlassCard onClick={() => onEnterApp({ tab: 'skins' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-500">
+                  <Palette className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">3D Skins Studio</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    12 tactile mechanical keyboard skins, custom RGB lighting &amp; sound switches.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+
             <TiltGlassCard onClick={() => onEnterApp({ tab: 'today' })} className="p-5">
               <div className="flex h-full flex-col justify-between gap-4">
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/15 text-purple-500">
@@ -528,6 +555,20 @@ export function WebsiteLandingView({
                   <h3 className="text-base font-extrabold text-ink">7-Actor Voice Cast</h3>
                   <p className="mt-1 text-xs leading-relaxed text-ink-2">
                     Live studio announcers, roasters, hype callouts, and custom soundtrack loops.
+                  </p>
+                </div>
+              </div>
+            </TiltGlassCard>
+
+            <TiltGlassCard onClick={() => onEnterApp({ tab: 'rankings' })} className="p-5">
+              <div className="flex h-full flex-col justify-between gap-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/15 text-teal-500">
+                  <Globe2 className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">Global &amp; Country Ranks</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-2">
+                    Verified Country, Continent &amp; World boards plus personal letter heatmaps.
                   </p>
                 </div>
               </div>
@@ -561,10 +602,12 @@ export function WebsiteLandingView({
 
           <div className="card rounded-3xl p-4 sm:p-5">
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
-              {TIERS.map((tier) => (
+              {TIERS.map((tier, idx) => (
                 <div
                   key={tier.name}
-                  className="flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white/85 px-2 py-3 text-center dark:border-white/8 dark:bg-[#262522]"
+                  className={`flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white/85 px-2 py-3 text-center dark:border-white/8 dark:bg-[#262522] ${
+                    idx === TIERS.length - 1 ? 'col-span-2 lg:col-span-1' : ''
+                  }`}
                 >
                   <TierBadge tier={tier.name} size="sm" showLabel={false} />
                   <div className="truncate text-xs font-extrabold text-ink">{tier.name}</div>
@@ -636,7 +679,7 @@ export function WebsiteLandingView({
             </div>
           </div>
 
-          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/90 pt-6 text-xs font-semibold text-ink-2 dark:border-white/10 sm:text-sm">
+          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/90 pb-20 pt-6 text-xs font-semibold text-ink-2 dark:border-white/10 sm:pb-6 sm:text-sm">
             <Logo compact />
             <div className="flex flex-wrap items-center gap-5">
               <button

@@ -33,7 +33,7 @@ import {
   formatLocalResetTimeShort,
   formatShortUtcDate,
 } from '../../shared/calendar';
-import { formatRemainingTimeShort } from '../../shared/cup';
+import { isCupMatchPlayableNow } from '../../shared/cup';
 import { getCountryByCode } from '../../shared/countries';
 import { formatPlacementLabel, getTierInfo, isPlaced } from '../../shared/elo';
 import { SEQUENCE_LABELS } from '../../shared/sequences';
@@ -261,16 +261,9 @@ export function HomeView({
   const playerCountry = getCountryByCode(profile?.countryCode);
 
   const cupActiveMatch = cup?.viewerActiveMatch ?? null;
-  const cupPlayableMatch =
-    cupActiveMatch &&
-    profile &&
-    cupActiveMatch.p1 &&
-    cupActiveMatch.p2 &&
-    !cupActiveMatch.playedBy.includes(profile.userId) &&
-    nowMs >= cupActiveMatch.windowStartAt &&
-    nowMs < cupActiveMatch.windowEndAt
-      ? cupActiveMatch
-      : null;
+  const cupPlayableMatch = isCupMatchPlayableNow(cupActiveMatch, profile?.userId ?? null)
+    ? cupActiveMatch
+    : null;
   const cupFinalMatch = cup?.playoffMatches.find((m) => m.roundKind === 'final') ?? null;
   const cupDecided = Boolean(
     cupSummary.grandFinalReadyToWatch ||
@@ -375,6 +368,8 @@ export function HomeView({
                       onMouseEnter={() => preloadTabChunk(item.id)}
                       onFocus={() => preloadTabChunk(item.id)}
                       onTouchStart={() => preloadTabChunk(item.id)}
+                      aria-current={active ? 'page' : undefined}
+                      data-testid={`sidebar-nav-${item.id}`}
                       className={`flex min-w-0 flex-1 cursor-pointer touch-manipulation items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition ${
                         active
                           ? 'border border-indigo-200/80 bg-indigo-50/90 text-ink shadow-2xs dark:border-white/10 dark:bg-[#262522]'
@@ -420,7 +415,8 @@ export function HomeView({
                     />
                     <CountryFlag code={playerCountry.code} size="inline" />
                     <span
-                      className="min-w-0 flex-1 break-words text-xs font-extrabold text-ink"
+                      className="min-w-0 flex-1 truncate text-xs font-extrabold text-ink"
+                      title={profile.username}
                       data-testid="sidebar-player-name"
                     >
                       {profile.username}
@@ -574,7 +570,7 @@ export function HomeView({
             <button
               type="button"
               onClick={onToggleTheme}
-              className="btn btn-ghost btn-sm px-2"
+              className="btn btn-ghost btn-sm px-2 md:hidden"
               aria-label="Toggle theme"
               title="Toggle theme"
             >
@@ -583,7 +579,7 @@ export function HomeView({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="btn btn-ghost btn-sm px-2"
+              className="btn btn-ghost btn-sm px-2 md:hidden"
               aria-label="Open settings"
               title="Settings"
             >
@@ -1472,19 +1468,21 @@ export function HomeView({
                           </div>
                           <p className="whitespace-normal break-words text-xs font-medium leading-snug text-ink-2">
                             {cupDecided && cupBotsWon
-                              ? "Bots won today's Cup, beat them tomorrow."
+                              ? "Bots won your bracket — try again tomorrow."
                               : cupDecided
-                                ? `${cupSummary.champion?.username ?? 'Champion'} won today's Cup — Grand Final replay ready.`
+                                ? `${cupSummary.champion?.username ?? 'Champion'} won the Cup — watch the Final replay.`
                                 : cup?.viewerEliminated
-                                  ? "You're out — watch the rest of the bracket."
-                                  : `Async 1v1 tournament · Window closes in ${formatRemainingTimeShort(cupSummary.windowEndAt - nowMs)}.`}
+                                  ? "You're out — view bracket & Today's Standings."
+                                  : `Async Ghost Tournament · Join anytime, play straight through.`}
                           </p>
                           <div className="pt-0.5 font-mono text-[11px] font-bold text-ink-3">
                             {cupPlayableMatch
-                              ? `Next: ${cupPlayableMatch.roundLabel} (Bo${cupPlayableMatch.seriesFormat})`
+                              ? `Up next: ${cupPlayableMatch.roundLabel} (Bo${cupPlayableMatch.seriesFormat})`
                               : cupSummary.joined
-                                ? `Entered · ${cupSummary.entrantCount} players`
-                                : `${cupSummary.entrantCount} entered today`}
+                                ? `Entered · ${cup?.humanEntrantCount ?? cupSummary.entrantCount} players`
+                                : (cup?.humanEntrantCount ?? 0) > 0
+                                  ? `${cup?.humanEntrantCount} contenders today`
+                                  : 'Open all day · 8-player bracket'}
                           </div>
                         </div>
                       </div>
@@ -1923,6 +1921,41 @@ export function HomeView({
                       aria-label="What is Solo Sprint?"
                       title="What is Solo Sprint?"
                       data-testid="feature-help-sprint"
+                    >
+                      ?
+                    </button>
+                  </div>
+
+                  {/* 6. Daily Cup */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => onTriggerFeature('cup', () => switchTab('cup'))}
+                      className="card group flex h-full w-full cursor-pointer flex-col items-start justify-between gap-5 rounded-2xl p-5 text-left transition hover:-translate-y-0.5 hover:border-accent"
+                      data-testid="modes-cup-card"
+                    >
+                      <span className="subtile flex h-10 w-10 items-center justify-center rounded-xl text-amber-500">
+                        <Trophy className="h-5 w-5" />
+                      </span>
+                      <div className="w-full">
+                        <div className="flex items-center justify-between">
+                          <span className="text-base font-extrabold text-ink">Daily Cup</span>
+                          <ArrowRight className="h-4 w-4 text-ink-2 transition group-hover:translate-x-1" />
+                        </div>
+                        <p className="mt-1 text-xs font-medium text-ink-2">
+                          {cupPlayableMatch
+                            ? `Next match ready: ${cupPlayableMatch.roundLabel}`
+                            : 'Async Ghost Tournament · GSL groups & Bo5 Finals'}
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onReplayFeatureExplainer('cup')}
+                      className="subtile absolute top-3.5 right-3.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-xs font-extrabold text-ink-2 transition hover:border-accent hover:text-accent"
+                      aria-label="What is Daily Cup?"
+                      title="What is Daily Cup?"
+                      data-testid="feature-help-modes-cup"
                     >
                       ?
                     </button>

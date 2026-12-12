@@ -16,6 +16,7 @@ import type {
   CupRoundKind,
   CupRoundPlayerLog,
   CupSittingRecord,
+  CupStartMatchResponse,
   CupWindowScheduleItem,
 } from './types';
 
@@ -71,6 +72,10 @@ export function determineCupBracketSize(groupCount: number): CupBracketSize {
   if (groupCount <= 4) return 8;
   return 16;
 }
+
+export const DEFAULT_INITIAL_CUP_BRACKET_SIZE: CupBracketSize = determineCupBracketSize(
+  determineCupGroupCount(1)
+);
 
 export function getCupWinsNeeded(seriesFormat: 3 | 5): number {
   return seriesFormat === 5 ? 3 : 2;
@@ -394,12 +399,24 @@ function getReserveRoundForSitting(
     };
   }
 
-  const avgMs =
-    completed.length > 0
-      ? Math.round(
-          completed.reduce((sum, r) => sum + (r.timeMs ?? 7500), 0) / completed.length
-        )
-      : template.timeMs ?? 12000;
+  // If the contender never finished any round in this sitting, preserve their authentic DNF
+  // progress instead of fabricating a synthetic completed run!
+  if (completed.length === 0) {
+    return {
+      roundNumber,
+      timeMs: null,
+      completed: false,
+      cursor: Math.max(0, Math.min(ALPHABET.length, template.cursor)),
+      mistakes: template.mistakes,
+      accuracyPct: template.accuracyPct,
+      offsetsMs: [...template.offsetsMs],
+      keyLog: [...template.keyLog],
+    };
+  }
+
+  const avgMs = Math.round(
+    completed.reduce((sum, r) => sum + (r.timeMs ?? 7500), 0) / completed.length
+  );
   const rng = mulberry32(hash32(`${seedKey}:reserve:${roundNumber}`));
   const variedMs = Math.max(2600, Math.round(avgMs * seededRange(rng, 0.97, 1.04)));
   const offsetsMs = scaleGhostOffsets(template.offsetsMs, variedMs, ALPHABET.length);
@@ -1218,6 +1235,7 @@ const STAGE_DEPTH: Record<string, { rank: number; label: string }> = {
   'group-decider': { rank: 1, label: 'Groups (Decider)' },
   'group-winners': { rank: 1, label: 'Groups' },
   'group-elim': { rank: 1, label: 'Groups' },
+  'group-open': { rank: 1, label: 'Groups' },
   'group-opening': { rank: 1, label: 'Groups' },
 };
 
@@ -1319,6 +1337,19 @@ export function getViewerCupSummaryLine(
         (STAGE_DEPTH[b.roundKind]?.rank ?? 0) - (STAGE_DEPTH[a.roundKind]?.rank ?? 0)
     );
 
+  if (!cup.viewerEliminated && cup.viewerActiveMatch) {
+    const rk = cup.viewerActiveMatch.roundKind;
+    if (rk === 'group-elim') {
+      return 'You: Lower Bracket · Elimination';
+    }
+    if (rk === 'group-decider') {
+      return 'You: Group Decider · Win & In';
+    }
+    const stageLabel =
+      STAGE_DEPTH[rk]?.label ?? cup.viewerActiveMatch.roundLabel;
+    return `You: alive in ${stageLabel}`;
+  }
+
   if (cup.viewerEliminated || lostMatches.length > 0) {
     const elimMatch = lostMatches[0];
     if (elimMatch) {
@@ -1328,12 +1359,6 @@ export function getViewerCupSummaryLine(
       return `You: out in ${stageLabel} vs ${oppLabel}`;
     }
     return 'You: eliminated today';
-  }
-
-  if (cup.viewerActiveMatch) {
-    const stageLabel =
-      STAGE_DEPTH[cup.viewerActiveMatch.roundKind]?.label ?? cup.viewerActiveMatch.roundLabel;
-    return `You: alive in ${stageLabel}`;
   }
 
   if (cup.phase === 'joining') {
@@ -1681,4 +1706,184 @@ export function repairFakeHumanCupState(params: {
     playoffMatches: rebuiltPlayoffs,
     champion: nextChampion,
   };
+}
+
+export function isCupMatchPlayableNow(
+  match: CupMatch | null,
+  viewerId: string | null
+): boolean {
+  if (!match || !viewerId || !match.p1 || !match.p2) return false;
+  if (match.status === 'finished') return false;
+  if (match.playedBy.includes(viewerId)) return false;
+  return match.p1.userId === viewerId || match.p2.userId === viewerId;
+}
+
+export function computeRealCupPhase(params: {
+  joined: boolean;
+  champion: CupParticipant | null;
+  viewerActiveMatch: CupMatch | null;
+  groups: readonly CupGroup[];
+  playoffMatches: readonly CupMatch[];
+  bracketSize: CupBracketSize;
+}): { phase: CupPhase; phaseLabel: string } {
+  if (params.champion) {
+    return { phase: 'finished', phaseLabel: 'Daily Cup Complete' };
+  }
+  if (!params.joined) {
+    return { phase: 'joining', phaseLabel: 'Open Daily Cup' };
+  }
+  const activeKind = params.viewerActiveMatch?.roundKind;
+  if (activeKind === 'final') return { phase: 'final', phaseLabel: 'Grand Final (Bo5)' };
+  if (activeKind === 'semis') return { phase: 'semis', phaseLabel: 'Semifinals (Bo3)' };
+  if (activeKind === 'quarters') return { phase: 'quarters', phaseLabel: 'Quarterfinals (Bo3)' };
+  if (activeKind === 'r16') return { phase: 'r16', phaseLabel: 'Round of 16 (Bo3)' };
+  if (
+    activeKind === 'group-open' ||
+    activeKind === 'group-winners' ||
+    activeKind === 'group-elim' ||
+    activeKind === 'group-decider'
+  ) {
+    return { phase: 'groups', phaseLabel: 'Group Stage (GSL Bo3)' };
+  }
+
+  const finalM = params.playoffMatches.find((m) => m.roundKind === 'final' && (m.p1 || m.p2));
+  if (finalM) return { phase: 'final', phaseLabel: 'Grand Final (Bo5)' };
+  const semiM = params.playoffMatches.find((m) => m.roundKind === 'semis' && (m.p1 || m.p2));
+  if (semiM) return { phase: 'semis', phaseLabel: 'Semifinals (Bo3)' };
+  const qfM = params.playoffMatches.find((m) => m.roundKind === 'quarters' && (m.p1 || m.p2));
+  if (qfM) return { phase: 'quarters', phaseLabel: 'Quarterfinals (Bo3)' };
+  const r16M = params.playoffMatches.find((m) => m.roundKind === 'r16' && (m.p1 || m.p2));
+  if (r16M) return { phase: 'r16', phaseLabel: 'Round of 16 (Bo3)' };
+
+  if (params.playoffMatches.length > 0) {
+    if (params.bracketSize === 4) return { phase: 'semis', phaseLabel: 'Semifinals (Bo3)' };
+    if (params.bracketSize === 16) return { phase: 'r16', phaseLabel: 'Round of 16 (Bo3)' };
+    return { phase: 'quarters', phaseLabel: 'Quarterfinals (Bo3)' };
+  }
+  return { phase: 'groups', phaseLabel: 'Group Stage (GSL Bo3)' };
+}
+
+export function buildCupMatchRoundsData(params: {
+  dayKey: string;
+  match: CupMatch;
+  opponent: CupParticipant;
+  bestHumanMsToday: number | null;
+  opponentSitting?: CupSittingRecord | null | undefined;
+}): {
+  seriesFormat: 3 | 5;
+  opponentSource: 'human-ghost' | 'bot-ghost';
+  opponentTargetMs?: number | undefined;
+  roundsData: CupStartMatchResponse['roundsData'];
+} {
+  const seriesFormat: 3 | 5 = params.match.seriesFormat;
+  const totalRounds = seriesFormat === 5 ? 5 : 3;
+  const seq = [...ALPHABET];
+  const hasRealSitting = Boolean(
+    params.opponentSitting && params.opponentSitting.rounds.length > 0 && !params.opponent.isBot
+  );
+  const botSitting = hasRealSitting
+    ? null
+    : buildBotCupSitting({
+        botUserId: params.opponent.userId,
+        matchId: `${params.dayKey}:${params.match.matchId}`,
+        roundKind: params.match.roundKind,
+        seriesFormat,
+        bestHumanMsToday: params.bestHumanMsToday,
+        limitMs: params.match.limitMs || CUP_ROUND_LIMIT_MS,
+      });
+
+  const roundsData: CupStartMatchResponse['roundsData'] = [];
+  let sumCompletedMs = 0;
+  let completedCount = 0;
+  const limitMs = params.match.limitMs || CUP_ROUND_LIMIT_MS;
+  for (let r = 1; r <= totalRounds; r++) {
+    const sourceRound = hasRealSitting
+      ? getReserveRoundForSitting(
+          params.opponentSitting!,
+          r,
+          `${params.dayKey}:${params.match.matchId}:${params.opponent.userId}`
+        )
+      : botSitting!.rounds[r - 1] ?? botSitting!.rounds[0]!;
+    const ghostCompleted = Boolean(sourceRound.completed && sourceRound.timeMs !== null);
+    const totalMs = ghostCompleted ? (sourceRound.timeMs as number) : limitMs;
+    if (ghostCompleted) {
+      sumCompletedMs += totalMs;
+      completedCount += 1;
+    }
+    const ghostCursor = ghostCompleted
+      ? seq.length
+      : Math.max(0, Math.min(seq.length, sourceRound.cursor));
+    const offsetsMs = ghostCompleted
+      ? sourceRound.offsetsMs.length === seq.length
+        ? [...sourceRound.offsetsMs]
+        : buildBotGhostOffsets(totalMs, seq.length)
+      : sourceRound.offsetsMs.slice(0, ghostCursor);
+    roundsData.push({
+      roundNumber: r,
+      sequence: [...seq],
+      ghost: {
+        userId: params.opponent.userId,
+        username: params.opponent.username,
+        avatarUrl: params.opponent.avatarUrl ?? null,
+        totalMs,
+        offsetsMs,
+        completed: ghostCompleted,
+        cursor: ghostCursor,
+        mistakes: sourceRound.mistakes,
+        accuracyPct: sourceRound.accuracyPct,
+        isBot: params.opponent.isBot,
+      },
+    });
+  }
+
+  return {
+    seriesFormat,
+    opponentSource: hasRealSitting ? 'human-ghost' : 'bot-ghost',
+    ...(completedCount > 0 ? { opponentTargetMs: Math.round(sumCompletedMs / completedCount) } : {}),
+    roundsData,
+  };
+}
+
+export function getCupParticipantTournamentStats(
+  cup: {
+    champion: CupParticipant | null;
+    groups: readonly CupGroup[];
+    playoffMatches: readonly CupMatch[];
+  },
+  userId: string
+): { stageRank: number; stageLabel: string; wins: number; losses: number; bestSplitMs: number | null } {
+  const all = [...cup.groups.flatMap((g) => g.matches), ...cup.playoffMatches];
+  let wins = 0;
+  let losses = 0;
+  let bestSplitMs: number | null = null;
+  let maxDepth = 0;
+  let stageLabel = 'Entered';
+
+  if (cup.champion?.userId === userId) {
+    maxDepth = 6;
+    stageLabel = 'Champion';
+  }
+
+  for (const m of all) {
+    if (m.p1?.userId !== userId && m.p2?.userId !== userId) continue;
+    const depth = STAGE_DEPTH[m.roundKind]?.rank ?? 1;
+    if (depth > maxDepth && maxDepth < 6) {
+      maxDepth = depth;
+      stageLabel = STAGE_DEPTH[m.roundKind]?.label ?? m.roundLabel;
+    }
+    if (m.status === 'finished' && m.winnerUserId) {
+      if (m.winnerUserId === userId) wins += 1;
+      else losses += 1;
+    }
+    for (const rr of m.rounds) {
+      const log = rr.p1.userId === userId ? rr.p1 : rr.p2.userId === userId ? rr.p2 : null;
+      if (log?.completed && typeof log.timeMs === 'number' && log.timeMs > 0) {
+        if (bestSplitMs === null || log.timeMs < bestSplitMs) {
+          bestSplitMs = log.timeMs;
+        }
+      }
+    }
+  }
+
+  return { stageRank: maxDepth, stageLabel, wins, losses, bestSplitMs };
 }

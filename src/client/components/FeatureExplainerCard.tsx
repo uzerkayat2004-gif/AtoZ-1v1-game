@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BarChart3,
   Bot,
@@ -64,7 +65,7 @@ export function FeatureExplainerCard({
 
   if (!feature) return null;
 
-  return (
+  const modalNode = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
       role="dialog"
@@ -78,7 +79,7 @@ export function FeatureExplainerCard({
       }}
     >
       <div
-        className="card w-full max-w-sm space-y-4 rounded-2xl border border-accent/35 p-5 shadow-2xl"
+        className="card max-h-[92dvh] w-full max-w-sm space-y-4 overflow-y-auto overflow-x-hidden rounded-2xl border border-accent/35 p-5 shadow-2xl"
         data-testid="feature-explainer-card"
         data-feature-id={feature.featureId}
         onClick={(e) => e.stopPropagation()}
@@ -141,4 +142,6 @@ export function FeatureExplainerCard({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Trophy, Minus, XCircle } from 'lucide-react';
 import { formatMs } from '../engine/typingEngine';
 
@@ -57,7 +58,7 @@ export function RoundResultOverlay({
   const selfLabel = selfTimeMs !== null ? formatMs(selfTimeMs) : 'DNF';
   const oppLabel = oppTimeMs !== null ? formatMs(oppTimeMs) : 'DNF';
 
-  return (
+  const overlayNode = (
     <div
       role="button"
       tabIndex={0}
@@ -73,7 +74,7 @@ export function RoundResultOverlay({
       data-outcome={outcome}
     >
       <div
-        className={`animate-round-pop w-full max-w-md rounded-3xl border-2 px-6 py-8 text-center shadow-2xl ${accentBorder}`}
+        className={`animate-round-pop max-h-[92dvh] w-full max-w-md overflow-y-auto overflow-x-hidden rounded-3xl border-2 px-6 py-8 text-center shadow-2xl ${accentBorder}`}
       >
         <div
           className={`mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl ${badgeBg}`}
@@ -114,4 +115,6 @@ export function RoundResultOverlay({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(overlayNode, document.body) : overlayNode;
 }

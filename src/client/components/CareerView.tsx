@@ -295,7 +295,7 @@ export function CareerView({
       countLabel:
         (profile.challengeMakerCount ?? 0) > 0 ? `×${profile.challengeMakerCount}` : undefined,
       unlocked: (profile.challengeMakerCount ?? 0) > 0,
-      hint: 'Have your !challenge suggestion picked',
+      hint: 'Publish a Custom Challenge played by rivals',
     },
     {
       id: 'streak-flame',

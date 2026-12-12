@@ -1,5 +1,10 @@
 import type {
   BoardTabId,
+  CupFinishMatchResponse,
+  CupParticipant,
+  CupStartMatchResponse,
+  CupMatch,
+  CupTournamentView,
   CustomChallenge,
   CustomChallengeEntry,
   CustomChallengeParticipant,
@@ -35,12 +40,20 @@ export type MatchSubscriptionHandlers = {
   onRematch?: ((rematchMatch: MatchState, parentMatch: MatchState, serverNow: number) => void) | undefined;
 };
 
+const META_ENV =
+  typeof import.meta !== 'undefined'
+    ? (import.meta as { env?: Record<string, unknown> }).env
+    : undefined;
+
 const RAW_ENV_URL =
-  typeof import.meta !== 'undefined' &&
-  typeof (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_MULTIPLAYER_URL ===
-    'string'
-    ? (import.meta as { env?: Record<string, string | undefined> }).env!.VITE_MULTIPLAYER_URL!
-    : '';
+  typeof META_ENV?.VITE_MULTIPLAYER_URL === 'string' ? META_ENV.VITE_MULTIPLAYER_URL : '';
+
+export interface ResolveMultiplayerServerUrlOptions {
+  rawEnvUrl?: string | null;
+  isProd?: boolean;
+  isVitest?: boolean;
+  locationOrigin?: string | null;
+}
 
 export function normalizeMultiplayerBaseUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
@@ -51,8 +64,24 @@ export function normalizeMultiplayerBaseUrl(raw: string): string {
   return '';
 }
 
+export function resolveMultiplayerServerUrl(
+  options: ResolveMultiplayerServerUrlOptions,
+): string {
+  const explicit = normalizeMultiplayerBaseUrl(options.rawEnvUrl ?? '');
+  if (explicit) return explicit;
+  if (!options.isVitest && options.isProd && options.locationOrigin) {
+    return normalizeMultiplayerBaseUrl(options.locationOrigin);
+  }
+  return '';
+}
+
 export function getMultiplayerServerUrl(): string {
-  return normalizeMultiplayerBaseUrl(RAW_ENV_URL);
+  return resolveMultiplayerServerUrl({
+    rawEnvUrl: RAW_ENV_URL,
+    isProd: Boolean(META_ENV?.PROD),
+    isVitest: Boolean(META_ENV?.VITEST),
+    locationOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+  });
 }
 
 export function isRemoteMultiplayerConfigured(): boolean {
@@ -88,6 +117,20 @@ let cachedSession: { baseUrl: string; userId: string; token: string; issuedAt: n
   null;
 let sessionPromise: Promise<string> | null = null;
 
+async function parseWorkerJson<T>(res: Response): Promise<T & { error?: string }> {
+  const contentType = res.headers.get('content-type') ?? '';
+  if (contentType && !/\b(?:application\/json|[^\s;]+\+json)\b/i.test(contentType)) {
+    throw new RemoteNetworkError('Multiplayer endpoint did not return JSON.');
+  }
+  const text = await res.text().catch(() => '');
+  if (!text) return {} as T & { error?: string };
+  try {
+    return JSON.parse(text) as T & { error?: string };
+  } catch {
+    throw new RemoteNetworkError('Multiplayer endpoint returned invalid JSON.');
+  }
+}
+
 async function mintSessionToken(baseUrl: string, claim: RemotePlayerClaim): Promise<string> {
   if (
     cachedSession &&
@@ -110,7 +153,7 @@ async function mintSessionToken(baseUrl: string, claim: RemotePlayerClaim): Prom
     } catch {
       throw new RemoteNetworkError('Could not connect to multiplayer server.');
     }
-    const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
+    const data = await parseWorkerJson<{ token?: string }>(res);
     if (!res.ok || !data.token) {
       throw new RemoteHttpError(data.error ?? 'Failed to start multiplayer session.', res.status);
     }
@@ -142,9 +185,11 @@ async function workerFetch<T>(
 
   const authRequired = opts.authRequired ?? true;
   let token = '';
-  if (authRequired && opts.claim) {
-    token = await mintSessionToken(baseUrl, opts.claim);
-  } else if (authRequired && cachedSession?.baseUrl === baseUrl) {
+  if (opts.claim) {
+    token = authRequired
+      ? await mintSessionToken(baseUrl, opts.claim)
+      : await mintSessionToken(baseUrl, opts.claim).catch(() => '');
+  } else if (cachedSession?.baseUrl === baseUrl) {
     token = cachedSession.token;
   }
 
@@ -170,7 +215,7 @@ async function workerFetch<T>(
     res = await doCall(token);
   }
 
-  const payload = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const payload = await parseWorkerJson<T>(res);
   if (!res.ok) {
     throw new RemoteHttpError(
       (payload as { error?: string }).error ?? `Multiplayer error (${res.status})`,
@@ -764,5 +809,119 @@ export const remoteMultiplayer = {
       body: JSON.stringify({ event }),
       keepalive: true,
     }).catch(() => undefined);
+  },
+
+  async fetchCupState(
+    dayKey: string,
+    claim: RemotePlayerClaim
+  ): Promise<{ cup: CupTournamentView; serverNow: number }> {
+    return workerFetch<{ cup: CupTournamentView; serverNow: number }>(
+      `/api/cup/state?dayKey=${encodeURIComponent(dayKey)}`,
+      { method: 'GET', claim, authRequired: false }
+    );
+  },
+
+  async joinCup(
+    dayKey: string,
+    claim: RemotePlayerClaim
+  ): Promise<{ cup: CupTournamentView; serverNow: number }> {
+    return workerFetch<{ cup: CupTournamentView; serverNow: number }>('/api/cup/join', {
+      method: 'POST',
+      body: { dayKey, player: claim },
+      claim,
+    });
+  },
+
+  async startCupMatch(
+    dayKey: string,
+    matchId: string,
+    claim: RemotePlayerClaim
+  ): Promise<CupStartMatchResponse> {
+    return workerFetch<CupStartMatchResponse>('/api/cup/match/start', {
+      method: 'POST',
+      body: { dayKey, matchId },
+      claim,
+    });
+  },
+
+  async getCupMatchState(
+    dayKey: string,
+    matchId: string,
+    claim: RemotePlayerClaim
+  ): Promise<{ session: CupStartMatchResponse; serverNow: number }> {
+    return workerFetch<{ session: CupStartMatchResponse; serverNow: number }>(
+      `/api/cup/match/state?dayKey=${encodeURIComponent(dayKey)}&matchId=${encodeURIComponent(matchId)}`,
+      { method: 'GET', claim }
+    );
+  },
+
+  async readyCupMatch(
+    dayKey: string,
+    matchId: string,
+    claim: RemotePlayerClaim
+  ): Promise<{ session: CupStartMatchResponse; serverNow: number }> {
+    return workerFetch<{ session: CupStartMatchResponse; serverNow: number }>(
+      '/api/cup/match/ready',
+      { method: 'POST', body: { dayKey, matchId }, claim }
+    );
+  },
+
+  async startCupRound(
+    dayKey: string,
+    matchId: string,
+    round: number,
+    claim: RemotePlayerClaim
+  ): Promise<{ session: CupStartMatchResponse; serverNow: number }> {
+    return workerFetch<{ session: CupStartMatchResponse; serverNow: number }>(
+      '/api/cup/match/start-round',
+      { method: 'POST', body: { dayKey, matchId, round }, claim }
+    );
+  },
+
+  async finishCupRound(
+    body: {
+      dayKey: string;
+      matchId: string;
+      round: number;
+      keyLog: KeyLogEntry[];
+      falseStarted: boolean;
+      timedOut: boolean;
+      practiceGuideUsed?: boolean;
+    },
+    claim: RemotePlayerClaim
+  ): Promise<{
+    finished: boolean;
+    session: CupStartMatchResponse;
+    finishResponse?: CupFinishMatchResponse | undefined;
+    serverNow: number;
+  }> {
+    return workerFetch('/api/cup/match/finish-round', {
+      method: 'POST',
+      body,
+      claim,
+    });
+  },
+
+  async abandonCupMatch(
+    dayKey: string,
+    matchId: string | undefined,
+    claim: RemotePlayerClaim
+  ): Promise<{ ok: boolean }> {
+    return workerFetch<{ ok: boolean }>('/api/cup/match/abandon', {
+      method: 'POST',
+      body: { dayKey, ...(matchId ? { matchId } : {}) },
+      claim,
+    });
+  },
+
+  async getCupWatch(
+    dayKey: string,
+    matchId: string,
+    claim: RemotePlayerClaim
+  ): Promise<{ ok: true; match: CupMatch; champion: CupParticipant | null; serverNow: number }> {
+    return workerFetch(
+      `/api/cup/watch?dayKey=${encodeURIComponent(dayKey)}&matchId=${encodeURIComponent(matchId)}`,
+      { method: 'GET', claim }
+    );
   },
 };

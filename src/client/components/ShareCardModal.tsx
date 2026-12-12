@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { ResultImageActions } from './ResultImageActions';
 import type { ShareImageCardSpec } from '../utils/shareImage';
@@ -19,14 +21,29 @@ export function ShareCardModal({
   imageSpec,
   onClose,
 }: ShareCardModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
-  return (
+  const node = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="Share Card Preview"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="glass-bezel max-h-[94dvh] w-full max-w-sm overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber space-y-3 p-4 text-center">
@@ -73,4 +90,6 @@ export function ShareCardModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 }

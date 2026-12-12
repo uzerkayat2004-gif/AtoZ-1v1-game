@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Check,
@@ -1015,13 +1016,28 @@ export function CreateCustomChallengeModal({
   onClose,
   ...formProps
 }: CreateCustomChallengeModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
-  return (
+  const modalNode = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-2 sm:p-3 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="Create Challenge"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="glass-bezel max-h-[94dvh] w-full max-w-lg overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber space-y-3 p-3.5 sm:p-5">
@@ -1046,4 +1062,5 @@ export function CreateCustomChallengeModal({
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }

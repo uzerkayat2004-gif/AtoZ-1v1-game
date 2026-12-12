@@ -23,7 +23,13 @@ export function getValidatedCorsOrigin(request: Request, env: Env): string | nul
   if (!origin) return null;
   const normalized = origin.trim().replace(/\/+$/, '');
   const allowed = parseAllowedOrigins(env);
-  return allowed.has(normalized) ? normalized : null;
+  if (allowed.has(normalized)) return normalized;
+  try {
+    if (normalized === new URL(request.url).origin) return normalized;
+  } catch {
+    // ignore malformed URL
+  }
+  return null;
 }
 
 export function isOriginPermitted(request: Request, env: Env, requireExplicitOrigin = false): boolean {

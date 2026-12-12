@@ -29,11 +29,15 @@ import {
   isValidCountryCode,
 } from '../../shared/countries';
 import {
+  buildCupMatchRoundsData,
   buildInitialCupGroups,
+  computeRealCupPhase,
   createPlayoffScaffold,
-  getCupBotDifficultyForRound,
+  DEFAULT_INITIAL_CUP_BRACKET_SIZE,
+  getCupParticipantTournamentStats,
   getCupWindowSchedule,
   getCupWinsNeeded,
+  getViewerCupCeremonyOutcome,
   repairFakeHumanCupState,
   resolveCupRoundWinner,
   resolveGslGroupStep,
@@ -71,6 +75,7 @@ import {
   generateSequenceForRule,
   getRuleById,
 } from '../../shared/rules';
+import { computePercentileFaster } from '../../shared/scoring';
 import {
   buildCustomChallengeSharePayload,
   generateChallengeJoinCode,
@@ -1011,7 +1016,7 @@ function getOrCreateLocalCupDay(state: LocalPersistedState, dayKey: string): Loc
   const created: LocalCupDayState = {
     dayKey,
     joined: false,
-    bracketSize: 8,
+    bracketSize: DEFAULT_INITIAL_CUP_BRACKET_SIZE,
     entrants: [],
     groups: [],
     playoffMatches: [],
@@ -1021,60 +1026,6 @@ function getOrCreateLocalCupDay(state: LocalPersistedState, dayKey: string): Loc
   state.cupByDay[dayKey] = created;
   savePersistedState(state);
   return created;
-}
-
-function buildCupRoundsAndGhost(params: {
-  dayKey: string;
-  match: CupMatch;
-  opponent: CupParticipant;
-}): {
-  seriesFormat: 3 | 5;
-  roundsData: CupStartMatchResponse['roundsData'];
-} {
-  const seriesFormat: 3 | 5 = params.match.seriesFormat;
-  const totalRounds = seriesFormat === 5 ? 5 : 3;
-  const roundsData: CupStartMatchResponse['roundsData'] = [];
-  for (let r = 1; r <= totalRounds; r++) {
-    const seq = generateSequenceForKind('classic', {
-      runs: 1,
-      seed: `${params.dayKey}:${params.match.matchId}:r${r}`,
-    });
-    const diff = getCupBotDifficultyForRound(params.match.roundKind, null);
-    const difficultyBotMap: Record<'easy' | 'medium' | 'hard' | 'very-hard', string> = {
-      easy: 'bot-bronze',
-      medium: 'bot-silver',
-      hard: 'bot-gold',
-      'very-hard': 'bot-diamond',
-    };
-    const preset =
-      BOT_PRESETS.find((b) => b.id === difficultyBotMap[diff.difficulty]) ?? BOT_PRESETS[2]!;
-    const botSchedule = generatePresetBotSchedule(
-      preset,
-      'classic',
-      seq.length,
-      `${params.dayKey}:${params.match.matchId}:opp`
-    );
-    const offsetsMs: number[] = [];
-    for (const ev of botSchedule.events) {
-      if (ev.type === 'key') offsetsMs.push(ev.atMs);
-    }
-    roundsData.push({
-      roundNumber: r,
-      sequence: seq,
-      ghost: {
-        userId: params.opponent.userId,
-        username: params.opponent.username,
-        avatarUrl: null,
-        totalMs: botSchedule.totalMs,
-        offsetsMs:
-          offsetsMs.length === seq.length
-            ? offsetsMs
-            : buildBotGhostOffsets(botSchedule.totalMs, seq.length),
-        isBot: params.opponent.isBot,
-      },
-    });
-  }
-  return { seriesFormat, roundsData };
 }
 
 function findViewerCupActiveMatch(
@@ -1097,34 +1048,80 @@ function findViewerCupActiveMatch(
 function buildCupTournamentView(state: LocalPersistedState, dayKey: string): CupTournamentView {
   const dayState = getOrCreateLocalCupDay(state, dayKey);
   const nowMs = Date.now();
-  const phase = dayState.champion
-    ? 'finished'
-    : dayState.joined
-      ? dayState.playoffMatches.length > 0
-        ? 'quarters'
-        : 'groups'
-      : 'joining';
   const bracketSize = dayState.bracketSize;
   const viewerActiveMatch = dayState.joined
     ? findViewerCupActiveMatch(dayState, state.profile.userId)
     : null;
+  const { phase, phaseLabel } = computeRealCupPhase({
+    joined: dayState.joined,
+    champion: dayState.champion,
+    viewerActiveMatch,
+    groups: dayState.groups,
+    playoffMatches: dayState.playoffMatches,
+    bracketSize,
+  });
   const viewerEliminated =
     dayState.joined &&
     !viewerActiveMatch &&
     dayState.champion?.userId !== state.profile.userId &&
-    dayState.groups.some((g) => g.eliminatedUserIds.includes(state.profile.userId));
+    (dayState.groups.some((g) => g.eliminatedUserIds.includes(state.profile.userId)) ||
+      Boolean(
+        dayState.playoffMatches.some(
+          (m) =>
+            m.status === 'finished' &&
+            m.winnerUserId &&
+            m.winnerUserId !== state.profile.userId &&
+            (m.p1?.userId === state.profile.userId || m.p2?.userId === state.profile.userId)
+        )
+      ));
   const gf = dayState.playoffMatches.find((m) => m.roundKind === 'final') ?? null;
+  const humanEntrants = dayState.entrants.filter((e) => !e.isBot);
+  const dailyStandings = dayState.joined
+    ? humanEntrants
+        .map((entrant) => {
+          const stats = getCupParticipantTournamentStats(
+            {
+              champion: dayState.champion,
+              groups: dayState.groups,
+              playoffMatches: dayState.playoffMatches,
+            },
+            entrant.userId
+          );
+          return {
+            rank: 1,
+            userId: entrant.userId,
+            username: entrant.username,
+            avatarUrl: entrant.avatarUrl ?? null,
+            countryCode: entrant.countryCode,
+            rating: entrant.rating,
+            stageLabel: stats.stageLabel,
+            stageRank: stats.stageRank,
+            wins: stats.wins,
+            losses: stats.losses,
+            bestSplitMs: stats.bestSplitMs,
+            isChampion: dayState.champion?.userId === entrant.userId,
+            isBot: false,
+            isCurrentUser: entrant.userId === state.profile.userId,
+          };
+        })
+        .sort((a, b) => {
+          if (b.stageRank !== a.stageRank) return b.stageRank - a.stageRank;
+          if (b.wins !== a.wins) return b.wins - a.wins;
+          if (a.bestSplitMs !== null && b.bestSplitMs !== null) {
+            return a.bestSplitMs - b.bestSplitMs;
+          }
+          if (a.bestSplitMs !== null) return -1;
+          if (b.bestSplitMs !== null) return 1;
+          return b.rating - a.rating;
+        })
+        .map((row, idx) => ({ ...row, rank: idx + 1 }))
+    : [];
 
   return {
     dayKey,
     serverNow: nowMs,
     phase,
-    phaseLabel:
-      phase === 'finished'
-        ? 'Daily Cup Complete'
-        : dayState.joined
-          ? 'Live Cup Bracket'
-          : 'Open Daily Cup',
+    phaseLabel,
     bracketSize,
     entrants: dayState.entrants,
     groups: dayState.groups,
@@ -1138,6 +1135,19 @@ function buildCupTournamentView(state: LocalPersistedState, dayKey: string): Cup
     yesterdayChampion: null,
     grandFinalReadyToWatch: Boolean(gf && gf.status === 'finished'),
     grandFinalMatchId: gf?.status === 'finished' ? gf.matchId : null,
+    source: 'local',
+    humanEntrantCount: humanEntrants.length,
+    defendingChampion:
+      dayState.champion && !dayState.champion.isBot
+        ? {
+            userId: dayState.champion.userId,
+            username: dayState.champion.username,
+            avatarUrl: dayState.champion.avatarUrl ?? null,
+            countryCode: dayState.champion.countryCode,
+            bestSplitMs: dailyStandings[0]?.bestSplitMs ?? null,
+          }
+        : null,
+    dailyStandings,
   };
 }
 
@@ -1210,13 +1220,15 @@ function advanceCupAfterUserMatch(
     if (idx >= 0) {
       grp.matches[idx] = finishedMatch;
     }
-    const updatedGroup = resolveGslGroupStep({
-      group: grp,
-      forceCloseForfeits: false,
-      bestHumanMsToday,
-      sittings: dayState.sittings,
-    });
-    Object.assign(grp, updatedGroup);
+    for (let pass = 0; pass < 3; pass++) {
+      const updatedGroup = resolveGslGroupStep({
+        group: grp,
+        forceCloseForfeits: false,
+        bestHumanMsToday,
+        sittings: dayState.sittings,
+      });
+      Object.assign(grp, updatedGroup);
+    }
   }
 
   const allGroupsDone =
@@ -1233,20 +1245,26 @@ function advanceCupAfterUserMatch(
   }
 
   if (dayState.playoffMatches.length > 0) {
-    const playoffStep = resolvePlayoffBracketStep({
-      groups: dayState.groups,
-      playoffMatches: dayState.playoffMatches,
-      bracketSize: dayState.bracketSize,
-      nowMs: Date.now(),
-      bestHumanMsToday,
-      sittings: dayState.sittings,
-      // Never auto-forfeit unplayed human playoff matches in local bracket progression.
-      forceCloseForfeits: false,
-    });
-    dayState.playoffMatches = playoffStep.playoffMatches;
-    if (playoffStep.champion) {
-      dayState.champion = playoffStep.champion;
-      if (!dayState.rewardGranted && playoffStep.champion.userId === userId) {
+    let latestChampion = dayState.champion;
+    for (let pass = 0; pass < 4; pass++) {
+      const playoffStep = resolvePlayoffBracketStep({
+        groups: dayState.groups,
+        playoffMatches: dayState.playoffMatches,
+        bracketSize: dayState.bracketSize,
+        nowMs: Date.now(),
+        bestHumanMsToday,
+        sittings: dayState.sittings,
+        // Never auto-forfeit unplayed human playoff matches in local bracket progression.
+        forceCloseForfeits: false,
+      });
+      dayState.playoffMatches = playoffStep.playoffMatches;
+      if (playoffStep.champion) {
+        latestChampion = playoffStep.champion;
+      }
+    }
+    if (latestChampion) {
+      dayState.champion = latestChampion;
+      if (!dayState.rewardGranted && latestChampion.userId === userId) {
         dayState.rewardGranted = true;
         state.profile.cupWins = (state.profile.cupWins ?? 0) + 1;
         state.profile.cupPodiums = (state.profile.cupPodiums ?? 0) + 1;
@@ -1413,14 +1431,17 @@ export const localStore = {
       soloSpec.letterCount
     );
 
+    const soloRank = boards['today-solo'].currentUserRow?.rank ?? null;
+    const soloTotal = boards['today-solo'].totalPlayers;
     const soloStatus: SoloStatus = {
       completed: Boolean(soloRec),
       officialTimeMs: soloRec?.bestMs ?? null,
       passed: soloRec ? true : null,
       unverified: false,
-      rank: boards['today-solo'].currentUserRow?.rank ?? null,
-      totalPlayers: boards['today-solo'].totalPlayers,
-      percentileFaster: boards['today-solo'].totalPlayers > 0 ? 100 : null,
+      rank: soloRank,
+      totalPlayers: soloTotal,
+      percentileFaster:
+        soloRank !== null && soloTotal > 0 ? computePercentileFaster(soloRank, soloTotal) : null,
       sharedToday: Boolean(state.sharedByDay[todayKey]),
     };
 
@@ -1810,7 +1831,12 @@ export const localStore = {
       isNewPb,
       rank: targetBoard.currentUserRow?.rank ?? null,
       totalPlayers: targetBoard.totalPlayers,
-      percentileFaster: passed ? 100 : null,
+      percentileFaster:
+        passed && targetBoard.currentUserRow?.rank
+          ? computePercentileFaster(targetBoard.currentUserRow.rank, targetBoard.totalPlayers)
+          : passed
+            ? 100
+            : null,
       streak: state.profile.streak,
       bestStreak: state.profile.bestStreak,
       ghostsBeaten: passed ? 1 : 0,
@@ -2435,19 +2461,31 @@ export const localStore = {
     if (!match || !match.p1 || !match.p2) {
       throw new Error('Cup match is not ready yet.');
     }
+    if (match.status === 'finished' || match.playedBy.includes(state.profile.userId)) {
+      throw new Error('This Cup match has already finished.');
+    }
     const role: 'p1' | 'p2' = match.p1.userId === state.profile.userId ? 'p1' : 'p2';
     const opponent = role === 'p1' ? match.p2 : match.p1;
-    const { seriesFormat, roundsData } = buildCupRoundsAndGhost({
+    const bestHumanMsToday = state.soloDailyByDay[dk]?.bestMs ?? null;
+    const oppSitting =
+      dayState.sittings[`${match.matchId}:${opponent.userId}`] ??
+      dayState.sittings[opponent.userId] ??
+      null;
+    const { seriesFormat, opponentSource, opponentTargetMs, roundsData } = buildCupMatchRoundsData({
       dayKey: dk,
       match,
       opponent,
+      bestHumanMsToday,
+      opponentSitting: oppSitting,
     });
     const session: CupStartMatchResponse = {
       cupDayKey: dk,
       match,
       role,
       opponent,
-      againstPacer: opponent.isBot,
+      againstPacer: false,
+      opponentSource,
+      ...(opponentTargetMs !== undefined ? { opponentTargetMs } : {}),
       roundsData,
       limitMs: GAME_CONFIG.rankedRoundLimitMs,
       seriesFormat,
@@ -2550,7 +2588,89 @@ export const localStore = {
   }> {
     const state = loadPersistedState();
     const session = activeCupSessions.get(body.matchId);
-    if (!session) throw new Error('Cup session not found.');
+    if (!session) {
+      const dayStateExisting = getOrCreateLocalCupDay(state, body.dayKey);
+      const existingMatch =
+        dayStateExisting.groups.flatMap((g) => g.matches).find((m) => m.matchId === body.matchId) ??
+        dayStateExisting.playoffMatches.find((m) => m.matchId === body.matchId) ??
+        null;
+      if (existingMatch?.status === 'finished' && existingMatch.playedBy.includes(state.profile.userId)) {
+        const cup = buildCupTournamentView(state, body.dayKey);
+        const role: 'p1' | 'p2' = existingMatch.p1?.userId === state.profile.userId ? 'p1' : 'p2';
+        const opp = role === 'p1' ? existingMatch.p2! : existingMatch.p1!;
+        const myScore = existingMatch.scores[state.profile.userId] ?? 0;
+        const oppScore = existingMatch.scores[opp.userId] ?? 0;
+        return {
+          finished: true,
+          session: {
+            cupDayKey: body.dayKey,
+            match: existingMatch,
+            role,
+            opponent: opp,
+            againstPacer: false,
+            roundsData: [],
+            limitMs: existingMatch.limitMs,
+            seriesFormat: existingMatch.seriesFormat,
+            sessionStatus: 'finished',
+            playerScore: myScore,
+            opponentScore: oppScore,
+            roundResults: existingMatch.rounds.map((rr) => {
+              const pSelf = rr.p1.userId === state.profile.userId ? rr.p1 : rr.p2;
+              const pOpp = rr.p1.userId === state.profile.userId ? rr.p2 : rr.p1;
+              return {
+                roundNumber: rr.roundNumber,
+                playerTimeMs: pSelf.timeMs,
+                ghostTimeMs: pOpp.completed ? pOpp.timeMs : null,
+                ghostCompleted: pOpp.completed,
+                won: rr.winnerUserId === state.profile.userId,
+                playerAccuracyPct: pSelf.accuracyPct,
+                playerCursor: pSelf.cursor,
+                oppCursor: pOpp.cursor,
+              };
+            }),
+          },
+          finishResponse: {
+            cup,
+            match: existingMatch,
+            playedFirst: false,
+            seriesWon: existingMatch.winnerUserId === state.profile.userId,
+            isChampion: cup.champion?.userId === state.profile.userId,
+            botTookCup: Boolean(cup.champion?.isBot),
+          },
+          serverNow: nowSyncedMs(),
+        };
+      }
+      throw new Error('Cup session not found.');
+    }
+    const alreadySubmitted = (session.completedRounds ?? []).some(
+      (r) => r.roundNumber === body.round
+    );
+    if (session.sessionStatus === 'finished' || alreadySubmitted) {
+      const cup = buildCupTournamentView(state, body.dayKey);
+      const existingMatch =
+        cup.groups.flatMap((g) => g.matches).find((m) => m.matchId === body.matchId) ??
+        cup.playoffMatches.find((m) => m.matchId === body.matchId) ??
+        session.match;
+      const pScoreNow = session.playerScore ?? 0;
+      const oScoreNow = session.opponentScore ?? 0;
+      return {
+        finished: session.sessionStatus === 'finished',
+        session: cloneCupSnapshot(session),
+        ...(session.sessionStatus === 'finished'
+          ? {
+              finishResponse: {
+                cup,
+                match: existingMatch,
+                playedFirst: false,
+                seriesWon: pScoreNow > oScoreNow,
+                isChampion: cup.champion?.userId === state.profile.userId,
+                botTookCup: Boolean(cup.champion?.isBot),
+              },
+            }
+          : {}),
+        serverNow: nowSyncedMs(),
+      };
+    }
     const roundData =
       session.roundsData.find((r) => r.roundNumber === body.round) ?? session.roundsData[0]!;
     const val = evaluateRunKeyLog({
@@ -2560,7 +2680,14 @@ export const localStore = {
       timedOut: body.timedOut,
     });
     const playerTimeMs = val.accepted && val.completed ? val.timeMs : null;
-    const ghostTimeMs = roundData.ghost.totalMs;
+    const ghostCompleted = roundData.ghost.completed !== false;
+    const ghostTimeMs = ghostCompleted ? roundData.ghost.totalMs : null;
+    const ghostCursor = ghostCompleted
+      ? roundData.sequence.length
+      : Math.min(
+          roundData.sequence.length,
+          roundData.ghost.cursor ?? roundData.ghost.offsetsMs.length
+        );
     const p1Participant = session.match.p1!;
     const p2Participant = session.match.p2!;
     const selfLog: CupRoundPlayerLog = {
@@ -2575,10 +2702,10 @@ export const localStore = {
     const oppLog: CupRoundPlayerLog = {
       userId: session.opponent.userId,
       timeMs: ghostTimeMs,
-      completed: true,
-      cursor: roundData.sequence.length,
-      mistakes: 0,
-      accuracyPct: 100,
+      completed: ghostCompleted,
+      cursor: ghostCursor,
+      mistakes: roundData.ghost.mistakes ?? 0,
+      accuracyPct: roundData.ghost.accuracyPct ?? 100,
       offsetsMs: roundData.ghost.offsetsMs,
     };
     const roundWinnerId = resolveCupRoundWinner(
@@ -2593,10 +2720,11 @@ export const localStore = {
       roundNumber: body.round,
       playerTimeMs,
       ghostTimeMs,
+      ghostCompleted,
       won,
       playerAccuracyPct: val.accuracyPct,
       playerCursor: val.reachedIndex,
-      oppCursor: roundData.sequence.length,
+      oppCursor: ghostCursor,
     };
     session.roundResults = [...(session.roundResults ?? []), rSummary];
     session.completedRounds = [
@@ -2655,13 +2783,17 @@ export const localStore = {
         accuracyPct: rr.playerAccuracyPct,
         offsetsMs: extractedOffsets,
       };
+      const rdGhostCompleted = rd.ghost.completed !== false;
+      const rdGhostCursor = rdGhostCompleted
+        ? rd.sequence.length
+        : Math.min(rd.sequence.length, rd.ghost.cursor ?? rd.ghost.offsetsMs.length);
       const pOpp: CupRoundPlayerLog = {
         userId: session.opponent.userId,
-        timeMs: rr.ghostTimeMs,
-        completed: true,
-        cursor: rd.sequence.length,
-        mistakes: 0,
-        accuracyPct: 100,
+        timeMs: rdGhostCompleted ? (rr.ghostTimeMs ?? rd.ghost.totalMs) : null,
+        completed: rdGhostCompleted,
+        cursor: rdGhostCursor,
+        mistakes: rd.ghost.mistakes ?? 0,
+        accuracyPct: rd.ghost.accuracyPct ?? 100,
         offsetsMs: rd.ghost.offsetsMs,
       };
       return {
@@ -2703,6 +2835,23 @@ export const localStore = {
     if (matchWon) {
       recordLocalHumanWin(state, body.dayKey);
     }
+    dayState.sittings[`${body.matchId}:${state.profile.userId}`] = {
+      userId: state.profile.userId,
+      submittedAt: Date.now(),
+      rounds: replayRounds.map((rr, idx) => {
+        const myLog = rr.p1.userId === state.profile.userId ? rr.p1 : rr.p2;
+        return {
+          roundNumber: rr.roundNumber,
+          timeMs: myLog.timeMs,
+          completed: myLog.completed,
+          cursor: myLog.cursor,
+          mistakes: myLog.mistakes,
+          accuracyPct: myLog.accuracyPct,
+          offsetsMs: myLog.offsetsMs,
+          keyLog: session.completedRounds?.[idx]?.keyLog ?? [],
+        };
+      }),
+    };
     advanceCupAfterUserMatch(state, dayState, updatedMatch);
     savePersistedState(state);
     activeCupSessions.delete(body.matchId);
@@ -2715,7 +2864,7 @@ export const localStore = {
       finishResponse: {
         cup: cupView,
         match: updatedMatch,
-        playedFirst: true,
+        playedFirst: false,
         seriesWon: matchWon,
         isChampion: cupView.champion?.userId === state.profile.userId,
         botTookCup: Boolean(cupView.champion?.isBot),
@@ -2751,15 +2900,21 @@ export const localStore = {
     return {
       cup,
       match,
-      playedFirst: true,
+      playedFirst: false,
       seriesWon: match.winnerUserId === state.profile.userId,
       isChampion: cup.champion?.userId === state.profile.userId,
       botTookCup: Boolean(cup.champion?.isBot),
     };
   },
 
-  async abandonCupMatch(): Promise<{ ok: boolean }> {
-    if (pendingCupMatchId) {
+  async abandonCupMatch(matchId?: string): Promise<{ ok: boolean }> {
+    const target = matchId ?? pendingCupMatchId;
+    if (target) {
+      activeCupSessions.delete(target);
+      if (pendingCupMatchId === target) {
+        pendingCupMatchId = null;
+      }
+    } else if (pendingCupMatchId) {
       activeCupSessions.delete(pendingCupMatchId);
       pendingCupMatchId = null;
     }
@@ -4721,6 +4876,63 @@ export const localStore = {
 
     state.recordedMatchIds = [match.matchId, ...recorded].slice(0, 60);
     savePersistedState(state);
+  },
+
+  recordRemoteCupOutcome(params: {
+    dayKey: string;
+    matchId: string;
+    roundLabel: string;
+    seriesWon: boolean;
+    isChampion: boolean;
+    opponentName: string;
+    bestSplitMs: number | null;
+    cup?: CupTournamentView | undefined;
+  }): void {
+    const state = loadPersistedState();
+    const recorded = [...(state.recordedMatchIds ?? [])];
+    const matchKey = `cup_match_${params.matchId}`;
+    if (!recorded.includes(matchKey)) {
+      recordRecentMatch(state.profile, {
+        id: params.matchId,
+        mode: 'Daily Cup',
+        ruleName: params.roundLabel,
+        result: params.seriesWon ? 'win' : 'loss',
+        timeMs: params.bestSplitMs,
+        opponent: params.opponentName,
+        dayKey: params.dayKey,
+        atMs: Date.now(),
+      });
+      if (params.seriesWon) {
+        recordLocalHumanWin(state, params.dayKey);
+      }
+      recorded.unshift(matchKey);
+    }
+
+    const champKey = `cup_champ_${params.dayKey}`;
+    if (params.isChampion && !recorded.includes(champKey)) {
+      state.profile.cupWins = (state.profile.cupWins ?? 0) + 1;
+      state.profile.cupChampUntil = Date.now() + 24 * 60 * 60 * 1000;
+      recorded.unshift(champKey);
+    }
+
+    const podiumKey = `cup_podium_${params.dayKey}`;
+    if (!recorded.includes(podiumKey) && params.cup) {
+      const outcome = getViewerCupCeremonyOutcome(params.cup, state.profile.userId);
+      if (
+        outcome &&
+        (outcome.kind === 'winner' || outcome.kind === 'runner-up' || outcome.kind === 'third')
+      ) {
+        state.profile.cupPodiums = (state.profile.cupPodiums ?? 0) + 1;
+        recorded.unshift(podiumKey);
+      }
+    }
+
+    state.recordedMatchIds = recorded.slice(0, 60);
+    savePersistedState(state);
+  },
+
+  getCupSummaryFromView(cup: CupTournamentView): CupSummary {
+    return toCupSummary(cup);
   },
 
   getLocalProfileSnapshot(): PlayerProfile {

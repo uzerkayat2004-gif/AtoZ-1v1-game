@@ -2750,6 +2750,12 @@ export function App() {
                   .catch(() => openChallengesHub());
                 return;
               }
+              if (screen.session.kind === 'cup-match') {
+                setHomeTab('cup');
+                setScreen({ kind: 'home' });
+                void refreshInit();
+                return;
+              }
               if (screen.session.kind === 'solo' && activeBeatChallenge) {
                 setPendingBeatChallenge(activeBeatChallenge);
                 setActiveBeatChallenge(null);
@@ -2872,8 +2878,13 @@ export function App() {
                       setScreen({ kind: 'home' });
                     }
                   } else if (screen.payload.kind === 'cup') {
-                    setHomeTab('cup');
-                    setScreen({ kind: 'home' });
+                    const nextCupMatch = screen.payload.response.cup.viewerActiveMatch;
+                    if (nextCupMatch && nextCupMatch.p1 && nextCupMatch.p2) {
+                      void handlePlayCupMatch(nextCupMatch);
+                    } else {
+                      setHomeTab('cup');
+                      setScreen({ kind: 'home' });
+                    }
                   } else if (screen.payload.kind === 'twist') {
                     void launchTwistRace();
                   } else if (screen.payload.kind === 'troll') {
@@ -3087,6 +3098,8 @@ export function App() {
             outcome={cupCeremony?.outcome ?? null}
             profile={init.profile}
             audioProfile={audioProfile}
+            theme={theme}
+            postNumber={init.postNumber}
             todayPostUrl={init.todayPostUrl}
             onClose={() => setCupCeremony(null)}
             onHome={goHomeScreen}

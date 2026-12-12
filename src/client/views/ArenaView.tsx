@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   AlertCircle,
   ArrowLeft,
+  Bot,
   Check,
   Flame,
+  Ghost,
   Home,
   Loader2,
   Moon,
@@ -11,6 +13,7 @@ import {
   RotateCcw,
   SkipForward,
   Sun,
+  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -701,6 +704,11 @@ function ArenaRoundRunner({
   const lastBreakSyncAtRef = useRef(0);
   const watchdogForceFiredRef = useRef<number | null>(null);
   const breakRoundSoundPlayedRef = useRef(false);
+  const cupSessionGoneRef = useRef(false);
+  const cupActiveMatchId = activeCup?.match.matchId ?? null;
+  useEffect(() => {
+    cupSessionGoneRef.current = false;
+  }, [cupActiveMatchId]);
 
   const enterCountdownIfNeeded = useCallback((seq: string[]) => {
     if (typingRef.current.phase === 'countdown' || typingRef.current.phase === 'racing') {
@@ -2035,15 +2043,22 @@ function ArenaRoundRunner({
   // Poll Cup / Bot Dojo break state frequently so delayed bot Ready and break expiry advance immediately
   useEffect(() => {
     if (session.kind === 'cup-match' && activeCup) {
-      if (activeCup.sessionStatus !== 'round-break' && activeCup.sessionStatus !== 'countdown') {
+      if (
+        (activeCup.sessionStatus !== 'round-break' && activeCup.sessionStatus !== 'countdown') ||
+        submittedRef.current ||
+        cupSessionGoneRef.current
+      ) {
         return;
       }
       let active = true;
       const timer = window.setInterval(() => {
+        if (!active || submittedRef.current || cupSessionGoneRef.current || typingRef.current.phase !== 'ready') {
+          return;
+        }
         void apiClient
           .getCupMatchState(activeCup.match.matchId, activeCup.cupDayKey)
           .then((res) => {
-            if (!active) return;
+            if (!active || submittedRef.current) return;
             setCupSessionState(res.session);
             if (
               res.session.sessionStatus === 'countdown' ||
@@ -2052,7 +2067,12 @@ function ArenaRoundRunner({
               enterCountdownIfNeeded(cupRoundSpec?.sequence ?? typingRef.current.sequence);
             }
           })
-          .catch(() => undefined);
+          .catch((err) => {
+            if (err instanceof Error && /not found|finished/i.test(err.message)) {
+              cupSessionGoneRef.current = true;
+              active = false;
+            }
+          });
       }, 350);
       return () => {
         active = false;
@@ -2234,11 +2254,17 @@ function ArenaRoundRunner({
               roundStartAt: getServerNowMs() + LIVE_MATCH_CONFIG.readyCountdownMs,
             });
             enterCountdownIfNeeded(cupRoundSpec?.sequence ?? typingRef.current.sequence);
-          } else if (nowServer - lastBreakSyncAtRef.current >= 450) {
+          } else if (
+            !submittedRef.current &&
+            !cupSessionGoneRef.current &&
+            typingRef.current.phase === 'ready' &&
+            nowServer - lastBreakSyncAtRef.current >= 450
+          ) {
             lastBreakSyncAtRef.current = nowServer;
             void apiClient
               .getCupMatchState(activeCup.match.matchId, activeCup.cupDayKey)
               .then((res) => {
+                if (submittedRef.current) return;
                 setCupSessionState(res.session);
                 if (
                   res.session.sessionStatus === 'countdown' ||
@@ -2247,7 +2273,11 @@ function ArenaRoundRunner({
                   enterCountdownIfNeeded(cupRoundSpec?.sequence ?? typingRef.current.sequence);
                 }
               })
-              .catch(() => undefined);
+              .catch((err) => {
+                if (err instanceof Error && /not found|finished/i.test(err.message)) {
+                  cupSessionGoneRef.current = true;
+                }
+              });
           }
         }
       } else if (session.kind === 'bot-dojo') {
@@ -3163,6 +3193,10 @@ function ArenaRoundRunner({
         } else if (session.kind === 'custom-challenge' && session.customSession.hostGhost?.offsetsMs) {
           targetOffsets = session.customSession.hostGhost.offsetsMs;
           targetLabel = 'vs Host';
+        } else if (session.kind === 'cup-match' && cupRoundSpec?.ghost?.offsetsMs?.length) {
+          targetOffsets = cupRoundSpec.ghost.offsetsMs;
+          targetLabel =
+            activeCup?.opponentSource === 'human-ghost' ? 'vs Contender' : 'vs Bot Ghost';
         }
         const ghostTarget = targetOffsets?.[hitIdx];
         if (ghostTarget !== undefined) {
@@ -3213,6 +3247,7 @@ function ArenaRoundRunner({
       }
     },
     [
+      activeCup?.opponentSource,
       audioProfile,
       cupRoundSpec,
       dojoBotSchedule,
@@ -3460,7 +3495,7 @@ function ArenaRoundRunner({
       activeCup.sessionStatus !== 'finished'
     ) {
       try {
-        await apiClient.abandonCupMatch();
+        await apiClient.abandonCupMatch(activeCup.match.matchId, activeCup.cupDayKey);
       } catch {
         // Ignore network errors while exiting
       }
@@ -3533,7 +3568,9 @@ function ArenaRoundRunner({
               userId: session.cupSession.opponent.userId,
               username: session.cupSession.againstPacer
                 ? `Pacer (${session.cupSession.opponent.username})`
-                : session.cupSession.opponent.username,
+                : session.cupSession.opponentSource === 'human-ghost'
+                  ? `${session.cupSession.opponent.username} (Ghost)`
+                  : session.cupSession.opponent.username,
               avatarUrl: session.cupSession.againstPacer
                 ? null
                 : session.cupSession.opponent.avatarUrl,
@@ -4036,6 +4073,60 @@ function ArenaRoundRunner({
     );
   };
 
+  const renderCupReadyCard = (inRuleCard = false) => {
+    if (session.kind !== 'cup-match' || !activeCup) return null;
+    const isHumanGhost = activeCup.opponentSource === 'human-ghost';
+    return (
+      <div
+        className={`${
+          inRuleCard ? 'w-full' : 'mx-auto w-full max-w-xl'
+        } space-y-2 rounded-2xl border border-accent/35 bg-accent/10 px-3.5 py-2.5 text-center`}
+        data-testid="cup-ready-card"
+      >
+        <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-extrabold uppercase tracking-wider text-accent">
+          <span className="inline-flex items-center gap-1">
+            <Trophy className="h-3.5 w-3.5 text-amber-500" />
+            {activeCup.match.roundLabel}
+          </span>
+          <span className="text-ink-3">·</span>
+          <span>Bo{activeCup.seriesFormat}</span>
+          {typeof activeCup.opponentTargetMs === 'number' && activeCup.opponentTargetMs > 0 && (
+            <>
+              <span className="text-ink-3">·</span>
+              <span className="font-mono text-win">
+                Avg Ghost {formatMs(activeCup.opponentTargetMs)}
+              </span>
+            </>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-ink">
+          <span>
+            vs <strong className="font-extrabold">{activeCup.opponent.username}</strong>
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+              isHumanGhost
+                ? 'bg-emerald-500/15 text-win'
+                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+            }`}
+          >
+            {isHumanGhost ? (
+              <>
+                <Ghost className="h-3 w-3" />
+                Live Human Contender Ghost
+              </>
+            ) : (
+              <>
+                <Bot className="h-3 w-3" />
+                Calibrated Cup Bot
+              </>
+            )}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
       className={`dot-matrix flex h-dvh w-full flex-col justify-between overflow-hidden bg-[var(--color-bg)] px-2 py-1.5 sm:px-5 sm:py-4 ${
@@ -4411,6 +4502,8 @@ function ArenaRoundRunner({
 
             {renderTrollReadyCard(false)}
 
+            {renderCupReadyCard(true)}
+
             {isReadyCheck && liveMatch && (
               <div className="space-y-2 rounded-2xl border border-black/8 bg-black/[0.02] p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
                 <div className="flex items-center justify-between text-[11px] font-bold text-ink-3">
@@ -4576,6 +4669,7 @@ function ArenaRoundRunner({
               </div>
             )}
             {renderTrollReadyCard(true)}
+            {renderCupReadyCard(false)}
             {session.kind === 'custom-challenge' && (
               <div
                 className="w-full max-w-xl space-y-1.5 rounded-2xl border border-accent/35 bg-accent/10 px-3.5 py-2.5"

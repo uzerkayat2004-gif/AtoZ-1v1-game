@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Bot,
@@ -78,6 +79,17 @@ function CupWatchPlayer({
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [elapsedMs, setElapsedMs] = useState(0);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const lastTickRef = useRef<number | null>(null);
   const cueStageRef = useRef<Record<string, boolean>>({});
@@ -232,14 +244,17 @@ function CupWatchPlayer({
     }
   };
 
-  return (
+  const modalNode = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label={`Watch ${match.roundLabel}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="glass-bezel w-full max-w-2xl">
+      <div className="glass-bezel max-h-[92dvh] w-full max-w-2xl overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber dot-matrix space-y-4 p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
@@ -283,15 +298,6 @@ function CupWatchPlayer({
                 {p1.username} vs {p2.username}
               </h2>
             </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn btn-ghost btn-sm px-2"
-              aria-label="Close Watch"
-            >
-              <X className="h-4 w-4" />
-            </button>
           </div>
 
           <div className="subtile flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
@@ -327,10 +333,20 @@ function CupWatchPlayer({
                       <span className="rounded-md bg-black/6 px-1.5 py-0.5 text-[11px] text-ink-2 dark:bg-white/8">
                         on {char}
                       </span>
-                      <span className={lane.done ? 'text-win' : 'text-ink'}>
+                      <span
+                        className={
+                          lane.done
+                            ? 'text-win'
+                            : !lane.log.completed && elapsedMs >= roundDurationMs - 250
+                              ? 'text-danger'
+                              : 'text-ink'
+                        }
+                      >
                         {lane.done && lane.log.timeMs !== null
                           ? formatMs(lane.log.timeMs)
-                          : `${lane.cursor}/${seqLen}`}
+                          : !lane.log.completed && elapsedMs >= roundDurationMs - 250
+                            ? `DNF · ${lane.cursor}/${seqLen}`
+                            : `${lane.cursor}/${seqLen}`}
                       </span>
                     </div>
                   </div>
@@ -406,6 +422,8 @@ function CupWatchPlayer({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }
 
 export function CupWatchModal({ open, match, champion, onClose }: CupWatchModalProps) {

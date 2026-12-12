@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeMultiplayerBaseUrl } from '../src/client/engine/remoteMultiplayer';
+import {
+  normalizeMultiplayerBaseUrl,
+  resolveMultiplayerServerUrl,
+} from '../src/client/engine/remoteMultiplayer';
 
 describe('normalizeMultiplayerBaseUrl', () => {
   it('normalizes wss:// and ws:// URLs to https:// and http:// for HTTP calls', () => {
@@ -21,5 +24,48 @@ describe('normalizeMultiplayerBaseUrl', () => {
     expect(normalizeMultiplayerBaseUrl('   ')).toBe('');
     expect(normalizeMultiplayerBaseUrl('ftp://example.com')).toBe('');
     expect(normalizeMultiplayerBaseUrl('atoz-1v1-multiplayer.workers.dev')).toBe('');
+  });
+});
+
+describe('resolveMultiplayerServerUrl', () => {
+  it('prefers explicit normalized VITE_MULTIPLAYER_URL over origin', () => {
+    expect(
+      resolveMultiplayerServerUrl({
+        rawEnvUrl: 'wss://atoz-1v1-multiplayer.streamlaughs.workers.dev/',
+        isProd: true,
+        isVitest: false,
+        locationOrigin: 'https://atoz-1v1.streamlaughs.workers.dev',
+      })
+    ).toBe('https://atoz-1v1-multiplayer.streamlaughs.workers.dev');
+  });
+
+  it('falls back to same-origin location in non-Vitest production builds when env URL is empty', () => {
+    expect(
+      resolveMultiplayerServerUrl({
+        rawEnvUrl: '',
+        isProd: true,
+        isVitest: false,
+        locationOrigin: 'https://atoz-1v1.streamlaughs.workers.dev/',
+      })
+    ).toBe('https://atoz-1v1.streamlaughs.workers.dev');
+  });
+
+  it('stays empty in Vitest or non-prod dev builds when env URL is unset', () => {
+    expect(
+      resolveMultiplayerServerUrl({
+        rawEnvUrl: '',
+        isProd: true,
+        isVitest: true,
+        locationOrigin: 'https://atoz-1v1.streamlaughs.workers.dev',
+      })
+    ).toBe('');
+    expect(
+      resolveMultiplayerServerUrl({
+        rawEnvUrl: '',
+        isProd: false,
+        isVitest: false,
+        locationOrigin: 'http://localhost:5173',
+      })
+    ).toBe('');
   });
 });

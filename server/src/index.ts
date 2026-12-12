@@ -1,3 +1,4 @@
+import { getUtcDayKey } from '../../src/shared/calendar';
 import { APP_VERSION, FRIEND_ROOM_CONFIG } from '../../src/shared/config';
 import {
   generateChallengeJoinCode,
@@ -5,7 +6,7 @@ import {
   normalizeChallengeJoinCode,
 } from '../../src/shared/shareLinks';
 import { sanitizeFriendTauntConfig } from '../../src/shared/taunts';
-import type { FriendRoomCreateRequest, QueueType } from '../../src/shared/types';
+import type { CupTournamentView, FriendRoomCreateRequest, QueueType } from '../../src/shared/types';
 import {
   fetchGlobalBoards,
   fetchLivePulseAndWeeklyLeagueD1,
@@ -21,6 +22,7 @@ import {
   type PlayerSyncPayload,
   type ScoreSubmitPayload,
 } from './d1Store';
+import { CupDO } from './CupDO';
 import { MatchDO } from './MatchDO';
 import { MatchmakerDO } from './MatchmakerDO';
 import { RoomDO } from './RoomDO';
@@ -37,7 +39,18 @@ import {
 } from './security';
 import type { Env, RoomInitPayload } from './types';
 
-export { MatchDO, MatchmakerDO, RoomDO };
+export { CupDO, MatchDO, MatchmakerDO, RoomDO };
+
+function sanitizeDayKey(raw: string | null | undefined): string {
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : getUtcDayKey();
+}
+
+function getPreviousDayKey(dayKey: string): string {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  if (!y || !m || !d) return getUtcDayKey(Date.now() - 86_400_000);
+  return new Date(Date.UTC(y, m - 1, d) - 86_400_000).toISOString().slice(0, 10);
+}
 
 function sanitizeRoomCode(raw: string): string | null {
   const clean = normalizeChallengeJoinCode(raw);
@@ -532,6 +545,156 @@ export default {
           },
           body: bodyText || '{}',
         });
+        return forwardJson(doRes, request, env);
+      }
+    }
+
+    // Daily Cup routes (/api/cup/*) backed by SQLite Durable Object per dayKey
+    if (url.pathname.startsWith('/api/cup/')) {
+      const authToken = extractBearerToken(request);
+      const claims = authToken ? await verifyPlayerToken(authToken, env) : null;
+      const verifiedUserId = claims?.userId ?? null;
+
+      const attachYesterdayChamp = async (
+        dk: string,
+        cup: CupTournamentView | undefined
+      ): Promise<void> => {
+        if (!cup || cup.yesterdayChampion) return;
+        try {
+          const yKey = getPreviousDayKey(dk);
+          const yStub = env.CUP.get(env.CUP.idFromName(yKey));
+          const yRes = await yStub.fetch(`http://do/summary?dayKey=${encodeURIComponent(yKey)}`);
+          if (yRes.ok) {
+            const yBody = (await yRes.json()) as {
+              champion?: CupTournamentView['yesterdayChampion'];
+            };
+            if (yBody?.champion) {
+              cup.yesterdayChampion = yBody.champion;
+            }
+          }
+        } catch {
+          // Optional yesterday lookup
+        }
+      };
+
+      if (url.pathname === '/api/cup/state' && request.method === 'GET') {
+        const dk = sanitizeDayKey(url.searchParams.get('dayKey'));
+        const stub = env.CUP.get(env.CUP.idFromName(dk));
+        const headers: Record<string, string> = {};
+        if (verifiedUserId) headers['X-Verified-User'] = verifiedUserId;
+        const doRes = await stub.fetch(`http://do/state?dayKey=${encodeURIComponent(dk)}`, {
+          headers,
+        });
+        const data = (await doRes.json().catch(() => null)) as {
+          cup?: CupTournamentView;
+          serverNow?: number;
+          error?: string;
+        } | null;
+        if (doRes.ok && data?.cup) {
+          await attachYesterdayChamp(dk, data.cup);
+        }
+        return jsonResponse(data ?? { error: 'Cup unavailable.' }, doRes.status, request, env);
+      }
+
+      if (!verifiedUserId) {
+        return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+      }
+
+      if (url.pathname === '/api/cup/join' && request.method === 'POST') {
+        const parsed = await readBoundedJson<{ dayKey?: string; player?: unknown }>(request, 4096);
+        if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
+        const dk = sanitizeDayKey(parsed.data.dayKey);
+        const claim = sanitizePlayerClaim(parsed.data.player);
+        if (!claim || claim.userId !== verifiedUserId) {
+          return jsonResponse({ error: 'Player claim does not match token.' }, 403, request, env);
+        }
+        const stub = env.CUP.get(env.CUP.idFromName(dk));
+        const doRes = await stub.fetch(`http://do/join?dayKey=${encodeURIComponent(dk)}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Verified-User': verifiedUserId,
+          },
+          body: JSON.stringify({ player: claim }),
+        });
+        const data = (await doRes.json().catch(() => null)) as {
+          cup?: CupTournamentView;
+          serverNow?: number;
+          error?: string;
+        } | null;
+        if (doRes.ok && data?.cup) {
+          await attachYesterdayChamp(dk, data.cup);
+        }
+        return jsonResponse(data ?? { error: 'Cup unavailable.' }, doRes.status, request, env);
+      }
+
+      if (url.pathname === '/api/cup/match/start' && request.method === 'POST') {
+        const parsed = await readBoundedJson<{ dayKey?: string; matchId?: string }>(request, 1024);
+        if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
+        const dk = sanitizeDayKey(parsed.data.dayKey);
+        const stub = env.CUP.get(env.CUP.idFromName(dk));
+        const doRes = await stub.fetch(`http://do/match/start?dayKey=${encodeURIComponent(dk)}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Verified-User': verifiedUserId,
+          },
+          body: JSON.stringify({ matchId: parsed.data.matchId }),
+        });
+        return forwardJson(doRes, request, env);
+      }
+
+      if (url.pathname === '/api/cup/match/state' && request.method === 'GET') {
+        const dk = sanitizeDayKey(url.searchParams.get('dayKey'));
+        const matchId = url.searchParams.get('matchId') ?? '';
+        const stub = env.CUP.get(env.CUP.idFromName(dk));
+        const doRes = await stub.fetch(
+          `http://do/match/state?dayKey=${encodeURIComponent(dk)}&matchId=${encodeURIComponent(matchId)}`,
+          { headers: { 'X-Verified-User': verifiedUserId } }
+        );
+        return forwardJson(doRes, request, env);
+      }
+
+      if (
+        (url.pathname === '/api/cup/match/ready' ||
+          url.pathname === '/api/cup/match/start-round' ||
+          url.pathname === '/api/cup/match/finish-round' ||
+          url.pathname === '/api/cup/match/abandon') &&
+        request.method === 'POST'
+      ) {
+        const parsed = await readBoundedJson<Record<string, unknown>>(request, 32768);
+        if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
+        const dk = sanitizeDayKey(parsed.data.dayKey as string | undefined);
+        const subAction = url.pathname.replace('/api/cup', '');
+        const stub = env.CUP.get(env.CUP.idFromName(dk));
+        const doRes = await stub.fetch(`http://do${subAction}?dayKey=${encodeURIComponent(dk)}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Verified-User': verifiedUserId,
+          },
+          body: JSON.stringify(parsed.data),
+        });
+        if (url.pathname === '/api/cup/match/finish-round' && doRes.ok) {
+          const data = (await doRes.json().catch(() => null)) as {
+            finishResponse?: { cup?: CupTournamentView };
+          } | null;
+          if (data?.finishResponse?.cup) {
+            await attachYesterdayChamp(dk, data.finishResponse.cup);
+          }
+          return jsonResponse(data ?? { error: 'Cup unavailable.' }, doRes.status, request, env);
+        }
+        return forwardJson(doRes, request, env);
+      }
+
+      if (url.pathname === '/api/cup/watch' && request.method === 'GET') {
+        const dk = sanitizeDayKey(url.searchParams.get('dayKey'));
+        const matchId = url.searchParams.get('matchId') ?? '';
+        const stub = env.CUP.get(env.CUP.idFromName(dk));
+        const doRes = await stub.fetch(
+          `http://do/watch?dayKey=${encodeURIComponent(dk)}&matchId=${encodeURIComponent(matchId)}`,
+          { headers: { 'X-Verified-User': verifiedUserId } }
+        );
         return forwardJson(doRes, request, env);
       }
     }

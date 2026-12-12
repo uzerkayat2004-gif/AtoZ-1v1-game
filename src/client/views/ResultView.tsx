@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -50,6 +51,7 @@ import type {
   TwistStartResponse,
 } from '../../shared/types';
 import { buildFriendRoomSharePayload } from '../../shared/shareLinks';
+import { isCupMatchPlayableNow } from '../../shared/cup';
 import type {
   CustomChallengeFinishPayload,
   CustomChallengeStartPayload,
@@ -219,25 +221,31 @@ function ResultPlayBox({
       </div>
       {topSlot}
       {onPlayAgain && (
-        <div className={onSecondaryAction ? 'grid grid-cols-2 gap-2' : 'flex flex-col gap-2'}>
+        <div
+          className={
+            onSecondaryAction && playLabel.length <= 12
+              ? 'grid grid-cols-2 gap-2'
+              : 'flex flex-col gap-2'
+          }
+        >
           <button
             type="button"
             onClick={onPlayAgain}
-            className="btn btn-primary"
+            className="btn btn-primary min-w-0"
             data-testid="result-play-again-btn"
           >
-            {playIcon ?? <RotateCcw className="h-4 w-4" />}
-            {playLabel}
+            {playIcon ?? <RotateCcw className="h-4 w-4 shrink-0" />}
+            <span className="truncate">{playLabel}</span>
           </button>
           {onSecondaryAction && (
             <button
               type="button"
               onClick={onSecondaryAction}
-              className="btn btn-secondary"
+              className="btn btn-secondary min-w-0"
               data-testid="result-boards-btn"
             >
-              <Trophy className="h-4 w-4" />
-              {secondaryLabel}
+              <Trophy className="h-4 w-4 shrink-0" />
+              <span className="truncate">{secondaryLabel}</span>
             </button>
           )}
         </div>
@@ -293,11 +301,10 @@ function ChasingRankBanner({
       <span className="flex min-w-0 items-center gap-2">
         <Target className="h-4 w-4 shrink-0 text-accent" />
         <span className="truncate">
-          Only <strong className="font-mono text-accent">{gapSec}s</strong> behind{' '}
+          <strong className="font-mono text-accent">{gapSec}s</strong> behind{' '}
           <strong className="text-ink">
             #{ahead.rank} {ahead.username}
-          </strong>{' '}
-          — beat them?
+          </strong>
         </span>
       </span>
       <span className="shrink-0 font-mono text-[11px] font-extrabold text-accent">Retry →</span>
@@ -1336,6 +1343,8 @@ export function ResultView({
     const handleShareCupCard = async () => {
       await runShareCardAction(buildCupRichCardParams());
     };
+    const nextCupMatch = response.cup.viewerActiveMatch;
+    const hasNextCupMatch = isCupMatchPlayableNow(nextCupMatch, viewer.userId);
 
     return (
       <div className="mx-auto flex min-h-dvh w-full max-w-md items-center justify-center p-3 sm:p-5">
@@ -1344,30 +1353,41 @@ export function ResultView({
             <div className="space-y-1">
               <div
                 className={`inline-flex items-center gap-1.5 font-mono text-xs font-extrabold uppercase tracking-wider ${
-                  response.botTookCup
-                    ? 'text-danger'
-                    : response.isChampion
-                      ? 'text-amber-500'
-                      : response.seriesWon === false
-                        ? 'text-danger'
-                        : 'text-win'
+                  response.isChampion
+                    ? 'text-amber-500'
+                    : response.seriesWon === false || response.botTookCup
+                      ? 'text-danger'
+                      : 'text-win'
                 }`}
               >
                 {response.isChampion && <Crown className="h-4 w-4 text-amber-500" />}
                 {response.isChampion
                   ? '🏆 Daily Cup Champion!'
-                  : response.botTookCup
-                    ? 'The bots took the Cup today'
-                    : response.playedFirst
-                      ? 'Ghost Set · Waiting on Opponent'
-                      : response.seriesWon
+                  : response.seriesWon === false
+                    ? hasNextCupMatch
+                      ? `Match Lost (${myScore}–${oppScore})`
+                      : cm.roundKind === 'final'
+                        ? `Runner-up · #2 (${myScore}–${oppScore})`
+                        : `Eliminated (${myScore}–${oppScore})`
+                    : response.botTookCup
+                      ? 'The bots took the Cup today'
+                      : response.seriesWon === true
                         ? `Advanced! (${myScore}–${oppScore})`
-                        : `Eliminated (${myScore}–${oppScore})`}
+                        : response.playedFirst
+                          ? 'Ghost Set · Waiting on Opponent'
+                          : `Finished (${myScore}–${oppScore})`}
               </div>
               <h1 className="text-xl font-extrabold text-ink">{cm.roundLabel}</h1>
               {response.isChampion && (
                 <p className="text-xs font-bold text-amber-500">
-                  +1 Cup Win &amp; 🏆 Cup Champ Flair unlocked (24h)
+                  +1 Cup Win &amp; 24h Champion Crown unlocked!
+                </p>
+              )}
+              {response.seriesWon === false && hasNextCupMatch && (
+                <p className="text-xs font-semibold text-ink-2">
+                  {nextCupMatch?.roundKind === 'group-decider'
+                    ? 'Dropped to the Group Decider — win next to reach Playoffs!'
+                    : 'Dropped to the Lower Bracket — still alive in your group!'}
                 </p>
               )}
               {response.botTookCup && (
@@ -1392,7 +1412,36 @@ export function ResultView({
               </div>
             </div>
 
-            <ResultPlayBox onBackHome={onBackHome} />
+            {isCupMatchPlayableNow(response.cup.viewerActiveMatch, viewer.userId) ? (
+              <ResultPlayBox
+                onPlayAgain={onPlayAgain}
+                playLabel={
+                  response.cup.viewerActiveMatch!.roundKind === 'final'
+                    ? 'Play Grand Final'
+                    : response.cup.viewerActiveMatch!.roundKind === 'semis'
+                      ? 'Play Semifinal'
+                      : response.cup.viewerActiveMatch!.roundKind === 'quarters'
+                        ? 'Play Quarterfinal'
+                        : response.cup.viewerActiveMatch!.roundKind === 'group-winners'
+                          ? "Play Winners'"
+                          : response.cup.viewerActiveMatch!.roundKind === 'group-elim'
+                            ? 'Play Elimination'
+                            : response.cup.viewerActiveMatch!.roundKind === 'group-decider'
+                              ? 'Play Decider'
+                              : 'Next Cup Match'
+                }
+                playIcon={<ArrowRight className="h-4 w-4 shrink-0" />}
+                onSecondaryAction={onOpenBoards}
+                secondaryLabel="Boards"
+                onBackHome={onBackHome}
+              />
+            ) : (
+              <ResultPlayBox
+                onSecondaryAction={onOpenBoards}
+                secondaryLabel="Boards"
+                onBackHome={onBackHome}
+              />
+            )}
 
             <ResultShareBox
               spec={cupImageSpec}
@@ -2362,40 +2411,43 @@ export function ResultView({
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md items-center justify-center p-3 sm:p-5">
       {/* Full-screen Tier-Up celebration modal */}
-      {promoModalOpen && eloChange?.promoted && afterInfo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-          <div className="card-glass relative w-full max-w-sm space-y-4 p-6 text-center shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setPromoModalOpen(false)}
-              className="btn btn-ghost btn-sm absolute right-3 top-3 px-2"
-              aria-label="Close"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <div className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-win">
-              <Sparkles className="h-4 w-4" />
-              Rank Promotion!
+      {promoModalOpen && eloChange?.promoted && afterInfo && (() => {
+        const promoNode = (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+            <div className="card-glass relative max-h-[92dvh] w-full max-w-sm space-y-4 overflow-y-auto overflow-x-hidden p-6 text-center shadow-2xl">
+              <button
+                type="button"
+                onClick={() => setPromoModalOpen(false)}
+                className="btn btn-ghost btn-sm absolute right-3 top-3 px-2"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <div className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-win">
+                <Sparkles className="h-4 w-4" />
+                Rank Promotion!
+              </div>
+              <div className="flex justify-center">
+                <TierBadge tier={afterInfo.tier.name} labelOverride={afterInfo.label} size="lg" />
+              </div>
+              <h2 className="text-2xl font-extrabold text-ink">
+                Welcome to {afterInfo.label}!
+              </h2>
+              <p className="text-xs font-semibold text-ink-2">
+                {eloChange.after} Elo · Keep climbing toward the top!
+              </p>
+              <button
+                type="button"
+                onClick={() => setPromoModalOpen(false)}
+                className="btn btn-primary w-full"
+              >
+                Awesome!
+              </button>
             </div>
-            <div className="flex justify-center">
-              <TierBadge tier={afterInfo.tier.name} labelOverride={afterInfo.label} size="lg" />
-            </div>
-            <h2 className="text-2xl font-extrabold text-ink">
-              Welcome to {afterInfo.label}!
-            </h2>
-            <p className="text-xs font-semibold text-ink-2">
-              {eloChange.after} Elo · Keep climbing toward the top!
-            </p>
-            <button
-              type="button"
-              onClick={() => setPromoModalOpen(false)}
-              className="btn btn-primary w-full"
-            >
-              Awesome!
-            </button>
           </div>
-        </div>
-      )}
+        );
+        return typeof document !== 'undefined' ? createPortal(promoNode, document.body) : promoNode;
+      })()}
 
       <div className="glass-bezel w-full">
         <div className="glass-chamber dot-matrix space-y-4 p-5 text-center sm:p-6">

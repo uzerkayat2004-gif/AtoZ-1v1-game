@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronDown,
   ChevronUp,
@@ -206,15 +207,18 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
 
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
-  return (
+  const modalNode = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="How to Play"
       data-testid="how-to-play-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleClose();
+      }}
     >
-      <div className="glass-bezel max-h-[88dvh] w-full max-w-2xl overflow-y-auto">
+      <div className="glass-bezel max-h-[88dvh] w-full max-w-2xl overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber space-y-4 p-4 sm:p-6">
           <div className="flex items-center justify-between gap-3 border-b border-line pb-3">
             <div className="flex items-center gap-2.5">
@@ -493,4 +497,6 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }

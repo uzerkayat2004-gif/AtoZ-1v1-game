@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Award, Check, Crown, Home, Medal, MessageSquare, SkipForward, Trophy, X } from 'lucide-react';
+import { ArrowLeft, Award, Check, Crown, Home, Medal, MessageSquare, SkipForward, Trophy } from 'lucide-react';
 import { showToast } from '../utils/toast';
 import { formatLocalTimeWithZone, getNextUtcResetMs } from '../../shared/calendar';
 import type { CupCeremonyOutcome } from '../../shared/cup';
@@ -18,6 +19,8 @@ type CupCeremonyModalProps = {
   outcome: CupCeremonyOutcome | null;
   profile: PlayerProfile | null;
   audioProfile: AudioProfile;
+  theme?: 'light' | 'dark' | undefined;
+  postNumber?: number | undefined;
   todayPostUrl?: string | null | undefined;
   onClose: () => void;
   onHome?: (() => void) | undefined;
@@ -31,12 +34,26 @@ export function CupCeremonyModal({
   outcome,
   profile,
   audioProfile,
+  theme = 'dark',
+  postNumber = 1,
   todayPostUrl,
   onClose,
   onHome,
 }: CupCeremonyModalProps) {
   const [sharing, setSharing] = useState(false);
   const [sharedDone, setSharedDone] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
   const [fallbackText, setFallbackText] = useState<string | null>(null);
   const playedRef = useRef(false);
 
@@ -100,13 +117,16 @@ export function CupCeremonyModal({
     }
   };
 
-  return (
+  const modalNode = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/75 p-3 sm:p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label={isWinner ? 'Daily Cup Champion Ceremony' : 'Daily Cup Ceremony'}
       data-testid="cup-ceremony-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       {/* Winner Confetti */}
       {isWinner && (
@@ -133,7 +153,7 @@ export function CupCeremonyModal({
         </div>
       )}
 
-      <div className="glass-bezel relative z-10 w-full max-w-md">
+      <div className="glass-bezel relative z-10 max-h-[92dvh] w-full max-w-md overflow-y-auto overflow-x-hidden">
         <div className="glass-chamber dot-matrix space-y-4 p-5 text-center sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
@@ -219,9 +239,13 @@ export function CupCeremonyModal({
 
             {!isWinner && (
               <p className="text-xs font-semibold text-ink-2">
-                {outcome.opponentName
-                  ? `So close against ${outcome.opponentName}. `
-                  : 'So close today. '}
+                {outcome.kind === 'eliminated'
+                  ? outcome.opponentName
+                    ? `Knocked out by ${outcome.opponentName}. `
+                    : 'Eliminated today. '
+                  : outcome.opponentName
+                    ? `So close against ${outcome.opponentName}. `
+                    : 'So close today. '}
                 Come back tomorrow — next Cup starts at <strong>{nextCupLocal}</strong>.
               </p>
             )}
@@ -239,19 +263,23 @@ export function CupCeremonyModal({
                 {sharedDone ? (
                   <>
                     <Check className="h-4 w-4" />
-                    Shared to Pinned Results ✓
+                    Trophy Shared ✓
                   </>
                 ) : (
                   <>
                     <MessageSquare className="h-4 w-4" />
-                    {sharing ? 'Sharing...' : 'Share Trophy to Comments'}
+                    {sharing ? 'Sharing...' : 'Share Trophy Result'}
                   </>
                 )}
               </button>
             )}
 
             <button type="button" onClick={onClose} className="btn btn-secondary w-full">
-              <X className="h-4 w-4" />
+              {isWinner ? (
+                <Trophy className="h-4 w-4 text-amber-500" />
+              ) : (
+                <Check className="h-4 w-4" />
+              )}
               {isWinner ? 'Claim Trophy & Continue' : 'Continue'}
             </button>
           </div>
@@ -294,8 +322,8 @@ export function CupCeremonyModal({
                   timeMs: outcome.finalTimeMs ?? null,
                   streak: profile.streak,
                   cupWinsCount: isWinner ? (profile.cupWins ?? 0) + 1 : profile.cupWins,
-                  postNumber: 1,
-                  theme: 'dark',
+                  postNumber,
+                  theme,
                 },
               }}
             />
@@ -304,7 +332,7 @@ export function CupCeremonyModal({
           {fallbackText && (
             <div className="subtile rounded-xl p-2.5 text-left text-xs">
               <div className="font-bold text-accent">
-                Copied, paste it as a reply under the pinned results comment
+                Copied result summary — ready to paste &amp; share anywhere!
               </div>
               <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] text-ink">
                 {fallbackText}
@@ -315,4 +343,6 @@ export function CupCeremonyModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }

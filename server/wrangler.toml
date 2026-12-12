@@ -22,12 +22,17 @@ bindings = [
   { name = "MATCHMAKER", class_name = "MatchmakerDO" },
   { name = "ROOM", class_name = "RoomDO" },
   { name = "MATCH", class_name = "MatchDO" },
+  { name = "CUP", class_name = "CupDO" },
 ]
 
 # SQLite-backed Durable Objects work on Cloudflare Workers Free tier.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MatchmakerDO", "RoomDO", "MatchDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["CupDO"]
 
 [[d1_databases]]
 binding = "DB"

@@ -289,6 +289,10 @@ export type GhostRun = {
   avatarUrl: string | null;
   totalMs: number;
   offsetsMs: number[];
+  completed?: boolean | undefined;
+  cursor?: number | undefined;
+  mistakes?: number | undefined;
+  accuracyPct?: number | undefined;
   isBot?: boolean | undefined;
   isOwnPb?: boolean | undefined;
 };
@@ -515,6 +519,23 @@ export type CupSummary = {
     | undefined;
 };
 
+export type CupDailyStandingRow = {
+  rank: number;
+  userId: string;
+  username: string;
+  avatarUrl: string | null;
+  countryCode?: string | undefined;
+  rating: number;
+  stageLabel: string;
+  stageRank: number;
+  wins: number;
+  losses: number;
+  bestSplitMs: number | null;
+  isChampion: boolean;
+  isBot: boolean;
+  isCurrentUser?: boolean | undefined;
+};
+
 export type CupTournamentView = {
   dayKey: string;
   serverNow: number;
@@ -537,6 +558,16 @@ export type CupTournamentView = {
   } | null;
   grandFinalReadyToWatch: boolean;
   grandFinalMatchId: string | null;
+  source?: 'server' | 'local' | undefined;
+  humanEntrantCount?: number | undefined;
+  defendingChampion?: {
+    userId: string;
+    username: string;
+    avatarUrl: string | null;
+    countryCode?: string | undefined;
+    bestSplitMs: number | null;
+  } | null | undefined;
+  dailyStandings?: CupDailyStandingRow[] | undefined;
 };
 
 export type CupSessionPhase = 'ready' | 'countdown' | 'racing' | 'round-break' | 'finished';
@@ -544,7 +575,8 @@ export type CupSessionPhase = 'ready' | 'countdown' | 'racing' | 'round-break' |
 export type CupRoundResultSummary = {
   roundNumber: number;
   playerTimeMs: number | null;
-  ghostTimeMs: number;
+  ghostTimeMs: number | null;
+  ghostCompleted?: boolean | undefined;
   won: boolean;
   playerAccuracyPct: number;
   playerCursor?: number | undefined;
@@ -557,6 +589,8 @@ export type CupStartMatchResponse = {
   role: 'p1' | 'p2';
   opponent: CupParticipant;
   againstPacer: boolean;
+  opponentSource?: 'human-ghost' | 'bot-ghost' | 'pacer' | undefined;
+  opponentTargetMs?: number | undefined;
   roundsData: Array<{
     roundNumber: number;
     sequence: string[];
