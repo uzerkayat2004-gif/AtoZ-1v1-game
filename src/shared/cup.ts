@@ -61,6 +61,8 @@ const CUP_BOT_SUFFIXES = [
   'Pixel',
 ] as const;
 
+export const MAX_CUP_BRACKET_HUMANS = 32;
+
 export function determineCupGroupCount(humanCount: number): 2 | 4 | 8 {
   if (humanCount <= 8) return 2;
   if (humanCount <= 16) return 4;
@@ -73,9 +75,12 @@ export function determineCupBracketSize(groupCount: number): CupBracketSize {
   return 16;
 }
 
-export const DEFAULT_INITIAL_CUP_BRACKET_SIZE: CupBracketSize = determineCupBracketSize(
-  determineCupGroupCount(1)
-);
+export function computeCupBracketSizeForField(humanCount: number): CupBracketSize {
+  const clamped = Math.min(MAX_CUP_BRACKET_HUMANS, Math.max(1, Math.floor(humanCount)));
+  return determineCupBracketSize(determineCupGroupCount(clamped));
+}
+
+export const DEFAULT_INITIAL_CUP_BRACKET_SIZE: CupBracketSize = computeCupBracketSizeForField(1);
 
 export function getCupWinsNeeded(seriesFormat: 3 | 5): number {
   return seriesFormat === 5 ? 3 : 2;
@@ -698,7 +703,12 @@ export function buildInitialCupGroups(params: {
   const windows = getCupWindowSchedule(dayKey, bracketSize);
   const groupWindow = windows.find((w) => w.phase === 'groups')!;
 
-  const shuffledHumans = [...params.humans];
+  const maxHumans = groupCount * 4;
+  const candidateHumans =
+    params.humans.length > maxHumans
+      ? [params.humans[0]!, ...params.humans.slice(1, maxHumans)]
+      : [...params.humans];
+  const shuffledHumans = candidateHumans;
   const rng = mulberry32(hash32(`${dayKey}:cup-draw:${shuffledHumans.length}`));
   for (let i = shuffledHumans.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));

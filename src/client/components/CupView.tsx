@@ -423,6 +423,7 @@ export function CupView({
   const [mobileRoundIdx, setMobileRoundIdx] = useState(0);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [showFullBracket, setShowFullBracket] = useState(false);
+  const [showAllStandings, setShowAllStandings] = useState(false);
   const [reminderState, setReminderState] = useState(() => readStoredDesktopCupReminder(nowMs));
   const [remindBusy, setRemindBusy] = useState(false);
   const remindedNext = reminderState.reminded;
@@ -679,9 +680,11 @@ export function CupView({
       label: '3. Playoffs',
       detail: viewerElimInPlayoffs
         ? 'Eliminated'
-        : cup.bracketSize >= 8
-          ? 'QF / SF Bo3'
-          : 'Semis Bo3',
+        : cup.bracketSize === 16
+          ? 'R16–SF Bo3'
+          : cup.bracketSize >= 8
+            ? 'QF / SF Bo3'
+            : 'Semis Bo3',
       done: Boolean(viewerInFinal || viewerWonCup),
       eliminated: viewerElimInPlayoffs,
       isCurrent:
@@ -848,7 +851,9 @@ export function CupView({
                     : `${humanEntrantsTotal} contenders competing today`}
               </div>
               <p className="max-w-md text-xs font-medium leading-relaxed text-ink-2">
-                Enter {(cup.groups?.length || 2) === 2 ? 'an 8-player' : `a ${(cup.groups?.length || 2) * 4}-player`} GSL bracket with{' '}
+                Enter a{' '}
+                {cup.groups.length > 0 ? cup.groups.length * 4 : cup.bracketSize * 2}-player GSL
+                bracket (auto-scales 8 → 16 → 32 slots as contenders join · no player cap) with{' '}
                 <span className="whitespace-nowrap">single-elimination</span> playoffs anytime today.
                 Race real contenders&apos; keystroke Ghosts + calibrated bots with zero round locks.
               </p>
@@ -1051,44 +1056,74 @@ export function CupView({
               </span>
             </div>
             <div className="space-y-1.5">
-              {standingsRows.slice(0, 10).map((row) => (
-                <div
-                  key={row.userId}
-                  className={`subtile flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${
-                    row.isCurrentUser ? 'border border-accent bg-accent/10' : ''
-                  }`}
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="w-5 shrink-0 font-mono text-[11px] font-extrabold text-amber-600 dark:text-amber-300">
-                      #{row.rank}
-                    </span>
-                    <CountryFlag code={row.countryCode} size="inline" />
-                    <span className="min-w-0 truncate whitespace-nowrap font-bold text-ink">
-                      {row.username}
-                    </span>
-                    {row.isChampion && (
-                      <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-amber-600 dark:text-amber-300">
-                        CHAMP
-                      </span>
-                    )}
-                    {row.isCurrentUser && (
-                      <span className="shrink-0 rounded bg-accent/15 px-1 py-0.5 font-mono text-[9px] font-extrabold text-accent">
-                        YOU
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-bold sm:gap-2.5">
-                    <span className="text-ink-2">{row.stageLabel}</span>
-                    <span className="hidden text-ink-3 sm:inline">
-                      {row.wins}–{row.losses}
-                    </span>
-                    <span className="min-w-[44px] text-right font-extrabold text-ink">
-                      {row.bestSplitMs !== null ? formatMs(row.bestSplitMs) : '—'}
-                    </span>
-                  </div>
-                </div>
-              ))}
+              {(() => {
+                const limit = showAllStandings ? 50 : 10;
+                const topSlice = standingsRows.slice(0, limit);
+                const viewerRowOutside =
+                  !topSlice.some((r) => r.isCurrentUser)
+                    ? standingsRows.find((r) => r.isCurrentUser) ?? null
+                    : null;
+                const visibleRows = viewerRowOutside ? [...topSlice, viewerRowOutside] : topSlice;
+                return visibleRows.map((row, idx) => {
+                  const isPinnedSelf = Boolean(viewerRowOutside && idx === visibleRows.length - 1);
+                  return (
+                    <div key={row.userId}>
+                      {isPinnedSelf && (
+                        <div className="py-0.5 text-center font-mono text-[10px] font-bold text-ink-3">
+                          ··· your position out of {humanEntrantsTotal} contenders ···
+                        </div>
+                      )}
+                      <div
+                        className={`subtile flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${
+                          row.isCurrentUser ? 'border border-accent bg-accent/10' : ''
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="min-w-6 shrink-0 font-mono text-[11px] font-extrabold text-amber-600 dark:text-amber-300">
+                            #{row.rank}
+                          </span>
+                          <CountryFlag code={row.countryCode} size="inline" />
+                          <span className="min-w-0 truncate whitespace-nowrap font-bold text-ink">
+                            {row.username}
+                          </span>
+                          {row.isChampion && (
+                            <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-amber-600 dark:text-amber-300">
+                              CHAMP
+                            </span>
+                          )}
+                          {row.isCurrentUser && (
+                            <span className="shrink-0 rounded bg-accent/15 px-1 py-0.5 font-mono text-[9px] font-extrabold text-accent">
+                              YOU
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-bold sm:gap-2.5">
+                          <span className="text-ink-2">{row.stageLabel}</span>
+                          <span className="hidden text-ink-3 sm:inline">
+                            {row.wins}–{row.losses}
+                          </span>
+                          <span className="min-w-[44px] text-right font-extrabold text-ink">
+                            {row.bestSplitMs !== null ? formatMs(row.bestSplitMs) : '—'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
             </div>
+            {standingsRows.length > 10 && (
+              <button
+                type="button"
+                onClick={() => setShowAllStandings((v) => !v)}
+                className="btn btn-secondary btn-sm w-full"
+                data-testid="cup-standings-expand-btn"
+              >
+                {showAllStandings
+                  ? 'Show Top 10'
+                  : `Show Top ${Math.min(50, standingsRows.length)} (${humanEntrantsTotal} total)`}
+              </button>
+            )}
           </div>
         )}
 
@@ -1188,7 +1223,11 @@ export function CupView({
               </h2>
 
                 <div className="hidden overflow-x-auto pb-2 sm:block" data-testid="cup-desktop-bracket">
-                  <div className="flex min-w-[680px] items-stretch gap-6">
+                  <div
+                    className={`flex items-stretch ${
+                      playoffColumns.length >= 4 ? 'min-w-[880px] gap-5' : 'min-w-[680px] gap-6'
+                    }`}
+                  >
                     {playoffColumns.map((col, colIdx) => {
                       const hasNext = colIdx < playoffColumns.length - 1;
                       return (

@@ -1478,12 +1478,10 @@ export function HomeView({
                             {cupPlayableMatch
                               ? `Up next: ${cupPlayableMatch.roundLabel} (Bo${cupPlayableMatch.seriesFormat})`
                               : cupSummary.joined
-                                ? `Entered · ${cup?.humanEntrantCount ?? cupSummary.entrantCount} players`
+                                ? `Entered · ${cup?.humanEntrantCount ?? cupSummary.entrantCount} ${(cup?.humanEntrantCount ?? cupSummary.entrantCount) === 1 ? 'player' : 'players'}`
                                 : (cup?.humanEntrantCount ?? 0) > 0
-                                  ? `${cup?.humanEntrantCount} contenders today`
-                                  : (cup?.groups?.length ?? 2) === 2
-                                    ? 'Open all day · 8-player GSL bracket'
-                                    : `Open all day · ${(cup?.groups?.length ?? 2) * 4}-player GSL bracket`}
+                                  ? `${cup?.humanEntrantCount} contenders today · ${((cup?.groups?.length ?? 0) > 0 ? cup!.groups.length * 4 : (cup?.bracketSize ?? 4) * 2)}-player field`
+                                  : `Open all day · ${(cup?.bracketSize ?? 4) * 2}-player GSL bracket`}
                           </div>
                         </div>
                       </div>
