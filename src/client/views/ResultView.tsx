@@ -276,15 +276,21 @@ function ResultPlayBox({
 function ChasingRankBanner({
   rank,
   timeMs,
+  scoreUnit,
+  lettersCount,
   rows,
   onPlayAgain,
 }: {
   rank: number | null;
   timeMs: number | null;
+  scoreUnit?: 'ms' | 'letters' | undefined;
+  lettersCount?: number | null | undefined;
   rows?: ReadonlyArray<{ rank: number; username: string; score: number }> | undefined;
   onPlayAgain: () => void;
 }) {
-  if (rank === null || timeMs === null) return null;
+  if (rank === null) return null;
+  if (scoreUnit !== 'letters' && timeMs === null) return null;
+  if (scoreUnit === 'letters' && (lettersCount === null || lettersCount === undefined)) return null;
   if (rank === 1) {
     return (
       <div
@@ -299,7 +305,35 @@ function ChasingRankBanner({
     );
   }
   const ahead = rows?.find((r) => r.rank === rank - 1);
-  if (!ahead || ahead.score <= 0 || timeMs <= ahead.score) return null;
+  if (!ahead || ahead.score <= 0) return null;
+  if (scoreUnit === 'letters') {
+    const mine = lettersCount ?? 0;
+    if (ahead.score <= mine) return null;
+    const gapLetters = Math.max(1, Math.round(ahead.score - mine));
+    return (
+      <button
+        type="button"
+        onClick={onPlayAgain}
+        data-testid="result-chasing-hook"
+        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border border-accent/35 bg-accent/10 px-3 py-2 text-left text-xs font-bold text-ink transition hover:border-accent hover:bg-accent/15"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Target className="h-4 w-4 shrink-0 text-accent" />
+          <span className="truncate">
+            <strong className="font-mono text-accent">
+              {gapLetters} {gapLetters === 1 ? 'letter' : 'letters'}
+            </strong>{' '}
+            behind{' '}
+            <strong className="text-ink">
+              #{ahead.rank} {ahead.username}
+            </strong>
+          </span>
+        </span>
+        <span className="shrink-0 font-mono text-[11px] font-extrabold text-accent">Retry →</span>
+      </button>
+    );
+  }
+  if (timeMs === null || timeMs <= ahead.score) return null;
   const gapSec = ((timeMs - ahead.score) / 1000).toFixed(2);
   return (
     <button
@@ -578,8 +612,10 @@ export function ResultView({
 
     if (result.kind === 'solo') {
       const { data } = result;
-      const soloFailed = !data.passed || !data.completed;
+      const isCountdownBlitz = Boolean(data.countdownSprint || data.scoreUnit === 'letters');
+      const soloFailed = isCountdownBlitz ? !data.passed : !data.passed || !data.completed;
       const closeSoloLoss =
+        !isCountdownBlitz &&
         soloFailed &&
         data.reachedIndex >= Math.max(1, data.totalLetters - 4) &&
         data.reachedIndex < data.totalLetters;
@@ -990,6 +1026,9 @@ export function ResultView({
 
   if (result.kind === 'solo') {
     const { data, challengeName, mode, dayKey, postNumber, viewer } = result;
+    const isCountdownBlitz = Boolean(data.countdownSprint || data.scoreUnit === 'letters');
+    const blitzLetters = Math.max(0, Math.round(data.lettersCount ?? data.reachedIndex));
+    const blitzDisplay = `${blitzLetters} ${blitzLetters === 1 ? 'letter' : 'letters'}`;
 
     const buildSoloRichCardParams = (): ShareCardParams => {
       const avgMap: Record<string, number> = {};
@@ -1004,7 +1043,10 @@ export function ResultView({
         avatarUrl: data.profile?.avatarUrl ?? viewer?.avatarUrl ?? null,
         countryCode: data.profile?.countryCode ?? viewer?.countryCode,
         challengeName,
-        timeMs: data.timeMs,
+        timeMs: isCountdownBlitz ? null : data.timeMs,
+        ...(isCountdownBlitz
+          ? { scoreUnit: 'letters' as const, lettersCount: blitzLetters }
+          : {}),
         accuracyPct: data.accuracyPct,
         rankToday: data.rank,
         totalPlayers: data.totalPlayers,
@@ -1019,18 +1061,37 @@ export function ResultView({
     };
 
     const soloImageSpec = {
-      resultKey: `solo:${dayKey}:${challengeName}:${data.timeMs ?? data.reachedIndex}`,
+      resultKey: `solo:${dayKey}:${challengeName}:${isCountdownBlitz ? blitzLetters : (data.timeMs ?? data.reachedIndex)}`,
       badge: challengeName,
-      headline: data.timeMs !== null ? formatMs(data.timeMs) : `${data.reachedIndex}/${data.totalLetters}`,
+      headline: isCountdownBlitz
+        ? blitzDisplay
+        : data.timeMs !== null
+          ? formatMs(data.timeMs)
+          : data.overLimit && data.rawTimeMs
+            ? formatMs(data.rawTimeMs)
+            : `${data.reachedIndex}/${data.totalLetters}`,
       subheadline: data.rank ? `#${data.rank} of ${data.totalPlayers} today` : `${data.accuracyPct}% accuracy`,
       stats: [
-        { label: 'Time', value: data.timeMs !== null ? formatMs(data.timeMs) : 'DNF' },
+        {
+          label: isCountdownBlitz ? 'Score' : 'Time',
+          value: isCountdownBlitz
+            ? blitzDisplay
+            : data.timeMs !== null
+              ? formatMs(data.timeMs)
+              : data.overLimit && data.rawTimeMs
+                ? `${formatMs(data.rawTimeMs)} (Over)`
+                : 'DNF',
+        },
         { label: 'Accuracy', value: `${data.accuracyPct}%` },
         ...(data.rank ? [{ label: 'Rank', value: `#${data.rank}` }] : []),
         ...(data.streak > 0 ? [{ label: 'Streak', value: `${data.streak}d` }] : []),
       ],
       shareText: `AtoZ Day ${postNumber} · ${challengeName}${
-        data.timeMs !== null ? ` ${formatMs(data.timeMs)}` : ''
+        isCountdownBlitz
+          ? ` ${blitzDisplay}`
+          : data.timeMs !== null
+            ? ` ${formatMs(data.timeMs)}`
+            : ''
       }${data.rank ? ` · #${data.rank}` : ''}`,
       postUrl: todayPostUrl,
       richCardParams: buildSoloRichCardParams(),
@@ -1053,13 +1114,19 @@ export function ResultView({
                 {data.passed ? <Crown className="h-3.5 w-3.5 text-amber-500" /> : null}
                 {result.leftEarly
                   ? 'Left Run Early'
-                  : mode === 'solo-daily'
+                  : isCountdownBlitz
                     ? data.passed
-                      ? 'Passed Target'
-                      : 'Not Finished'
-                    : data.completed
-                      ? 'Sprint Complete'
-                      : 'Incomplete'}
+                      ? '10s Blitz Complete'
+                      : 'No Letters Typed'
+                    : mode === 'solo-daily'
+                      ? data.passed
+                        ? 'Passed Target'
+                        : data.overLimit
+                          ? 'Over Target Limit'
+                          : 'Not Finished'
+                      : data.completed
+                        ? 'Sprint Complete'
+                        : 'Incomplete'}
               </div>
               <h1 className="text-xl font-extrabold text-ink">{challengeName}</h1>
             </div>
@@ -1094,20 +1161,28 @@ export function ResultView({
 
             <div className="subtile space-y-1.5 rounded-2xl p-4">
               <div className="font-mono text-4xl font-extrabold tracking-tight text-ink">
-                {data.timeMs !== null
-                  ? formatMs(data.timeMs)
-                  : `${data.reachedIndex} / ${data.totalLetters}`}
+                {isCountdownBlitz
+                  ? blitzDisplay
+                  : data.timeMs !== null
+                    ? formatMs(data.timeMs)
+                    : data.overLimit && data.rawTimeMs
+                      ? formatMs(data.rawTimeMs)
+                      : `${data.reachedIndex} / ${data.totalLetters}`}
               </div>
 
               <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold">
                 {data.limitMs !== null && (
-                  <span className="text-ink-2">{formatLimitSeconds(data.limitMs)} limit</span>
+                  <span className="text-ink-2">
+                    {isCountdownBlitz
+                      ? `${formatLimitSeconds(data.limitMs)} blitz`
+                      : `${formatLimitSeconds(data.limitMs)} limit`}
+                  </span>
                 )}
                 <span className="text-ink-3">·</span>
                 <span className="text-ink-2">{data.accuracyPct}% acc</span>
                 {mode === 'solo-daily' && data.isOfficialFirstFinish && !data.unverified && (
                   <span className="rounded-full bg-win/15 px-2.5 py-0.5 text-win">
-                    Official time locked in
+                    {isCountdownBlitz ? 'Official score locked in' : 'Official time locked in'}
                   </span>
                 )}
                 {mode === 'solo-daily' &&
@@ -1120,9 +1195,11 @@ export function ResultView({
                   )}
                 {mode === 'solo-daily' && data.isPractice && (
                   <span className="rounded-full bg-black/8 px-2.5 py-0.5 text-ink-2 dark:bg-white/10">
-                    {typeof data.officialBestTimeMs === 'number'
-                      ? `Best today stays ${formatMs(data.officialBestTimeMs)}`
-                      : 'Practice'}
+                    {isCountdownBlitz && typeof data.officialBestCount === 'number'
+                      ? `Best today stays ${data.officialBestCount} letters`
+                      : typeof data.officialBestTimeMs === 'number'
+                        ? `Best today stays ${formatMs(data.officialBestTimeMs)}`
+                        : 'Practice'}
                   </span>
                 )}
                 {data.isNewPb && (
@@ -1193,6 +1270,8 @@ export function ResultView({
             <ChasingRankBanner
               rank={data.rank}
               timeMs={data.timeMs}
+              scoreUnit={isCountdownBlitz ? 'letters' : 'ms'}
+              lettersCount={isCountdownBlitz ? blitzLetters : null}
               rows={data.updatedBoard?.rows}
               onPlayAgain={onPlayAgain}
             />
@@ -1208,7 +1287,7 @@ export function ResultView({
               onPreviewCard={() => void handleCopyCard()}
               copyingCard={copyingCard}
               beatChallenge={
-                data.completed
+                data.completed && !isCountdownBlitz
                   ? buildBeatPayload({
                       name: viewer?.username ?? 'Player',
                       countryCode: viewer?.countryCode,
@@ -1223,7 +1302,15 @@ export function ResultView({
                 sequence: result.sequence,
                 keyLog: result.keyLog,
                 header: `AtoZ 1v1 · Day ${result.postNumber} · ${result.challengeName}`,
-                statsLine: `${data.timeMs !== null ? `⏱️ ${formatMs(data.timeMs)}` : 'DNF'} · ${data.accuracyPct}% acc${data.rank !== null ? ` · #${data.rank}` : ''}`,
+                statsLine: `${
+                  isCountdownBlitz
+                    ? `⚡ ${blitzDisplay}`
+                    : data.timeMs !== null
+                      ? `⏱️ ${formatMs(data.timeMs)}`
+                      : data.overLimit && data.rawTimeMs
+                        ? `⏱️ ${formatMs(data.rawTimeMs)} (Over)`
+                        : 'DNF'
+                } · ${data.accuracyPct}% acc${data.rank !== null ? ` · #${data.rank}` : ''}`,
               })}
             />
 
@@ -2726,24 +2813,30 @@ export function ResultView({
                 const s = r.players[selfPlayer.userId];
                 const o = r.players[oppPlayer.userId];
                 const rWon = r.winnerUserId === selfPlayer.userId;
+                const sDisplayMs = s?.effectiveTimeMs ?? s?.validTimeMs ?? null;
+                const oDisplayMs = o?.effectiveTimeMs ?? o?.validTimeMs ?? null;
                 return (
                   <div
                     key={`${r.roundNumber}-${i}`}
-                    className="flex items-center justify-between font-mono text-xs"
+                    className="flex items-center justify-between gap-2 font-mono text-xs"
                   >
                     <span className="font-bold text-ink-2">
-                      R{r.roundNumber} {r.replayed ? '(Tie)' : ''}
+                      R{r.roundNumber}
+                      {r.roundRuleLabel ? ` · ${r.roundRuleLabel}` : ''}{' '}
+                      {r.replayed ? '(Tie)' : ''}
                     </span>
                     <span className={`font-extrabold ${rWon ? 'text-win' : 'text-ink'}`}>
                       You:{' '}
-                      {s?.validTimeMs
-                        ? formatMs(s.validTimeMs)
+                      {sDisplayMs !== null
+                        ? formatMs(sDisplayMs)
                         : `${s?.cursor ?? 0}/${r.letterCount}`}
+                      {s?.stolenLetters && s.stolenLetters > 0 ? ` (-${s.stolenLetters}L)` : ''}
                     </span>
                     <span className="text-ink-2">
-                      {o?.validTimeMs
-                        ? formatMs(o.validTimeMs)
+                      {oDisplayMs !== null
+                        ? formatMs(oDisplayMs)
                         : `${o?.cursor ?? 0}/${r.letterCount}`}
+                      {o?.stolenLetters && o.stolenLetters > 0 ? ` (-${o.stolenLetters}L)` : ''}
                     </span>
                   </div>
                 );

@@ -67,6 +67,7 @@ import {
 import { formatMs } from '../../shared/formatTime';
 import {
   buildBotGhostOffsets,
+  countBeatenGhosts,
   extractOffsetsFromKeyLog,
   mergeLeaderboardWithStoredGhosts,
 } from '../../shared/ghosts';
@@ -75,7 +76,14 @@ import {
   generateSequenceForRule,
   getRuleById,
 } from '../../shared/rules';
-import { computePercentileFaster } from '../../shared/scoring';
+import {
+  computeCountdownSprintGhostsOutcome,
+  computeEloHandicapMsByUser,
+  computePercentileFaster,
+  formatChallengeScore,
+  resolveRoundOutcome,
+} from '../../shared/scoring';
+import { getDailyDuelRoundInfo } from '../../shared/sequences';
 import {
   buildCustomChallengeSharePayload,
   generateChallengeJoinCode,
@@ -230,6 +238,8 @@ const CONTINENT_TO_CODE: Record<string, ContinentCode> = {
 
 type DayScoreRecord = {
   bestMs: number;
+  bestCount?: number | undefined;
+  scoreUnit?: 'ms' | 'letters' | undefined;
   offsetsMs: number[];
   updatedAt: number;
 };
@@ -278,6 +288,8 @@ type ActiveSoloRace = {
   clickOnly?: boolean;
   mirrored?: boolean;
   suddenDeath: boolean;
+  countdownSprint?: boolean;
+  ghosts?: GhostRun[] | undefined;
   startedAt: number | null;
 };
 
@@ -568,22 +580,38 @@ function backfillLocalRecords(
   if (state.profile.sprintPbMs !== null && state.profile.sprintPbMs > 0) {
     sprintCandidates.push(state.profile.sprintPbMs);
   }
-  for (const rec of Object.values(state.soloDailyByDay)) {
-    if (rec && Number.isFinite(rec.bestMs) && rec.bestMs > 0) {
-      sprintCandidates.push(Math.round(rec.bestMs));
+  for (const [dk, rec] of Object.entries(state.soloDailyByDay)) {
+    if (!rec || rec.scoreUnit === 'letters' || !Number.isFinite(rec.bestMs) || rec.bestMs <= 0) {
+      continue;
+    }
+    const soloMeta = getDailyMetadata(dk).solo;
+    if (soloMeta.countdownSprint) continue;
+    const rawMs = Math.round(rec.bestMs);
+    if (soloMeta.letterCount !== GAME_CONFIG.alphabetLength) {
+      const scaled = Math.round((rawMs * GAME_CONFIG.alphabetLength) / Math.max(1, soloMeta.letterCount));
+      if (scaled >= ANTI_CHEAT_CONFIG.minValid26Ms) {
+        sprintCandidates.push(scaled);
+      }
+      continue;
+    }
+    if (rawMs >= ANTI_CHEAT_CONFIG.minValid26Ms) {
+      sprintCandidates.push(rawMs);
     }
   }
   for (const [ruleId, pb] of Object.entries(state.pbGhostsByRule)) {
+    const ruleDef = getRuleById(ruleId);
+    if (ruleDef?.countdownSprint) continue;
     if (
       (ruleId.startsWith('solo:') || ruleId === 'sprint:classic' || ruleId === 'custom:classic') &&
+      (!ruleDef || ruleDef.letterCount === GAME_CONFIG.alphabetLength) &&
       Number.isFinite(pb.timeMs) &&
-      pb.timeMs > 0
+      pb.timeMs >= ANTI_CHEAT_CONFIG.minValid26Ms
     ) {
       sprintCandidates.push(Math.round(pb.timeMs));
     }
   }
   for (const rt of state.profile.recentTimes) {
-    if (Number.isFinite(rt) && rt > 0) {
+    if (Number.isFinite(rt) && rt >= ANTI_CHEAT_CONFIG.minValid26Ms) {
       sprintCandidates.push(Math.round(rt));
     }
   }
@@ -690,14 +718,22 @@ function recordModePb(
   key: string,
   label: string,
   timeMs: number | null,
-  dayKey: string
+  dayKey: string,
+  scoreUnit: 'ms' | 'letters' = 'ms'
 ): void {
   if (timeMs === null || !Number.isFinite(timeMs) || timeMs <= 0) return;
   const rounded = Math.round(timeMs);
   const map = { ...(profile.modePbs ?? {}) };
   const prev = map[key];
-  if (!prev || rounded < prev.timeMs) {
-    map[key] = { label, timeMs: rounded, setAtDayKey: dayKey };
+  const isBetter =
+    !prev || (scoreUnit === 'letters' ? rounded > prev.timeMs : rounded < prev.timeMs);
+  if (isBetter) {
+    map[key] = {
+      label,
+      timeMs: rounded,
+      ...(scoreUnit === 'letters' ? { scoreUnit: 'letters' } : {}),
+      setAtDayKey: dayKey,
+    };
     profile.modePbs = map;
   }
 }
@@ -814,6 +850,8 @@ function evaluateRunKeyLog(params: {
   clickOnly?: boolean | undefined;
   inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
   suddenDeath?: boolean | undefined;
+  countdownSprint?: boolean | undefined;
+  limitMs?: number | null | undefined;
   falseStarted: boolean;
   timedOut: boolean;
   startedAtMs?: number | null | undefined;
@@ -833,7 +871,12 @@ function evaluateRunKeyLog(params: {
     falseStarted: params.falseStarted,
     clickOnly: params.clickOnly,
     inputMode: params.inputMode,
-    allowIncomplete: params.timedOut || Boolean(params.suddenDeath),
+    allowIncomplete:
+      params.timedOut || Boolean(params.suddenDeath) || Boolean(params.countdownSprint),
+    countdownSprint: Boolean(params.countdownSprint),
+    ...(params.countdownSprint && params.limitMs
+      ? { maxKeyTimestampMs: params.limitMs + 1500 }
+      : {}),
     mistakeStunMs: params.mistakeStunMs,
   };
   const res = validateKeyLog(input);
@@ -905,7 +948,8 @@ async function buildBoardsMap(
   const buildSingleBoard = (
     tab: BoardTabId,
     score: number | null,
-    displayValue: string | null
+    displayValue: string | null,
+    scoreUnit?: 'ms' | 'letters'
   ): LeaderboardResponse => {
     const row =
       score !== null && displayValue !== null
@@ -915,6 +959,7 @@ async function buildBoardsMap(
       tab,
       dayKey,
       monthKey,
+      ...(scoreUnit ? { scoreUnit } : {}),
       scope: 'world',
       rows: row ? [row] : [],
       totalPlayers: row ? 1 : 0,
@@ -927,12 +972,23 @@ async function buildBoardsMap(
   const monthWins = state.totalWinsByMonth[monthKey] ?? 0;
   const cupWins = profile.cupWins ?? 0;
   const duelRecord = state.duelDailyByDay[dayKey];
+  const isSoloCount = Boolean(
+    getDailyMetadata(dayKey).solo.countdownSprint || soloRecord?.scoreUnit === 'letters'
+  );
+  const soloBoardScore = soloRecord
+    ? isSoloCount
+      ? (soloRecord.bestCount ?? soloRecord.bestMs)
+      : soloRecord.bestMs
+    : null;
 
   return {
     'today-solo': buildSingleBoard(
       'today-solo',
-      soloRecord?.bestMs ?? null,
-      soloRecord ? formatMs(soloRecord.bestMs) : null
+      soloBoardScore,
+      soloBoardScore !== null
+        ? formatChallengeScore(soloBoardScore, isSoloCount ? 'letters' : 'ms')
+        : null,
+      isSoloCount ? 'letters' : undefined
     ),
     'today-1v1': buildSingleBoard(
       'today-1v1',
@@ -1308,17 +1364,28 @@ function buildBotMatchVsPlayer(params: {
 
   const matchId = makeUid('match');
   const rule = params.mode === 'duel-daily' ? getDailyMetadata(params.dayKey).duel : null;
-  const seq = generateSequenceForKind(rule?.sequenceMode ?? params.sequenceMode, {
-    runs: rule?.runs ?? 1,
-    seed: `${matchId}:r1`,
-  });
+  const round1Info = rule
+    ? getDailyDuelRoundInfo(params.dayKey, rule.kind, matchId, 1)
+    : {
+        sequenceMode: params.sequenceMode,
+        sequence: generateSequenceForKind(params.sequenceMode, {
+          runs: 1,
+          seed: `${matchId}:r1`,
+        }),
+        ruleLabel: undefined,
+      };
+  const seq = round1Info.sequence;
   const botSched1 = generateSmartBotRoundSchedule({
     roundNumber: 1,
     recentTimesMsPerLetter: toPerLetterTimes(profile.recentTimes, seq.length),
     letterCount: seq.length,
-    sequenceMode: rule?.sequenceMode ?? params.sequenceMode,
+    sequenceMode: round1Info.sequenceMode,
     seed: `${matchId}:r1`,
   });
+  const effectiveSeriesFormat = rule?.seriesFormat ?? params.seriesFormat;
+  const handicapMsByUser = rule?.handicapEnabled
+    ? computeEloHandicapMsByUser([selfParticipant, botParticipant])
+    : undefined;
 
   const now = nowSyncedMs();
   const isAway = Boolean(params.away);
@@ -1328,14 +1395,14 @@ function buildBotMatchVsPlayer(params: {
       rule?.ruleId ??
       (params.mode === 'ranked'
         ? 'duel:ranked'
-        : params.seriesFormat === 5 && params.sequenceMode === 'classic'
+        : effectiveSeriesFormat === 5 && params.sequenceMode === 'classic'
           ? 'duel:first-to-3'
           : `local:${params.mode}`),
     explainerClipId:
       rule?.explainerClipId ??
       (params.mode === 'ranked'
         ? 'explain_duel_ranked'
-        : params.seriesFormat === 5 && params.sequenceMode === 'classic'
+        : effectiveSeriesFormat === 5 && params.sequenceMode === 'classic'
           ? 'explain_duel_first_to_3'
           : 'explain_feature_invite'),
     dayKey: params.dayKey,
@@ -1344,15 +1411,16 @@ function buildBotMatchVsPlayer(params: {
     queueOrigin: params.queueOrigin,
     unrankedBotFallback: params.unrankedBotFallback,
     ...(rule?.kind ? { duelKind: rule.kind } : {}),
-    sequenceMode: rule?.sequenceMode ?? params.sequenceMode,
-    seriesFormat: params.seriesFormat,
+    sequenceMode: round1Info.sequenceMode,
+    ...(rule?.mixedBo7 && round1Info.ruleLabel ? { nextRoundRuleLabel: round1Info.ruleLabel } : {}),
+    seriesFormat: effectiveSeriesFormat,
     runs: rule?.runs ?? 1,
     letterCount: seq.length,
     roundLimitMs: rule?.roundLimitMs ?? GAME_CONFIG.rankedRoundLimitMs,
     ...(rule?.mirrored ? { mirrored: true, clickOnly: true } : {}),
     ...(rule?.clickOnly ? { clickOnly: true } : {}),
     ...(rule?.suddenDeath ? { suddenDeath: true } : {}),
-    ...(rule?.handicapEnabled ? { handicapEnabled: true } : {}),
+    ...(rule?.handicapEnabled ? { handicapEnabled: true, handicapMsByUser } : {}),
     ...(rule?.tugOfWar ? { tugOfWar: true } : {}),
     ...(rule?.stealOnMistake ? { stealOnMistake: true } : {}),
     ...(rule?.pressureShrink ? { pressureShrink: true } : {}),
@@ -1410,7 +1478,7 @@ export const localStore = {
     const twistRec = state.twistByDay[todayKey];
     const gremlinTargetMs = computeGremlinTargetMs(
       getDailyTrollPranks(todayKey),
-      soloRec ? [soloRec.bestMs] : [],
+      soloRec && soloRec.scoreUnit !== 'letters' ? [soloRec.bestMs] : [],
       todayKey
     );
 
@@ -1422,20 +1490,30 @@ export const localStore = {
         avatarUrl: null,
         totalMs: soloRec.bestMs,
         offsetsMs: soloRec.offsetsMs,
+        ...(soloRec.scoreUnit === 'letters'
+          ? { cursor: soloRec.bestCount ?? soloRec.bestMs }
+          : {}),
         isOwnPb: true,
       });
     }
     const topGhosts = mergeLeaderboardWithStoredGhosts(
       ghostRuns,
       boards['today-solo'].rows,
-      soloSpec.letterCount
+      soloSpec.letterCount,
+      {
+        scoreUnit: soloSpec.countdownSprint ? 'letters' : 'ms',
+        limitMs: soloSpec.limitMs ?? 10_000,
+      }
     );
 
     const soloRank = boards['today-solo'].currentUserRow?.rank ?? null;
     const soloTotal = boards['today-solo'].totalPlayers;
     const soloStatus: SoloStatus = {
       completed: Boolean(soloRec),
-      officialTimeMs: soloRec?.bestMs ?? null,
+      officialTimeMs: soloRec && soloRec.scoreUnit !== 'letters' ? soloRec.bestMs : null,
+      scoreUnit: soloSpec.countdownSprint ? 'letters' : 'ms',
+      officialLettersCount:
+        soloSpec.countdownSprint && soloRec ? (soloRec.bestCount ?? soloRec.bestMs) : null,
       passed: soloRec ? true : null,
       unverified: false,
       rank: soloRank,
@@ -1618,20 +1696,6 @@ export const localStore = {
     const challengeName = isSprint ? 'Solo Sprint' : soloSpec.name;
     const raceId = makeUid('race');
 
-    activeSoloRaces.set(raceId, {
-      raceId,
-      mode: body.mode,
-      dayKey,
-      ruleId: isSprint ? 'solo:classic-sprint' : soloSpec.ruleId,
-      sequence: seq,
-      limitMs,
-      challengeName,
-      clickOnly: !isSprint && Boolean(soloSpec.clickOnly || soloSpec.mirrored),
-      mirrored: !isSprint && Boolean(soloSpec.mirrored),
-      suddenDeath: !isSprint && Boolean(soloSpec.suddenDeath),
-      startedAt: null,
-    });
-
     const prevSolo = state.soloDailyByDay[dayKey];
     const ghosts: GhostRun[] = [];
     if (isSprint && state.profile.sprintPbMs && state.profile.pbOffsetsMs) {
@@ -1650,9 +1714,28 @@ export const localStore = {
         avatarUrl: null,
         totalMs: prevSolo.bestMs,
         offsetsMs: prevSolo.offsetsMs,
+        ...(prevSolo.scoreUnit === 'letters'
+          ? { cursor: prevSolo.bestCount ?? prevSolo.bestMs }
+          : {}),
         isOwnPb: true,
       });
     }
+
+    activeSoloRaces.set(raceId, {
+      raceId,
+      mode: body.mode,
+      dayKey,
+      ruleId: isSprint ? 'solo:classic-sprint' : soloSpec.ruleId,
+      sequence: seq,
+      limitMs,
+      challengeName,
+      clickOnly: !isSprint && Boolean(soloSpec.clickOnly || soloSpec.mirrored),
+      mirrored: !isSprint && Boolean(soloSpec.mirrored),
+      suddenDeath: !isSprint && Boolean(soloSpec.suddenDeath),
+      countdownSprint: !isSprint && Boolean(soloSpec.countdownSprint),
+      ghosts,
+      startedAt: null,
+    });
 
     return {
       raceId,
@@ -1721,12 +1804,15 @@ export const localStore = {
     const sequence =
       race?.sequence ?? generateSequenceForKind('classic', { runs: 1, seed: 'fallback' });
     const rule = race ? getRuleById(race.ruleId) : undefined;
+    const isCountdownSprint = Boolean(race?.countdownSprint || rule?.countdownSprint);
     const validation = evaluateRunKeyLog({
       expectedLength: sequence.length,
       keyLog: body.keyLog,
       clickOnly: Boolean(race?.clickOnly || race?.mirrored),
       inputMode: body.inputMode,
       suddenDeath: race?.suddenDeath ?? false,
+      countdownSprint: isCountdownSprint,
+      limitMs: race?.limitMs ?? null,
       falseStarted: body.falseStarted,
       timedOut: Boolean(body.timedOut),
       startedAtMs: race?.startedAt ?? null,
@@ -1734,98 +1820,161 @@ export const localStore = {
       mistakeStunMs: rule?.typoTaxMs !== undefined ? 0 : undefined,
     });
 
-    const completed = validation.completed;
     const mistakeCount = body.keyLog.filter((e) => !e[2]).length;
     const typoTaxPenaltyMs =
       rule?.typoTaxMs && rule.typoTaxMs > 0 ? mistakeCount * rule.typoTaxMs : 0;
     const effectiveTimeMs =
       validation.timeMs !== null ? validation.timeMs + typoTaxPenaltyMs : null;
-    const passed =
-      validation.accepted &&
-      completed &&
-      (race?.limitMs === null || (effectiveTimeMs ?? 0) <= (race?.limitMs ?? Infinity));
-    const timeMs = passed ? effectiveTimeMs : null;
+    const completed = isCountdownSprint
+      ? validation.accepted && validation.reachedIndex >= 1
+      : validation.completed;
+    const overLimit = Boolean(
+      !isCountdownSprint &&
+        validation.accepted &&
+        completed &&
+        race?.limitMs !== null &&
+        race?.limitMs !== undefined &&
+        effectiveTimeMs !== null &&
+        effectiveTimeMs > race.limitMs
+    );
+    const passed = isCountdownSprint
+      ? validation.accepted && validation.reachedIndex >= 1
+      : validation.accepted && completed && !overLimit;
+    const lettersCount = isCountdownSprint ? validation.reachedIndex : null;
+    const timeMs = passed
+      ? isCountdownSprint
+        ? (race?.limitMs ?? effectiveTimeMs ?? 10_000)
+        : effectiveTimeMs
+      : null;
     const isPractice = Boolean(body.practiceGuideUsed);
 
     let isNewPb = false;
     let improvedToday = false;
-    if (passed && timeMs !== null && !isPractice) {
+    if (passed && !isPractice) {
       const offsets = extractOffsetsFromKeyLog(body.keyLog);
       accumulateLetterStats(state.profile, sequence, body.keyLog);
-      state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), timeMs];
 
-      if (body.mode === 'sprint') {
-        if (state.profile.sprintPbMs === null || timeMs < state.profile.sprintPbMs) {
-          state.profile.sprintPbMs = timeMs;
-          state.profile.pbOffsetsMs = offsets;
-          isNewPb = true;
-        }
-        recordModePb(state.profile, 'sprint:classic', 'Sprint · Classic A→Z', timeMs, dayKey);
-      } else {
+      if (isCountdownSprint && lettersCount !== null) {
         const existing = state.soloDailyByDay[dayKey];
-        if (!existing || timeMs < existing.bestMs) {
+        const prevCount = existing?.bestCount ?? (existing?.scoreUnit === 'letters' ? existing.bestMs : 0);
+        if (!existing || lettersCount > prevCount) {
           state.soloDailyByDay[dayKey] = {
-            bestMs: timeMs,
+            bestMs: race?.limitMs ?? 10_000,
+            bestCount: lettersCount,
+            scoreUnit: 'letters',
             offsetsMs: offsets,
             updatedAt: Date.now(),
           };
           improvedToday = true;
-          isNewPb = !existing || timeMs < existing.bestMs;
+          isNewPb = !existing || lettersCount > prevCount;
         }
         const soloSpec = getDailyMetadata(dayKey).solo;
         recordModePb(
           state.profile,
           `solo:${race?.ruleId ?? soloSpec.ruleId}`,
           `Solo · ${race?.challengeName ?? soloSpec.name}`,
-          timeMs,
-          dayKey
+          lettersCount,
+          dayKey,
+          'letters'
         );
-        const sprintCandidateMs =
+        advanceDailyStreakWithFreeze(state.profile, dayKey);
+        awardDailyGrandSlam(state, dayKey);
+        recordRecentMatch(state.profile, {
+          id: body.raceId,
+          mode: 'Daily Solo',
+          ruleName: race?.challengeName,
+          result: 'done',
+          timeMs: lettersCount,
+          scoreUnit: 'letters',
+          lettersCount,
+          dayKey,
+          atMs: Date.now(),
+        });
+        savePersistedState(state);
+      } else if (timeMs !== null) {
+        const scaledRecentMs =
           sequence.length === GAME_CONFIG.alphabetLength
             ? timeMs
             : Math.round((timeMs * GAME_CONFIG.alphabetLength) / Math.max(1, sequence.length));
-        if (
-          sprintCandidateMs > 0 &&
-          (state.profile.sprintPbMs === null || sprintCandidateMs < state.profile.sprintPbMs)
-        ) {
-          state.profile.sprintPbMs = sprintCandidateMs;
-          if (sequence.length === GAME_CONFIG.alphabetLength) {
+        state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), scaledRecentMs];
+
+        if (body.mode === 'sprint') {
+          if (state.profile.sprintPbMs === null || timeMs < state.profile.sprintPbMs) {
+            state.profile.sprintPbMs = timeMs;
             state.profile.pbOffsetsMs = offsets;
+            isNewPb = true;
+          }
+          recordModePb(state.profile, 'sprint:classic', 'Sprint · Classic A→Z', timeMs, dayKey);
+        } else {
+          const existing = state.soloDailyByDay[dayKey];
+          if (!existing || timeMs < existing.bestMs) {
+            state.soloDailyByDay[dayKey] = {
+              bestMs: timeMs,
+              offsetsMs: offsets,
+              updatedAt: Date.now(),
+            };
+            improvedToday = true;
+            isNewPb = !existing || timeMs < existing.bestMs;
+          }
+          const soloSpec = getDailyMetadata(dayKey).solo;
+          recordModePb(
+            state.profile,
+            `solo:${race?.ruleId ?? soloSpec.ruleId}`,
+            `Solo · ${race?.challengeName ?? soloSpec.name}`,
+            timeMs,
+            dayKey
+          );
+          const sprintCandidateMs =
+            sequence.length === GAME_CONFIG.alphabetLength
+              ? timeMs
+              : Math.round((timeMs * GAME_CONFIG.alphabetLength) / Math.max(1, sequence.length));
+          if (
+            sprintCandidateMs >= ANTI_CHEAT_CONFIG.minValid26Ms &&
+            (state.profile.sprintPbMs === null || sprintCandidateMs < state.profile.sprintPbMs)
+          ) {
+            state.profile.sprintPbMs = sprintCandidateMs;
+            if (sequence.length === GAME_CONFIG.alphabetLength) {
+              state.profile.pbOffsetsMs = offsets;
+            }
+          }
+          advanceDailyStreakWithFreeze(state.profile, dayKey);
+          awardDailyGrandSlam(state, dayKey);
+        }
+
+        recordRecentMatch(state.profile, {
+          id: body.raceId,
+          mode: body.mode === 'sprint' ? 'Sprint' : 'Daily Solo',
+          ruleName: race?.challengeName,
+          result: 'done',
+          timeMs,
+          dayKey,
+          atMs: Date.now(),
+        });
+
+        if (race?.ruleId) {
+          const prevRulePb = state.pbGhostsByRule[race.ruleId];
+          if (!prevRulePb || timeMs < prevRulePb.timeMs) {
+            state.pbGhostsByRule[race.ruleId] = {
+              userId: state.profile.userId,
+              username: state.profile.username,
+              avatarUrl: null,
+              ruleId: race.ruleId,
+              timeMs,
+              offsetsMs: offsets,
+              updatedAt: Date.now(),
+            };
           }
         }
-        advanceDailyStreakWithFreeze(state.profile, dayKey);
-        awardDailyGrandSlam(state, dayKey);
+        savePersistedState(state);
       }
-
-      recordRecentMatch(state.profile, {
-        id: body.raceId,
-        mode: body.mode === 'sprint' ? 'Sprint' : 'Daily Solo',
-        ruleName: race?.challengeName,
-        result: 'done',
-        timeMs,
-        dayKey,
-        atMs: Date.now(),
-      });
-
-      if (race?.ruleId) {
-        const prevRulePb = state.pbGhostsByRule[race.ruleId];
-        if (!prevRulePb || timeMs < prevRulePb.timeMs) {
-          state.pbGhostsByRule[race.ruleId] = {
-            userId: state.profile.userId,
-            username: state.profile.username,
-            avatarUrl: null,
-            ruleId: race.ruleId,
-            timeMs,
-            offsetsMs: offsets,
-            updatedAt: Date.now(),
-          };
-        }
-      }
-      savePersistedState(state);
     }
 
     const boards = await buildBoardsMap(state, dayKey);
     const targetBoard = body.mode === 'sprint' ? boards.sprint : boards['today-solo'];
+    const raceGhosts = race?.ghosts ?? [];
+    const ghostOutcome = isCountdownSprint
+      ? computeCountdownSprintGhostsOutcome(validation.reachedIndex, passed, raceGhosts)
+      : countBeatenGhosts(timeMs, passed, raceGhosts);
     if (validation.accepted) {
       activeSoloRaces.delete(body.raceId);
       consumedLocalFinishRaceIds.add(body.raceId);
@@ -1836,6 +1985,11 @@ export const localStore = {
       reason: validation.reason,
       unverified: !validation.accepted,
       timeMs,
+      rawTimeMs: !isCountdownSprint ? effectiveTimeMs : null,
+      overLimit,
+      countdownSprint: isCountdownSprint,
+      scoreUnit: isCountdownSprint ? 'letters' : 'ms',
+      ...(lettersCount !== null ? { lettersCount } : {}),
       completed,
       passed,
       limitMs: race?.limitMs ?? null,
@@ -1855,13 +2009,18 @@ export const localStore = {
             : null,
       streak: state.profile.streak,
       bestStreak: state.profile.bestStreak,
-      ghostsBeaten: passed ? 1 : 0,
-      ghostsTotal: 1,
+      ghostsBeaten: ghostOutcome.beaten,
+      ghostsTotal: ghostOutcome.total,
       improvedToday,
       officialBestTimeMs:
         body.mode === 'sprint'
           ? state.profile.sprintPbMs
-          : (state.soloDailyByDay[dayKey]?.bestMs ?? null),
+          : isCountdownSprint
+            ? null
+            : (state.soloDailyByDay[dayKey]?.bestMs ?? null),
+      officialBestCount: isCountdownSprint
+        ? (state.soloDailyByDay[dayKey]?.bestCount ?? null)
+        : null,
       updatedBoard: targetBoard,
       canShare: true,
       sharedToday: Boolean(state.sharedByDay[dayKey]),
@@ -2134,18 +2293,38 @@ export const localStore = {
       submittedAtMs: Date.now(),
     };
 
-    const selfWonRound =
-      selfSub.validTimeMs !== null &&
-      (oppSub.validTimeMs === null || selfSub.validTimeMs <= oppSub.validTimeMs);
-    const roundWinnerId = selfWonRound ? selfId : opp.userId;
+    const resolution = resolveRoundOutcome(selfSub, oppSub, {
+      sequenceLength: match.sequence.length,
+      stealOnMistake: Boolean(match.stealOnMistake),
+      handicapMsByUser: match.handicapMsByUser,
+    });
+    const effSelfMs = resolution.effectiveTimeMsByUser?.[selfId];
+    const effOppMs = resolution.effectiveTimeMsByUser?.[opp.userId];
+    const enrichedSelfSub: RoundSubmission = {
+      ...selfSub,
+      ...(typeof effSelfMs === 'number' ? { effectiveTimeMs: effSelfMs } : {}),
+      ...(resolution.stolenLettersByUser?.[selfId] !== undefined
+        ? { stolenLetters: resolution.stolenLettersByUser[selfId] }
+        : {}),
+    };
+    const enrichedOppSub: RoundSubmission = {
+      ...oppSub,
+      ...(typeof effOppMs === 'number' ? { effectiveTimeMs: effOppMs } : {}),
+      ...(resolution.stolenLettersByUser?.[opp.userId] !== undefined
+        ? { stolenLetters: resolution.stolenLettersByUser[opp.userId] }
+        : {}),
+    };
 
-    match.submissions = { [selfId]: selfSub, [opp.userId]: oppSub };
-    match.scores[roundWinnerId] = (match.scores[roundWinnerId] ?? 0) + 1;
+    match.submissions = { [selfId]: enrichedSelfSub, [opp.userId]: enrichedOppSub };
+    if (resolution.winnerUserId) {
+      match.scores[resolution.winnerUserId] = (match.scores[resolution.winnerUserId] ?? 0) + 1;
+    }
     const summary: MatchRoundSummary = {
       roundNumber: body.round,
-      winnerUserId: roundWinnerId,
-      replayed: false,
+      winnerUserId: resolution.winnerUserId,
+      replayed: resolution.replayed,
       sequenceMode: match.sequenceMode,
+      ...(match.nextRoundRuleLabel ? { roundRuleLabel: match.nextRoundRuleLabel } : {}),
       letterCount: match.sequence.length,
       players: { ...match.submissions },
     };
@@ -2154,8 +2333,14 @@ export const localStore = {
     const neededWins = Math.ceil(match.seriesFormat / 2);
     const myWins = match.scores[selfId] ?? 0;
     const oppWins = match.scores[opp.userId] ?? 0;
+    const hitTieCap = resolution.replayed && match.roundHistory.length >= match.seriesFormat + 2;
 
-    if (myWins >= neededWins || oppWins >= neededWins || body.round >= match.seriesFormat) {
+    if (
+      myWins >= neededWins ||
+      oppWins >= neededWins ||
+      (!resolution.replayed && body.round >= match.seriesFormat) ||
+      hitTieCap
+    ) {
       match.status = 'finished';
       match.winnerUserId = myWins >= oppWins ? selfId : opp.userId;
       pendingMatchId = null;
@@ -2248,21 +2433,32 @@ export const localStore = {
     } else {
       const now = Date.now();
       match.status = 'round-over';
-      match.currentRound = body.round + 1;
-      match.roundSeed = `${match.matchId}:r${match.currentRound}`;
+      const nextRound = resolution.replayed ? body.round : body.round + 1;
+      match.currentRound = nextRound;
+      match.roundSeed = `${match.matchId}:r${nextRound}${resolution.replayed ? `:t${match.roundHistory.length}` : ''}`;
       match.submissions = {};
       match.lastProgressIndex = { [selfId]: 0, [opp.userId]: 0 };
-      const nextSeq = generateSequenceForKind(match.sequenceMode, {
-        runs: match.runs,
-        seed: `${match.matchId}:r${match.currentRound}`,
-      });
-      match.sequence = nextSeq;
+      const nextSpec =
+        match.mode === 'duel-daily' && match.duelKind
+          ? getDailyDuelRoundInfo(match.dayKey, match.duelKind, match.matchId, nextRound)
+          : {
+              sequenceMode: match.sequenceMode,
+              sequence: generateSequenceForKind(match.sequenceMode, {
+                runs: match.runs,
+                seed: match.roundSeed,
+              }),
+              ruleLabel: undefined,
+            };
+      match.sequence = nextSpec.sequence;
+      match.sequenceMode = nextSpec.sequenceMode;
+      match.nextRoundRuleLabel = nextSpec.ruleLabel;
+      match.letterCount = nextSpec.sequence.length;
       const nextBotSched = generateSmartBotRoundSchedule({
-        roundNumber: match.currentRound,
-        recentTimesMsPerLetter: toPerLetterTimes(state.profile.recentTimes, nextSeq.length),
-        letterCount: nextSeq.length,
-        sequenceMode: match.sequenceMode,
-        seed: `${match.matchId}:r${match.currentRound}`,
+        roundNumber: nextRound,
+        recentTimesMsPerLetter: toPerLetterTimes(state.profile.recentTimes, nextSpec.sequence.length),
+        letterCount: nextSpec.sequence.length,
+        sequenceMode: nextSpec.sequenceMode,
+        seed: match.roundSeed,
       });
       match.botSchedules = { ...(match.botSchedules ?? {}), [match.currentRound]: nextBotSched };
       match.readyBy = {

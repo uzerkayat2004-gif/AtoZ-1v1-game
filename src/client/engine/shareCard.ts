@@ -21,6 +21,8 @@ export type ShareCardParams = {
   countryCode?: string | undefined;
   challengeName: string;
   timeMs: number | null;
+  scoreUnit?: 'ms' | 'letters' | undefined;
+  lettersCount?: number | undefined;
   accuracyPct?: number | undefined;
   rankToday?: number | null | undefined;
   totalPlayers?: number | undefined;
@@ -461,13 +463,15 @@ export async function renderShareCardBlob(params: ShareCardParams): Promise<Blob
   ctx.fill();
 
   const heroValue =
-    params.timeMs !== null
-      ? formatMs(params.timeMs)
-      : isMatchVariant
-        ? params.won
-          ? 'VICTORY'
-          : 'DEFEAT'
-        : 'COMPLETE';
+    params.scoreUnit === 'letters' && typeof params.lettersCount === 'number'
+      ? `${Math.max(0, Math.round(params.lettersCount))} LETTERS`
+      : params.timeMs !== null
+        ? formatMs(params.timeMs)
+        : isMatchVariant
+          ? params.won
+            ? 'VICTORY'
+            : 'DEFEAT'
+          : 'COMPLETE';
 
   ctx.fillStyle = ink;
   ctx.font = `800 ${heroValue.length > 8 ? 78 : 102}px "Geist Mono", monospace`;

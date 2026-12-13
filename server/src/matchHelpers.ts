@@ -10,7 +10,8 @@ import {
 } from '../../src/shared/config';
 import { calculateRankedEloOutcome, getTierInfo, getTierOrderIndex, isPlaced } from '../../src/shared/elo';
 import { generateSequenceForKind } from '../../src/shared/rules';
-import { generateSequence, getDailyDuelRoundSequence } from '../../src/shared/sequences';
+import { computeEloHandicapMsByUser } from '../../src/shared/scoring';
+import { generateSequence, getDailyDuelRoundInfo } from '../../src/shared/sequences';
 import type {
   BotRoundSchedule,
   EloChangeSummary,
@@ -106,13 +107,10 @@ export function buildServerEloChangeSummary(params: {
 export function generateSequenceForMatchRound(
   match: Pick<MatchState, 'mode' | 'matchId' | 'sequenceMode' | 'runs' | 'mixedBo7' | 'duelKind' | 'dayKey'>,
   roundNumber: number
-): { sequenceMode: SequenceMode; sequence: string[] } {
+): { sequenceMode: SequenceMode; sequence: string[]; ruleLabel?: string | undefined } {
   const seed = `${match.matchId}:r${roundNumber}`;
   if (match.mode === 'duel-daily' && match.duelKind) {
-    return {
-      sequenceMode: match.sequenceMode,
-      sequence: getDailyDuelRoundSequence(match.dayKey, match.duelKind, match.matchId, roundNumber),
-    };
+    return getDailyDuelRoundInfo(match.dayKey, match.duelKind, match.matchId, roundNumber);
   }
 
   return {
@@ -137,14 +135,22 @@ export function createInitialMatchState(payload: MatchInitPayload): MatchState {
 
   const p1 = payload.players[0];
   const p2 = payload.players[1];
-  const round1Mode = sequenceMode;
-  const seq =
+  const round1Info =
     payload.mode === 'duel-daily' && dailyDuel
-      ? getDailyDuelRoundSequence(dayKey, dailyDuel.kind, payload.matchId, 1)
-      : generateSequence(round1Mode, {
-          runs,
-          seed: `${payload.matchId}:r1`,
-        });
+      ? getDailyDuelRoundInfo(dayKey, dailyDuel.kind, payload.matchId, 1)
+      : {
+          sequenceMode,
+          sequence: generateSequence(sequenceMode, {
+            runs,
+            seed: `${payload.matchId}:r1`,
+          }),
+          ruleLabel: undefined,
+        };
+  const round1Mode = round1Info.sequenceMode;
+  const seq = round1Info.sequence;
+  const handicapMsByUser = dailyDuel?.handicapEnabled
+    ? computeEloHandicapMsByUser([p1, p2])
+    : undefined;
 
   const isBotMatch = Boolean(p1.isBot || p2.isBot);
   const humanPlayer = p1.isBot ? p2 : p1;
@@ -207,14 +213,15 @@ export function createInitialMatchState(payload: MatchInitPayload): MatchState {
     queueOrigin: payload.queueOrigin,
     unrankedBotFallback: payload.unrankedBotFallback,
     ...(dailyDuel?.kind ? { duelKind: dailyDuel.kind } : {}),
-    sequenceMode,
+    sequenceMode: round1Mode,
+    ...(dailyDuel?.mixedBo7 && round1Info.ruleLabel ? { nextRoundRuleLabel: round1Info.ruleLabel } : {}),
     seriesFormat,
     runs,
     letterCount: seq.length,
     roundLimitMs,
     ...(dailyDuel?.clickOnly || dailyDuel?.mirrored ? { clickOnly: true, mirrored: true } : {}),
     ...(dailyDuel?.suddenDeath ? { suddenDeath: true } : {}),
-    ...(dailyDuel?.handicapEnabled ? { handicapEnabled: true } : {}),
+    ...(dailyDuel?.handicapEnabled ? { handicapEnabled: true, handicapMsByUser } : {}),
     ...(dailyDuel?.tugOfWar ? { tugOfWar: true } : {}),
     ...(dailyDuel?.stealOnMistake ? { stealOnMistake: true } : {}),
     ...(dailyDuel?.pressureShrink ? { pressureShrink: true } : {}),

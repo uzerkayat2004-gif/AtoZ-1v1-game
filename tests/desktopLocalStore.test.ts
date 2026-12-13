@@ -94,17 +94,23 @@ describe('Desktop Standalone Store, Voice Catalog Filtering & Anti-Cheat', () =>
     expect(sprintRes.isNewPb).toBe(true);
     expect(sprintRes.timeMs).toBeGreaterThanOrEqual(4000);
 
-    // Daily Solo updates daily completion + streak
+    // Daily Solo updates daily completion + streak (respects today's challenge rules/limits)
     const dailyStart = await localStore.startRace({ mode: 'solo-daily', dayKey: init.todayKey });
     const dailySeq = generateSequenceForRule(dailyStart.ruleId, { seed: init.todayKey });
     expect(dailyStart.sequence).toHaveLength(dailySeq.length);
 
+    const dailyLen = dailyStart.countdownSprint ? 45 : dailyStart.sequence.length;
+    const dailyStepMs = dailyStart.limitMs
+      ? Math.max(85, Math.floor((dailyStart.limitMs - 1500) / Math.max(1, dailyLen)))
+      : 160;
     const dailyRes = await localStore.finishSoloRace({
       raceId: dailyStart.raceId,
       mode: 'solo-daily',
-      keyLog: makeValidLog(dailyStart.sequence.length, 160, 120),
+      keyLog: makeValidLog(dailyLen, dailyStepMs, 120),
       mistakes: 0,
       falseStarted: false,
+      timedOut: Boolean(dailyStart.countdownSprint),
+      inputMode: dailyStart.clickOnly || dailyStart.mirrored ? 'pointer' : 'keyboard',
     });
     expect(dailyRes.accepted).toBe(true);
     expect(dailyRes.passed).toBe(true);

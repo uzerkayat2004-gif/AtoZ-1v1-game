@@ -99,7 +99,7 @@ describe('AtoZ v0.0.17 — Canonical Rules, Sequences & Voice Lockstep (Sections
       seed: '2026-12-01',
       roundNumber: 1,
     });
-    expect(countdownSprint).toHaveLength(104);
+    expect(countdownSprint).toHaveLength(260);
 
     // Bo7 mixed varies across rounds 1..7 and declares Best of 7
     const bo7 = getRuleById('duel:bo7-mixed')!;

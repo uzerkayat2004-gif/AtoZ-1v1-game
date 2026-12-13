@@ -2209,6 +2209,14 @@ export class SoundEngine {
     outcome: 'win' | 'lose' | 'draw'
   ): Promise<VoicePlayOutcome> {
     const category = resolveRoundResultVoiceCategory(roundNumber, outcome);
+    if (!category) {
+      return {
+        ok: false,
+        category: 'round_5_draw',
+        file: 'none',
+        error: 'no_clip_for_round_6_plus',
+      };
+    }
     const clampedRound = Math.max(1, Math.min(5, Math.floor(roundNumber)));
     return this.playVoiceLine(category, {
       suppressCaption: true,

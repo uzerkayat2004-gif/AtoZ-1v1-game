@@ -1674,8 +1674,13 @@ export function App() {
             ? {
                 ...prev.soloStatus,
                 completed: true,
-                officialTimeMs:
-                  typeof data.officialBestTimeMs === 'number'
+                scoreUnit: data.countdownSprint ? ('letters' as const) : ('ms' as const),
+                officialLettersCount: data.countdownSprint
+                  ? (data.officialBestCount ?? data.lettersCount ?? data.reachedIndex)
+                  : null,
+                officialTimeMs: data.countdownSprint
+                  ? null
+                  : typeof data.officialBestTimeMs === 'number'
                     ? data.officialBestTimeMs
                     : (data.timeMs ?? prev.soloStatus.officialTimeMs),
                 passed: true,

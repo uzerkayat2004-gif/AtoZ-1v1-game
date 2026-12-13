@@ -43,6 +43,7 @@ type KeyRibbonProps = {
   modeBadge?: string | null | undefined;
   spaceLabel?: string | undefined;
   hideRunProgress?: boolean | undefined;
+  countdownSprint?: boolean | undefined;
   onLetterPress?: ((letter: string) => void) | undefined;
 };
 
@@ -235,11 +236,13 @@ export function KeyRibbon({
   modeBadge,
   spaceLabel: customSpaceLabel,
   hideRunProgress = false,
+  countdownSprint = false,
   onLetterPress,
   keyDisplayMap,
 }: KeyRibbonProps) {
   const slice = getRunSliceInfo(sequence, cursor);
-  const finalStretch = phase === 'racing' && slice.total - cursor <= 6;
+  const blitzCycle = Math.floor(cursor / 26) + 1;
+  const finalStretch = !countdownSprint && phase === 'racing' && slice.total - cursor <= 6;
   const active = phase !== 'finished';
   const running = phase === 'racing';
 
@@ -251,10 +254,16 @@ export function KeyRibbon({
       : stunned
         ? 'WRONG KEY · 0.25s'
         : hideActiveHighlight
-          ? `FROM MEMORY · ${cursor}/${slice.total}`
-          : effectiveGuide
-            ? `RUN ${slice.currentRun}/${slice.totalRuns} · [${sequence[cursor] ?? 'Z'}] · ${cursor}/${slice.total}`
-            : `RUN ${slice.currentRun}/${slice.totalRuns} · ${cursor}/${slice.total}`;
+          ? countdownSprint
+            ? `FROM MEMORY · ${cursor} LETTERS`
+            : `FROM MEMORY · ${cursor}/${slice.total}`
+          : countdownSprint
+            ? effectiveGuide
+              ? `RUN ${blitzCycle} · [${sequence[cursor] ?? 'A'}] · ${cursor} LETTERS`
+              : `RUN ${blitzCycle} · ${cursor} LETTERS`
+            : effectiveGuide
+              ? `RUN ${slice.currentRun}/${slice.totalRuns} · [${sequence[cursor] ?? 'Z'}] · ${cursor}/${slice.total}`
+              : `RUN ${slice.currentRun}/${slice.totalRuns} · ${cursor}/${slice.total}`;
 
   return (
     <div
@@ -269,7 +278,7 @@ export function KeyRibbon({
           data-testid="keyboard-run-progress"
         >
           <span className="rounded-full bg-indigo-500/12 px-2.5 py-0.5 text-accent dark:bg-[#EBA87B]/18 dark:text-[#F5DFC9]">
-            Run {slice.currentRun}/{slice.totalRuns}
+            {countdownSprint ? `Run ${blitzCycle}` : `Run ${slice.currentRun}/${slice.totalRuns}`}
           </span>
           {finalStretch && (
             <span className="hidden text-[11px] font-extrabold text-accent sm:inline">
@@ -277,7 +286,9 @@ export function KeyRibbon({
             </span>
           )}
           <span>
-            {cursor} / {slice.total}
+            {countdownSprint
+              ? `${cursor} ${cursor === 1 ? 'letter' : 'letters'}`
+              : `${cursor} / ${slice.total}`}
           </span>
         </div>
       )}

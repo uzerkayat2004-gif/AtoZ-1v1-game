@@ -1,6 +1,8 @@
+import { getSoloChallengeForDay } from '../../src/shared/calendar';
 import { GAME_CONFIG } from '../../src/shared/config';
 import { getContinentNameFromCode, isValidCountryCode } from '../../src/shared/countries';
 import { formatMs } from '../../src/shared/formatTime';
+import { formatChallengeScore } from '../../src/shared/scoring';
 import { normalizeChallengeJoinCode } from '../../src/shared/shareLinks';
 import type {
   BoardTabId,
@@ -45,6 +47,8 @@ export type ScoreSubmitPayload = {
   clickOnly?: boolean | undefined;
   mistakeStunMs?: number | undefined;
   typoTaxMs?: number | undefined;
+  countdownSprint?: boolean | undefined;
+  limitMs?: number | undefined;
 };
 
 const VALID_DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -148,6 +152,9 @@ export async function submitGlobalScore(
     return { ok: true, duplicate: true };
   }
 
+  const soloMeta = payload.boardId === 'today-solo' ? getSoloChallengeForDay(dayKey) : null;
+  const isCountBoard = Boolean(soloMeta?.countdownSprint);
+
   // Server-side keystroke validation whenever sequence + keyLog are supplied
   let verifiedMs =
     typeof payload.timeMs === 'number' && Number.isFinite(payload.timeMs)
@@ -161,10 +168,15 @@ export async function submitGlobalScore(
     const inferredStart = Math.max(0, now - Math.max(lastT, firstT));
     const check = validateKeyLog({
       keyLog: payload.keyLog,
-      expectedLength: payload.sequence.length,
+      expectedLength: soloMeta?.letterCount || payload.sequence.length,
       startedAtMs: inferredStart,
       serverNowMs: now,
       falseStarted: false,
+      allowIncomplete: isCountBoard,
+      countdownSprint: isCountBoard,
+      ...(isCountBoard && soloMeta?.limitMs
+        ? { maxKeyTimestampMs: soloMeta.limitMs + 1500 }
+        : {}),
       ...(payload.clickOnly ? { clickOnly: true } : {}),
       ...(typeof payload.mistakeStunMs === 'number' && Number.isFinite(payload.mistakeStunMs)
         ? { mistakeStunMs: Math.max(0, Math.min(2000, Math.round(payload.mistakeStunMs))) }
@@ -173,14 +185,23 @@ export async function submitGlobalScore(
     if (!check.valid) {
       return { ok: false, error: describeValidationRejection(check.reason) };
     }
-    if (check.timeMs !== null) {
+    if (isCountBoard) {
+      verifiedMs = check.reachedIndex >= 1 ? check.reachedIndex : null;
+    } else if (check.timeMs !== null) {
       const typoTaxMs = clampInt(payload.typoTaxMs, 0, 5000, 0);
       verifiedMs = check.timeMs + check.mistakesInLog * typoTaxMs;
     }
     verifiedAccuracy = check.accuracyPct;
+  } else if (isCountBoard) {
+    if (verifiedMs === null || verifiedMs < 1 || verifiedMs > 500) {
+      return { ok: false, error: 'Score letter count out of valid bounds.' };
+    }
   } else if (verifiedMs !== null && (verifiedMs < 1500 || verifiedMs > 120000)) {
     return { ok: false, error: 'Score time out of valid bounds.' };
   }
+
+  const allowSprintCandidate =
+    !isCountBoard && (!soloMeta || soloMeta.letterCount === 26);
 
   // Ensure player row exists / stays fresh
   await upsertPlayerProfile(db, {
@@ -193,7 +214,7 @@ export async function submitGlobalScore(
     sprintPbMs:
       payload.boardId === 'sprint'
         ? verifiedMs
-        : typeof payload.sprintCandidateMs === 'number'
+        : allowSprintCandidate && typeof payload.sprintCandidateMs === 'number'
           ? payload.sprintCandidateMs
           : null,
   });
@@ -204,7 +225,7 @@ export async function submitGlobalScore(
     .bind(raceId, payload.userId, payload.boardId, now)
     .run();
 
-  // Save daily timed board score (keep fastest best_ms)
+  // Save daily board score (highest letter count for Countdown Sprint, fastest best_ms for timed boards)
   if (
     verifiedMs !== null &&
     (payload.boardId === 'today-solo' ||
@@ -212,15 +233,21 @@ export async function submitGlobalScore(
       payload.boardId === 'today-twist' ||
       payload.boardId === 'today-troll')
   ) {
-    await db
-      .prepare(
-        `INSERT INTO daily_scores (day_key, board_id, user_id, best_ms, accuracy_pct, updated_at)
+    const scoreUpsertSql = isCountBoard
+      ? `INSERT INTO daily_scores (day_key, board_id, user_id, best_ms, accuracy_pct, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(day_key, board_id, user_id) DO UPDATE SET
+           best_ms = MAX(daily_scores.best_ms, excluded.best_ms),
+           accuracy_pct = CASE WHEN excluded.best_ms >= daily_scores.best_ms THEN excluded.accuracy_pct ELSE daily_scores.accuracy_pct END,
+           updated_at = CASE WHEN excluded.best_ms >= daily_scores.best_ms THEN excluded.updated_at ELSE daily_scores.updated_at END`
+      : `INSERT INTO daily_scores (day_key, board_id, user_id, best_ms, accuracy_pct, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(day_key, board_id, user_id) DO UPDATE SET
            best_ms = MIN(daily_scores.best_ms, excluded.best_ms),
            accuracy_pct = CASE WHEN excluded.best_ms <= daily_scores.best_ms THEN excluded.accuracy_pct ELSE daily_scores.accuracy_pct END,
-           updated_at = CASE WHEN excluded.best_ms <= daily_scores.best_ms THEN excluded.updated_at ELSE daily_scores.updated_at END`
-      )
+           updated_at = CASE WHEN excluded.best_ms <= daily_scores.best_ms THEN excluded.updated_at ELSE daily_scores.updated_at END`;
+    await db
+      .prepare(scoreUpsertSql)
       .bind(dayKey, payload.boardId, payload.userId, verifiedMs, verifiedAccuracy, now)
       .run();
   }
@@ -260,6 +287,7 @@ function buildLeaderboardResponse(params: {
   tab: BoardTabId;
   dayKey: string;
   monthKey: string;
+  scoreUnit?: 'ms' | 'letters' | undefined;
   scope: BoardScope;
   scopeValue?: string | undefined;
   rawRows: RawTimedRow[];
@@ -283,6 +311,7 @@ function buildLeaderboardResponse(params: {
     tab: params.tab,
     dayKey: params.dayKey,
     monthKey: params.monthKey,
+    ...(params.scoreUnit ? { scoreUnit: params.scoreUnit } : {}),
     scope: params.scope,
     ...(params.scopeValue ? { scopeValue: params.scopeValue } : {}),
     rows,
@@ -321,13 +350,16 @@ export async function fetchGlobalBoards(
   const scopeValue = scope === 'country' ? countryCode : scope === 'continent' ? continentName : undefined;
 
   const queryDailyTimed = async (boardId: 'today-solo' | 'today-1v1' | 'today-twist' | 'today-troll') => {
+    const isCountBoard =
+      boardId === 'today-solo' && Boolean(getSoloChallengeForDay(dayKey).countdownSprint);
+    const orderClause = isCountBoard ? 's.best_ms DESC, s.updated_at ASC' : 's.best_ms ASC, s.updated_at ASC';
     const res = await db
       .prepare(
         `SELECT s.user_id, p.username, p.country_code, p.rating, s.best_ms AS score
          FROM daily_scores s
          INNER JOIN players p ON p.user_id = s.user_id
          WHERE s.day_key = ? AND s.board_id = ? ${scopeFilterSql}
-         ORDER BY s.best_ms ASC, s.updated_at ASC
+         ORDER BY ${orderClause}
          LIMIT ?`
       )
       .bind(dayKey, boardId, ...scopeParam, limit)
@@ -345,12 +377,13 @@ export async function fetchGlobalBoards(
       tab: boardId,
       dayKey,
       monthKey,
+      ...(isCountBoard ? { scoreUnit: 'letters' as const } : {}),
       scope,
       scopeValue,
       rawRows: res.results ?? [],
       totalPlayers: countRes?.cnt ?? 0,
       viewerUserId,
-      formatDisplay: (ms) => formatMs(ms),
+      formatDisplay: (val) => formatChallengeScore(val, isCountBoard ? 'letters' : 'ms'),
     });
   };
 
@@ -777,13 +810,16 @@ export async function fetchLivePulseAndWeeklyLeagueD1(
   const viewerUserId = opts.viewerUserId ?? null;
 
   const queryTop3 = async (targetDay: string, boardId: 'today-solo' | 'today-1v1') => {
+    const isCountBoard =
+      boardId === 'today-solo' && Boolean(getSoloChallengeForDay(targetDay).countdownSprint);
+    const orderClause = isCountBoard ? 's.best_ms DESC, s.updated_at ASC' : 's.best_ms ASC, s.updated_at ASC';
     const res = await db
       .prepare(
         `SELECT s.user_id, p.username, p.country_code, p.rating, s.best_ms AS score
          FROM daily_scores s
          INNER JOIN players p ON p.user_id = s.user_id
          WHERE s.day_key = ? AND s.board_id = ?
-         ORDER BY s.best_ms ASC, s.updated_at ASC
+         ORDER BY ${orderClause}
          LIMIT 3`
       )
       .bind(targetDay, boardId)
@@ -795,7 +831,7 @@ export async function fetchLivePulseAndWeeklyLeagueD1(
       avatarUrl: null,
       countryCode: r.country_code,
       score: r.score,
-      displayValue: formatMs(r.score),
+      displayValue: formatChallengeScore(r.score, isCountBoard ? 'letters' : 'ms'),
       rating: r.rating,
       isCurrentUser: Boolean(viewerUserId && r.user_id === viewerUserId),
     }));
@@ -811,12 +847,13 @@ export async function fetchLivePulseAndWeeklyLeagueD1(
     db
       .prepare(
         `SELECT s.user_id, p.username, p.country_code, p.rating,
-                MIN(s.best_ms) AS best_ms, COUNT(*) AS runs
+                MIN(CASE WHEN s.best_ms >= 1500 THEN s.best_ms ELSE NULL END) AS best_ms,
+                COUNT(*) AS runs
          FROM daily_scores s
          INNER JOIN players p ON p.user_id = s.user_id
          WHERE s.day_key >= ? AND s.day_key <= ?
          GROUP BY s.user_id
-         ORDER BY runs DESC, best_ms ASC
+         ORDER BY runs DESC, COALESCE(best_ms, 999999) ASC
          LIMIT 10`
       )
       .bind(weekStartKey, dayKey)
@@ -825,7 +862,7 @@ export async function fetchLivePulseAndWeeklyLeagueD1(
         username: string;
         country_code: string;
         rating: number;
-        best_ms: number;
+        best_ms: number | null;
         runs: number;
       }>(),
   ]);
@@ -836,8 +873,8 @@ export async function fetchLivePulseAndWeeklyLeagueD1(
     username: r.username,
     countryCode: r.country_code,
     rating: r.rating,
-    bestMs: r.best_ms,
-    displayBest: formatMs(r.best_ms),
+    bestMs: r.best_ms ?? 0,
+    displayBest: r.best_ms !== null ? formatMs(r.best_ms) : '—',
     runs: r.runs,
     isCurrentUser: Boolean(viewerUserId && r.user_id === viewerUserId),
   }));

@@ -361,12 +361,18 @@ describe('Ghost Draft Flow, Quota Enforcement, Edit Reset, Friend Ghost & Career
 
     // Complete Solo -> Duel Win -> Twist -> Troll LAST (standard Home UI order!)
     const solo = await localStore.startRace({ mode: 'solo-daily', dayKey: todayKey });
+    const soloLen = solo.countdownSprint ? 45 : solo.sequence.length;
+    const soloStepMs = solo.limitMs
+      ? Math.max(85, Math.floor((solo.limitMs - 1500) / Math.max(1, soloLen)))
+      : 150;
     await localStore.finishSoloRace({
       raceId: solo.raceId,
       mode: 'solo-daily',
-      keyLog: makeValidLog(solo.sequence.length, 150, 120),
+      keyLog: makeValidLog(soloLen, soloStepMs, 120),
       mistakes: 0,
       falseStarted: false,
+      timedOut: Boolean(solo.countdownSprint),
+      inputMode: solo.clickOnly || solo.mirrored ? 'pointer' : 'keyboard',
     });
 
     await localStore.joinQueue('duel-daily');

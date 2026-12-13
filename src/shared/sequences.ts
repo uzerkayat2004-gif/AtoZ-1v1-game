@@ -49,7 +49,7 @@ export function generateSequence(
 
 const VOWELS = new Set(['A', 'E', 'I', 'O', 'U']);
 
-const BO7_ROUND_MODES = [
+export const BO7_ROUND_MODES = [
   'classic',
   'reverse',
   'shuffled',
@@ -58,6 +58,107 @@ const BO7_ROUND_MODES = [
   'alphabet-sandwich',
   'half-reverse',
 ] as const;
+
+export type Bo7RoundRuleMode = (typeof BO7_ROUND_MODES)[number];
+
+const BO7_ROUND_LABELS: Record<Bo7RoundRuleMode, string> = {
+  classic: 'Classic A→Z',
+  reverse: 'Reverse Z→A',
+  shuffled: 'Random Shuffle',
+  'every-other': 'Every Other (A C E…)',
+  'double-vowels': 'Double Vowels',
+  'alphabet-sandwich': 'Alphabet Sandwich',
+  'half-reverse': 'Half Reverse (A–M, Z–N)',
+};
+
+function generateBo7ModeSequence(
+  mode: Bo7RoundRuleMode,
+  dayKey: string,
+  matchId: string,
+  roundNumber: number
+): string[] {
+  if (mode === 'classic') return [...ALPHABET];
+  if (mode === 'reverse') return [...ALPHABET].reverse();
+  if (mode === 'shuffled') {
+    return generateSequence('shuffled', {
+      seed: `${dayKey}:${matchId}:bo7r${roundNumber}`,
+      runs: 1,
+    });
+  }
+  if (mode === 'every-other') return ALPHABET.filter((_, i) => i % 2 === 0);
+  if (mode === 'double-vowels') {
+    const out: string[] = [];
+    for (const ch of ALPHABET) {
+      out.push(ch);
+      if (VOWELS.has(ch)) out.push(ch);
+    }
+    return out;
+  }
+  if (mode === 'alphabet-sandwich') {
+    const out: string[] = [];
+    for (let i = 0; i < 13; i++) {
+      out.push(ALPHABET[i]!);
+      out.push(ALPHABET[25 - i]!);
+    }
+    return out;
+  }
+  return [...ALPHABET.slice(0, 13), ...ALPHABET.slice(13).reverse()];
+}
+
+export function getDailyDuelRoundInfo(
+  dayKey: string,
+  kind: DuelDailyKind,
+  matchId: string,
+  roundNumber: number
+): { sequence: string[]; sequenceMode: SequenceMode; ruleLabel: string } {
+  if (kind === 'bo7-mixed') {
+    const idx = Math.max(0, roundNumber - 1) % BO7_ROUND_MODES.length;
+    const mode = BO7_ROUND_MODES[idx] ?? 'classic';
+    const seqMode: SequenceMode =
+      mode === 'reverse' ? 'reverse' : mode === 'shuffled' ? 'shuffled' : 'classic';
+    return {
+      sequence: generateBo7ModeSequence(mode, dayKey, matchId, roundNumber),
+      sequenceMode: seqMode,
+      ruleLabel: BO7_ROUND_LABELS[mode],
+    };
+  }
+  if (kind === 'random-letters') {
+    return {
+      sequence: generateSequence('shuffled', {
+        seed: `${dayKey}:${matchId}:${roundNumber}`,
+        runs: 1,
+      }),
+      sequenceMode: 'shuffled',
+      ruleLabel: 'Random Shuffle',
+    };
+  }
+  if (kind === 'relay') {
+    return {
+      sequence: [...ALPHABET, ...[...ALPHABET].reverse()],
+      sequenceMode: 'classic',
+      ruleLabel: 'Relay 52',
+    };
+  }
+  if (kind === 'double-atoz') {
+    return {
+      sequence: generateSequence('classic', { runs: 2 }),
+      sequenceMode: 'classic',
+      ruleLabel: 'Double A→Z',
+    };
+  }
+  if (kind === 'reverse') {
+    return {
+      sequence: generateSequence('reverse', { runs: 1 }),
+      sequenceMode: 'reverse',
+      ruleLabel: 'Reverse Z→A',
+    };
+  }
+  return {
+    sequence: generateSequence('classic', { runs: 1 }),
+    sequenceMode: 'classic',
+    ruleLabel: 'Classic A→Z',
+  };
+}
 
 export function getDailySoloSequence(dayKey: string, kind: SoloDailyKind): string[] {
   if (kind === 'random-letters' || kind === 'memory-flash') {
@@ -95,7 +196,7 @@ export function getDailySoloSequence(dayKey: string, kind: SoloDailyKind): strin
     return generateSequence('classic', { runs: 3 });
   }
   if (kind === 'countdown-sprint') {
-    return generateSequence('classic', { runs: 4 });
+    return generateSequence('classic', { runs: 10 });
   }
   return generateSequence('classic', { runs: 1 });
 }
@@ -106,52 +207,7 @@ export function getDailyDuelRoundSequence(
   matchId: string,
   roundNumber: number
 ): string[] {
-  if (kind === 'random-letters') {
-    return generateSequence('shuffled', {
-      seed: `${dayKey}:${matchId}:${roundNumber}`,
-      runs: 1,
-    });
-  }
-  if (kind === 'relay') {
-    return [...ALPHABET, ...[...ALPHABET].reverse()];
-  }
-  if (kind === 'double-atoz') {
-    return generateSequence('classic', { runs: 2 });
-  }
-  if (kind === 'reverse') {
-    return generateSequence('reverse', { runs: 1 });
-  }
-  if (kind === 'bo7-mixed') {
-    const idx = Math.max(0, roundNumber - 1) % BO7_ROUND_MODES.length;
-    const mode = BO7_ROUND_MODES[idx] ?? 'classic';
-    if (mode === 'classic') return [...ALPHABET];
-    if (mode === 'reverse') return [...ALPHABET].reverse();
-    if (mode === 'shuffled') {
-      return generateSequence('shuffled', {
-        seed: `${dayKey}:${matchId}:bo7r${roundNumber}`,
-        runs: 1,
-      });
-    }
-    if (mode === 'every-other') return ALPHABET.filter((_, i) => i % 2 === 0);
-    if (mode === 'double-vowels') {
-      const out: string[] = [];
-      for (const ch of ALPHABET) {
-        out.push(ch);
-        if (VOWELS.has(ch)) out.push(ch);
-      }
-      return out;
-    }
-    if (mode === 'alphabet-sandwich') {
-      const out: string[] = [];
-      for (let i = 0; i < 13; i++) {
-        out.push(ALPHABET[i]!);
-        out.push(ALPHABET[25 - i]!);
-      }
-      return out;
-    }
-    return [...ALPHABET.slice(0, 13), ...ALPHABET.slice(13).reverse()];
-  }
-  return generateSequence('classic', { runs: 1 });
+  return getDailyDuelRoundInfo(dayKey, kind, matchId, roundNumber).sequence;
 }
 
 export const SEQUENCE_LABELS: Record<SequenceMode, string> = {

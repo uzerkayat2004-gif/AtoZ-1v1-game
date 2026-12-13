@@ -125,7 +125,7 @@ describe('AtoZ v0.0.28 Inter-round 30s break & Ready gate', () => {
 
     const countdownSpec = getSoloChallengeByRuleId('solo:countdown-sprint', '2026-12-02');
     expect(countdownSpec.kind).toBe('countdown-sprint');
-    expect(countdownSpec.runs).toBe(4);
-    expect(generateSequence(countdownSpec.sequenceMode, { seed: 'seed-cd', runs: countdownSpec.runs })).toHaveLength(104);
+    expect(countdownSpec.runs).toBe(10);
+    expect(generateSequence(countdownSpec.sequenceMode, { seed: 'seed-cd', runs: countdownSpec.runs })).toHaveLength(260);
   });
 });

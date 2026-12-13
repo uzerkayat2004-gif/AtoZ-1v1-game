@@ -84,16 +84,16 @@ export const SOLO_DAILY_CONFIG = {
 export const DUEL_DAILY_CONFIG = {
   randomLetters: {
     name: 'Random Letters',
-    description: 'Best of 3 rounds with the same shared seeded shuffle each round.',
-    seriesFormat: 3 as const,
+    description: 'One-round showdown with the same shared seeded letter shuffle.',
+    seriesFormat: 1 as const,
     roundLimitMs: 30000,
     runs: 1,
   },
   mirrorDuel: {
     name: 'Mirror Duel',
     description:
-      "Best of 3 with a flipped left-to-right keyboard. Mouse only. Your real keyboard won't work in this one.",
-    seriesFormat: 3 as const,
+      "One-round showdown with a flipped left-to-right keyboard. Mouse only. Your real keyboard won't work in this one.",
+    seriesFormat: 1 as const,
     roundLimitMs: 45000,
     runs: 1,
   },
@@ -113,8 +113,8 @@ export const DUEL_DAILY_CONFIG = {
   },
   relay: {
     name: 'Relay 52',
-    description: 'Best of 3 marathon: A to Z forward, then Z to A right back.',
-    seriesFormat: 3 as const,
+    description: 'One-round 52-letter marathon: A to Z forward, then Z to A right back.',
+    seriesFormat: 1 as const,
     roundLimitMs: 55000,
     runs: 2,
   },

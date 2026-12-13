@@ -264,9 +264,10 @@ export const TO_RECORD_VOICE_CATEGORIES: ReadonlySet<VoiceCategory> = new Set();
 export function resolveRoundResultVoiceCategory(
   roundNumber: number,
   outcome: 'win' | 'lose' | 'draw'
-): VoiceCategory {
-  const clamped = Math.max(1, Math.min(5, Math.floor(roundNumber)));
-  return `round_${clamped}_${outcome}` as VoiceCategory;
+): VoiceCategory | null {
+  const rounded = Math.floor(roundNumber);
+  if (rounded < 1 || rounded > 5) return null;
+  return `round_${rounded}_${outcome}` as VoiceCategory;
 }
 
 /**

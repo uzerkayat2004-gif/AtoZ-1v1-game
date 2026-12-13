@@ -17,6 +17,7 @@ import { formatShortUtcDate } from '../../shared/calendar';
 import { getCountryByCode } from '../../shared/countries';
 import { getTierInfo, isPlaced } from '../../shared/elo';
 import { ALPHABET } from '../../shared/sequences';
+import { formatChallengeScore } from '../../shared/scoring';
 import type {
   EloHistoryPoint,
   PlayerProfile,
@@ -225,6 +226,7 @@ export function CareerView({
     key,
     label: pb.label,
     timeMs: pb.timeMs,
+    scoreUnit: pb.scoreUnit,
     dateText: pb.setAtDayKey ? formatShortUtcDate(pb.setAtDayKey) : 'Recorded',
   }));
   if (profile.sprintPbMs && !storedPbs.some((p) => p.key === 'sprint:classic')) {
@@ -232,17 +234,24 @@ export function CareerView({
       key: 'sprint:classic',
       label: 'Sprint · Classic A→Z',
       timeMs: profile.sprintPbMs,
+      scoreUnit: 'ms',
       dateText: 'All-time PB',
     });
   }
   if (
-    soloStatus.officialTimeMs !== null &&
+    (soloStatus.officialTimeMs !== null ||
+      (soloStatus.scoreUnit === 'letters' &&
+        typeof soloStatus.officialLettersCount === 'number')) &&
     !storedPbs.some((p) => p.key.startsWith('solo:'))
   ) {
     storedPbs.push({
       key: 'solo:today',
       label: "Today's Solo",
-      timeMs: soloStatus.officialTimeMs,
+      timeMs:
+        soloStatus.scoreUnit === 'letters' && typeof soloStatus.officialLettersCount === 'number'
+          ? soloStatus.officialLettersCount
+          : (soloStatus.officialTimeMs ?? 0),
+      scoreUnit: soloStatus.scoreUnit ?? 'ms',
       dateText: 'Today',
     });
   }
@@ -566,7 +575,7 @@ export function CareerView({
                   <div className="font-mono text-[10px] font-bold text-ink-3">{pb.dateText}</div>
                 </div>
                 <span className="shrink-0 font-mono text-sm font-extrabold text-accent">
-                  {formatMs(pb.timeMs)}
+                  {formatChallengeScore(pb.timeMs, pb.scoreUnit)}
                 </span>
               </div>
             ))}
@@ -736,8 +745,12 @@ export function CareerView({
                 </div>
 
                 <div className="flex items-center gap-2 font-mono font-bold">
-                  {m.timeMs !== null && (
-                    <span className="text-ink">{formatMs(m.timeMs)}</span>
+                  {(m.timeMs !== null || typeof m.lettersCount === 'number') && (
+                    <span className="text-ink">
+                      {m.scoreUnit === 'letters'
+                        ? formatChallengeScore(m.lettersCount ?? m.timeMs ?? 0, 'letters')
+                        : formatMs(m.timeMs ?? 0)}
+                    </span>
                   )}
                   {typeof m.eloDelta === 'number' && m.eloDelta !== 0 && (
                     <span className={m.eloDelta > 0 ? 'text-win' : 'text-danger'}>
@@ -781,11 +794,15 @@ export function CareerView({
           spec={{
             resultKey: `career:${profile.userId}:${postNumber}:${profile.rating}:${profile.streak}`,
             badge: 'Career Stats',
-            headline: soloStatus.officialTimeMs
-              ? formatMs(soloStatus.officialTimeMs)
-              : profile.sprintPbMs
-                ? formatMs(profile.sprintPbMs)
-                : `${profile.rating} Elo`,
+            headline:
+              soloStatus.scoreUnit === 'letters' &&
+              typeof soloStatus.officialLettersCount === 'number'
+                ? `${soloStatus.officialLettersCount} letters`
+                : soloStatus.officialTimeMs
+                  ? formatMs(soloStatus.officialTimeMs)
+                  : profile.sprintPbMs
+                    ? formatMs(profile.sprintPbMs)
+                    : `${profile.rating} Elo`,
             subheadline: `${profile.username} · ${tierInfo.label}`,
             stats: [
               { label: 'Rating', value: `${profile.rating} Elo` },
@@ -807,9 +824,13 @@ export function CareerView({
         imageSpec={{
           resultKey: `career:${profile.userId}:${postNumber}:${profile.rating}:${profile.streak}`,
           badge: 'Career Stats',
-          headline: soloStatus.officialTimeMs
-            ? formatMs(soloStatus.officialTimeMs)
-            : `${profile.rating} Elo`,
+          headline:
+            soloStatus.scoreUnit === 'letters' &&
+            typeof soloStatus.officialLettersCount === 'number'
+              ? `${soloStatus.officialLettersCount} letters`
+              : soloStatus.officialTimeMs
+                ? formatMs(soloStatus.officialTimeMs)
+                : `${profile.rating} Elo`,
           subheadline: `${profile.username} · ${tierInfo.label}`,
           stats: [{ label: 'Rating', value: `${profile.rating} Elo` }],
           shareText: `${profile.username} on AtoZ 1v1 · ${profile.rating} Elo`,

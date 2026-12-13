@@ -216,11 +216,22 @@ function formatSplashMs(ms: number): string {
 
 export function selectViewerBestToday(init?: InitPayload | null): SplashViewerBest | null {
   if (!init) return null;
-  if (init.soloStatus?.completed && typeof init.soloStatus.officialTimeMs === 'number') {
-    return {
-      timeDisplay: formatSplashMs(init.soloStatus.officialTimeMs),
-      rank: init.soloStatus.rank ?? null,
-    };
+  if (init.soloStatus?.completed) {
+    if (
+      init.soloStatus.scoreUnit === 'letters' &&
+      typeof init.soloStatus.officialLettersCount === 'number'
+    ) {
+      return {
+        timeDisplay: `${Math.round(init.soloStatus.officialLettersCount)} letters`,
+        rank: init.soloStatus.rank ?? null,
+      };
+    }
+    if (typeof init.soloStatus.officialTimeMs === 'number') {
+      return {
+        timeDisplay: formatSplashMs(init.soloStatus.officialTimeMs),
+        rank: init.soloStatus.rank ?? null,
+      };
+    }
   }
   const curRow = init.boards?.['today-solo']?.currentUserRow;
   if (curRow && !isBotOrFakeLeaderboardRow(curRow) && curRow.displayValue) {

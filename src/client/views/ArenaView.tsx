@@ -48,7 +48,7 @@ import {
   type RuleGateSource,
   type RuleGateState,
 } from '../../shared/ruleGate';
-import { generateSequence } from '../../shared/sequences';
+import { ALPHABET, generateSequence } from '../../shared/sequences';
 import {
   TROLL_ABCD_FLIP_MS,
   TROLL_BLACKOUT_BLINK_MS,
@@ -571,6 +571,9 @@ function ArenaRoundRunner({
     session.kind === 'live-match' &&
     Boolean(liveMatch?.pressureShrink ?? liveMatch?.duelKind === 'pressure');
   const isBo7Mixed = session.kind === 'live-match' && liveMatch?.duelKind === 'bo7-mixed';
+  const isHandicapMode =
+    session.kind === 'live-match' &&
+    Boolean(liveMatch?.handicapEnabled || liveMatch?.duelKind === 'handicap');
 
   const [shiftLocked, setShiftLocked] = useState(false);
   const shiftLockedRef = useRef(false);
@@ -1080,6 +1083,8 @@ function ArenaRoundRunner({
       : session.kind === 'twist' || session.kind === 'troll'
         ? (session.viewer?.userId ?? 'player')
         : 'solo';
+  const selfHandicapMs =
+    isHandicapMode && liveMatch ? Math.max(0, liveMatch.handicapMsByUser?.[viewerUserId] ?? 0) : 0;
 
   const limitMs =
     session.kind === 'solo'
@@ -3131,6 +3136,15 @@ function ArenaRoundRunner({
         }
       }
 
+      if (countdownSprint && hitState.sequence.length - hitState.cursor < 26) {
+        hitState = {
+          ...hitState,
+          phase: 'racing',
+          finishTimeMs: null,
+          sequence: [...hitState.sequence, ...ALPHABET],
+        };
+      }
+
       typingRef.current = hitState;
       setTypingState(hitState);
       setStunRatio(0);
@@ -3219,7 +3233,10 @@ function ArenaRoundRunner({
       }
 
       const effectivelyCompleted =
-        outcome.completed && !prankEndedFastForward && hitState.cursor >= hitState.sequence.length;
+        outcome.completed &&
+        !countdownSprint &&
+        !prankEndedFastForward &&
+        hitState.cursor >= hitState.sequence.length;
       if (effectivelyCompleted) {
         const finalKeyMs = hitState.keyLog[hitState.keyLog.length - 1]?.[1];
         if (finalKeyMs !== undefined) {
@@ -3249,6 +3266,7 @@ function ArenaRoundRunner({
     [
       activeCup?.opponentSource,
       audioProfile,
+      countdownSprint,
       cupRoundSpec,
       dojoBotSchedule,
       liveMatch,
@@ -3811,7 +3829,10 @@ function ArenaRoundRunner({
         oppReady: oppPlayer ? Boolean(liveMatch.readyBy?.[oppPlayer.userId]) : false,
         oppIsInstantBot: Boolean(oppPlayer?.isBot),
         pending: readyActionPending,
-        nextRoundLabel: liveMatch.duelKind === 'bo7-mixed' ? liveMatch.sequenceMode : undefined,
+        nextRoundLabel:
+          liveMatch.duelKind === 'bo7-mixed'
+            ? (liveMatch.nextRoundRuleLabel ?? liveMatch.sequenceMode)
+            : undefined,
       };
     } else if (
       session.kind === 'cup-match' &&
@@ -3916,12 +3937,18 @@ function ArenaRoundRunner({
     viewerUserId,
   ]);
 
-  const displaySelfCursor = completedRoundCursors?.selfCursor ?? typingState.cursor;
-  const displayRivalCursor = completedRoundCursors?.oppCursor ?? rivalCursor;
   const displayTotalLetters = completedRoundCursors?.total ?? totalLetters;
-  const displayPlayerPct = Math.round(
-    (displaySelfCursor / Math.max(1, displayTotalLetters)) * 100
-  );
+  const displaySelfCursor = completedRoundCursors?.selfCursor ?? typingState.cursor;
+  const baseRivalCursor = completedRoundCursors?.oppCursor ?? rivalCursor;
+  const displayRivalCursor =
+    completedRoundCursors || !isStealMode
+      ? baseRivalCursor
+      : Math.min(displayTotalLetters, baseRivalCursor + typingState.mistakes);
+  const displayPlayerPct = countdownSprint
+    ? limitMs && typingState.phase === 'racing'
+      ? Math.min(100, Math.round((elapsedMs / Math.max(1, limitMs)) * 100))
+      : 0
+    : Math.round((displaySelfCursor / Math.max(1, displayTotalLetters)) * 100);
   const displayRivalPct = Math.round(
     (displayRivalCursor / Math.max(1, displayTotalLetters)) * 100
   );
@@ -4314,7 +4341,9 @@ function ArenaRoundRunner({
             </div>
             <span className="font-mono text-xs font-bold text-ink" data-testid="self-lane-progress">
               {oppPlayer && session.kind !== 'twist' ? `${selfScore} · ` : ''}
-              {displaySelfCursor}/{displayTotalLetters}
+              {countdownSprint
+                ? `${displaySelfCursor} ${displaySelfCursor === 1 ? 'letter' : 'letters'}`
+                : `${displaySelfCursor}/${displayTotalLetters}`}
             </span>
           </div>
 
@@ -4348,12 +4377,19 @@ function ArenaRoundRunner({
           )}
 
           {soloGhosts.map((ghost, idx) => {
+            const ghostMax = countdownSprint
+              ? Math.max(1, ghost.cursor ?? ghost.offsetsMs.length)
+              : Math.max(1, totalLetters);
             const gCursor =
               typingState.phase === 'racing'
-                ? computeGhostCursorAtElapsed(ghost.offsetsMs, elapsedMs)
+                ? Math.min(ghostMax, computeGhostCursorAtElapsed(ghost.offsetsMs, elapsedMs))
                 : 0;
-            const gPct = Math.round((gCursor / Math.max(1, totalLetters)) * 100);
-            const gChar = gCursor >= totalLetters ? '✓' : (typingState.sequence[gCursor] ?? 'A');
+            const gPct = Math.round((gCursor / ghostMax) * 100);
+            const gChar = countdownSprint
+              ? `${gCursor} letters`
+              : gCursor >= totalLetters
+                ? '✓'
+                : (typingState.sequence[gCursor] ?? 'A');
             const label = ghost.isOwnPb
               ? 'YOUR PB'
               : idx === 0
@@ -4404,11 +4440,21 @@ function ArenaRoundRunner({
           )}
         </div>
 
-        {(isStealMode || isPressureMode || isBo7Mixed) && typingState.phase === 'racing' && (
+        {(isStealMode || isPressureMode || isBo7Mixed || isHandicapMode) && typingState.phase === 'racing' && (
           <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold">
             {isStealMode && (
               <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-amber-700 dark:text-amber-300">
-                Steal Mode · Every mistake helps opponent
+                Steal · Rival +{typingState.mistakes} free {typingState.mistakes === 1 ? 'letter' : 'letters'}
+              </span>
+            )}
+            {isHandicapMode && (
+              <span
+                className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-emerald-700 dark:text-emerald-300"
+                data-testid="handicap-active-badge"
+              >
+                {selfHandicapMs > 0
+                  ? `⚖️ Elo Handicap · -${(selfHandicapMs / 1000).toFixed(2)}s edge`
+                  : '⚖️ Elo Balanced'}
               </span>
             )}
             {isPressureMode && (
@@ -5330,6 +5376,7 @@ function ArenaRoundRunner({
             customRows={trollEffectiveCustomRows}
             keyDisplayMap={trollKeyDisplayMap}
             modeBadge={keyboardModeBadge}
+            countdownSprint={countdownSprint}
             onLetterPress={(l) => handleLetterInput(l, undefined, { inputMethod: 'pointer' })}
           />
         </div>

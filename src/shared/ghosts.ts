@@ -142,15 +142,24 @@ export function scaleGhostOffsets(
 export function mergeLeaderboardWithStoredGhosts(
   storedRuns: readonly GhostRun[],
   boardRows: readonly LeaderboardRow[],
-  letterCount: number
+  letterCount: number,
+  options?: { scoreUnit?: 'ms' | 'letters' | undefined; limitMs?: number | undefined }
 ): GhostRun[] {
+  const isLetters = options?.scoreUnit === 'letters';
+  const defaultLimitMs = options?.limitMs ?? 10_000;
   const validStored = storedRuns.filter(
     (g) => !g.isBot && Array.isArray(g.offsetsMs) && g.offsetsMs.length > 0 && g.totalMs > 0
   );
   const byUser = new Map<string, GhostRun>();
   for (const g of validStored) {
     const prev = byUser.get(g.userId);
-    if (!prev || g.totalMs < prev.totalMs) {
+    if (isLetters) {
+      const gLetters = g.cursor ?? g.offsetsMs.length;
+      const pLetters = prev ? (prev.cursor ?? prev.offsetsMs.length) : 0;
+      if (!prev || gLetters > pLetters) {
+        byUser.set(g.userId, g);
+      }
+    } else if (!prev || g.totalMs < prev.totalMs) {
       byUser.set(g.userId, g);
     }
   }
@@ -161,33 +170,67 @@ export function mergeLeaderboardWithStoredGhosts(
   for (const row of boardRows) {
     if (!row.userId || row.score <= 0) continue;
     const stored = byUser.get(row.userId);
-    const totalMs = Math.round(row.score);
-    const offsetsMs = stored
-      ? scaleGhostOffsets(stored.offsetsMs, totalMs, letterCount)
-      : buildBotGhostOffsets(totalMs, letterCount);
+    if (isLetters) {
+      const count = Math.max(1, Math.round(row.score));
+      const totalMs = stored ? Math.round(stored.totalMs) : defaultLimitMs;
+      const offsetsMs =
+        stored && stored.offsetsMs.length >= count
+          ? stored.offsetsMs.slice(0, count)
+          : buildBotGhostOffsets(totalMs, count);
+      merged.push({
+        userId: row.userId,
+        username: row.username,
+        avatarUrl: row.avatarUrl ?? stored?.avatarUrl ?? null,
+        totalMs,
+        offsetsMs,
+        cursor: count,
+      });
+    } else {
+      const totalMs = Math.round(row.score);
+      const offsetsMs = stored
+        ? scaleGhostOffsets(stored.offsetsMs, totalMs, letterCount)
+        : buildBotGhostOffsets(totalMs, letterCount);
 
-    merged.push({
-      userId: row.userId,
-      username: row.username,
-      avatarUrl: row.avatarUrl ?? stored?.avatarUrl ?? null,
-      totalMs,
-      offsetsMs,
-    });
+      merged.push({
+        userId: row.userId,
+        username: row.username,
+        avatarUrl: row.avatarUrl ?? stored?.avatarUrl ?? null,
+        totalMs,
+        offsetsMs,
+      });
+    }
     includedIds.add(row.userId);
   }
 
   for (const g of validStored) {
     if (includedIds.has(g.userId)) continue;
-    merged.push({
-      userId: g.userId,
-      username: g.username,
-      avatarUrl: g.avatarUrl,
-      totalMs: Math.round(g.totalMs),
-      offsetsMs: scaleGhostOffsets(g.offsetsMs, g.totalMs, letterCount),
-    });
+    if (isLetters) {
+      const count = Math.max(1, Math.round(g.cursor ?? g.offsetsMs.length));
+      merged.push({
+        userId: g.userId,
+        username: g.username,
+        avatarUrl: g.avatarUrl,
+        totalMs: Math.round(g.totalMs),
+        offsetsMs: g.offsetsMs.slice(0, count),
+        cursor: count,
+      });
+    } else {
+      merged.push({
+        userId: g.userId,
+        username: g.username,
+        avatarUrl: g.avatarUrl,
+        totalMs: Math.round(g.totalMs),
+        offsetsMs: scaleGhostOffsets(g.offsetsMs, g.totalMs, letterCount),
+      });
+    }
     includedIds.add(g.userId);
   }
 
+  if (isLetters) {
+    return merged.sort(
+      (a, b) => (b.cursor ?? b.offsetsMs.length) - (a.cursor ?? a.offsetsMs.length)
+    );
+  }
   return merged.sort((a, b) => a.totalMs - b.totalMs);
 }
 

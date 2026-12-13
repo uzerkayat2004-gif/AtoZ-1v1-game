@@ -15,6 +15,8 @@ export type KeyLogValidationInput = {
   maxWallClockLagMs?: number | undefined;
   /** Optional race time limit (ms); when set, incomplete keyLog timestamps cannot exceed limitMs + 1500ms. */
   maxKeyTimestampMs?: number | undefined;
+  /** Countdown Sprint blitz mode: allows endless A-Z wrapping for duration limit and completes on >= 1 letter. */
+  countdownSprint?: boolean | undefined;
   /** Required stun delay after a mistake (ms). Pass 0 for rules that disable stun (e.g. Typo Tax). */
   mistakeStunMs?: number | undefined;
   minInterKeyGapMs?: number | undefined;
@@ -80,6 +82,7 @@ export function validateKeyLog(input: KeyLogValidationInput): KeyLogValidationRe
     clickOnly = false,
     inputMode,
     allowIncomplete = false,
+    countdownSprint = false,
   } = input;
 
   if (clickOnly && (inputMode === 'keyboard' || inputMode === 'mixed')) {
@@ -95,7 +98,9 @@ export function validateKeyLog(input: KeyLogValidationInput): KeyLogValidationRe
   const flagThreshold26 =
     input.flagBelow26EquivalentMs ?? ANTI_CHEAT_CONFIG.flagBelow26EquivalentMs;
 
-  const maxLogEntries = Math.max(expectedLength * 10, 512);
+  const maxLogEntries = countdownSprint
+    ? Math.max(expectedLength * 10, 2048)
+    : Math.max(expectedLength * 10, 512);
   if (!Array.isArray(keyLog) || expectedLength <= 0 || keyLog.length > maxLogEntries) {
     return { valid: false, reason: 'invalid-log-shape' };
   }
@@ -125,8 +130,11 @@ export function validateKeyLog(input: KeyLogValidationInput): KeyLogValidationRe
       return { valid: false, reason: 'invalid-log-shape' };
     }
 
-    // Never allow indices outside [0, expectedLength - 1] or extra keystrokes past completion
-    if (letterIndex < 0 || letterIndex >= expectedLength || expectedCursor >= expectedLength) {
+    // Never allow negative indices; allow endless cycling past expectedLength only in countdownSprint blitz mode
+    if (
+      letterIndex < 0 ||
+      (!countdownSprint && (letterIndex >= expectedLength || expectedCursor >= expectedLength))
+    ) {
       return { valid: false, reason: 'wrong-letter-order' };
     }
 
@@ -175,12 +183,49 @@ export function validateKeyLog(input: KeyLogValidationInput): KeyLogValidationRe
     prevEventMs = msSinceStart;
   }
 
-  const completed = expectedCursor === expectedLength;
   const totalAttempts = expectedCursor + mistakesInLog;
   const accuracyPct =
     totalAttempts > 0
       ? Math.max(0, Math.min(100, Math.round((expectedCursor / totalAttempts) * 1000) / 10))
       : 100;
+
+  if (countdownSprint) {
+    if (expectedCursor < 1) {
+      return { valid: false, reason: 'incomplete-sequence' };
+    }
+    if (prevCorrectMs !== null) {
+      const partialServerElapsedMs = serverNowMs - startedAtMs;
+      if (partialServerElapsedMs < prevCorrectMs - wallTolerance) {
+        return { valid: false, reason: 'wall-clock-mismatch' };
+      }
+      if (expectedCursor >= 5) {
+        const minPartialMs = Math.round(
+          (expectedCursor / GAME_CONFIG.alphabetLength) * minValid26
+        );
+        if (prevCorrectMs < minPartialMs) {
+          return { valid: false, reason: 'too-fast' };
+        }
+      }
+    }
+    const partialEq26 =
+      prevCorrectMs !== null && prevCorrectMs > 0
+        ? Math.round((prevCorrectMs * GAME_CONFIG.alphabetLength) / expectedCursor)
+        : null;
+    const partialFlagged =
+      partialEq26 !== null && expectedCursor >= 5 && partialEq26 < flagThreshold26;
+    return {
+      valid: true,
+      completed: true,
+      reachedIndex: expectedCursor,
+      timeMs: prevCorrectMs !== null ? Math.round(prevCorrectMs) : null,
+      equivalent26Ms: partialEq26,
+      flaggedUnverified: partialFlagged,
+      mistakesInLog,
+      accuracyPct,
+    };
+  }
+
+  const completed = expectedCursor === expectedLength;
 
   if (!completed) {
     if (!allowIncomplete) {

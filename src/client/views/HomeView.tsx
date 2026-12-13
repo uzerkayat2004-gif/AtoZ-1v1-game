@@ -1069,7 +1069,9 @@ export function HomeView({
                   TODAY&apos;S SOLO
                 </span>
                 <span className="rounded-full bg-black/5 px-2.5 py-0.5 font-mono text-[11px] font-bold text-ink-2 dark:bg-white/8">
-                  {daily.solo.letterCount} letters · {formatLimitSeconds(daily.solo.limitMs)} limit
+                  {daily.solo.countdownSprint
+                    ? `${formatLimitSeconds(daily.solo.limitMs)} blitz · Unlimited A–Z`
+                    : `${daily.solo.letterCount} letters · ${formatLimitSeconds(daily.solo.limitMs)} limit`}
                 </span>
               </div>
 
@@ -1086,11 +1088,18 @@ export function HomeView({
               </div>
 
               <div className="subtile flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs">
-                {soloStatus.completed && soloStatus.officialTimeMs !== null ? (
+                {soloStatus.completed &&
+                (daily.solo.countdownSprint
+                  ? soloStatus.officialLettersCount !== null &&
+                    soloStatus.officialLettersCount !== undefined
+                  : soloStatus.officialTimeMs !== null) ? (
                   <>
                     <span className="inline-flex items-center gap-1.5 font-bold text-win">
                       <CheckCircle2 className="h-4 w-4 shrink-0" />
-                      {formatMs(soloStatus.officialTimeMs)}
+                      {daily.solo.countdownSprint &&
+                      typeof soloStatus.officialLettersCount === 'number'
+                        ? `${soloStatus.officialLettersCount} ${soloStatus.officialLettersCount === 1 ? 'letter' : 'letters'}`
+                        : formatMs(soloStatus.officialTimeMs!)}
                     </span>
                     <span className="font-mono font-bold text-ink-2">
                       {soloStatus.unverified
@@ -1102,7 +1111,11 @@ export function HomeView({
                   </>
                 ) : (
                   <>
-                    <span className="font-semibold text-ink-2">First finish locks your rank</span>
+                    <span className="font-semibold text-ink-2">
+                      {daily.solo.countdownSprint
+                        ? 'Highest letter count wins today'
+                        : 'First finish locks your rank'}
+                    </span>
                     <span className="font-mono font-bold text-ink-3">
                       {soloStatus.totalPlayers} played today
                     </span>
@@ -1120,7 +1133,9 @@ export function HomeView({
                 {!loggedIn
                   ? 'Log in to Race Solo'
                   : soloStatus.completed
-                    ? 'Beat your time'
+                    ? daily.solo.countdownSprint
+                      ? 'Beat your score'
+                      : 'Beat your time'
                     : 'Race Solo'}
                 <ArrowRight className="h-4 w-4" />
               </button>

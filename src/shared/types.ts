@@ -190,6 +190,7 @@ export type EloHistoryPoint = {
 export type ModePbEntry = {
   label: string;
   timeMs: number;
+  scoreUnit?: 'ms' | 'letters' | undefined;
   setAtDayKey: string;
 };
 
@@ -199,6 +200,8 @@ export type RecentMatchEntry = {
   ruleName?: string | undefined;
   result: 'win' | 'loss' | 'done';
   timeMs: number | null;
+  scoreUnit?: 'ms' | 'letters' | undefined;
+  lettersCount?: number | undefined;
   opponent?: string | undefined;
   eloDelta?: number | undefined;
   dayKey: string;
@@ -329,6 +332,7 @@ export type LeaderboardResponse = {
   tab: BoardTabId;
   dayKey: string;
   monthKey: string;
+  scoreUnit?: 'ms' | 'letters' | undefined;
   scope?: RankingScope | undefined;
   filterCode?: string | undefined;
   rows: LeaderboardRow[];
@@ -361,6 +365,8 @@ export type LivePulseData = {
 export type SoloStatus = {
   completed: boolean;
   officialTimeMs: number | null;
+  scoreUnit?: 'ms' | 'letters' | undefined;
+  officialLettersCount?: number | null | undefined;
   passed: boolean | null;
   unverified: boolean;
   rank: number | null;
@@ -1235,6 +1241,11 @@ export type SoloFinishResponse = {
   reason?: string | undefined;
   unverified: boolean;
   timeMs: number | null;
+  rawTimeMs?: number | null | undefined;
+  overLimit?: boolean | undefined;
+  countdownSprint?: boolean | undefined;
+  scoreUnit?: 'ms' | 'letters' | undefined;
+  lettersCount?: number | undefined;
   completed: boolean;
   passed: boolean;
   limitMs: number | null;
@@ -1255,6 +1266,7 @@ export type SoloFinishResponse = {
   tookRank1Today?: boolean | undefined;
   improvedToday?: boolean | undefined;
   officialBestTimeMs?: number | null | undefined;
+  officialBestCount?: number | null | undefined;
   updatedBoard?: LeaderboardResponse | undefined;
   canShare: boolean;
   sharedToday: boolean;
@@ -1275,6 +1287,8 @@ export type RoundSubmission = {
   userId: string;
   finished: boolean;
   validTimeMs: number | null;
+  effectiveTimeMs?: number | undefined;
+  stolenLetters?: number | undefined;
   cursor: number;
   mistakes: number;
   accuracyPct: number;
@@ -1288,6 +1302,7 @@ export type MatchRoundSummary = {
   winnerUserId: string | null;
   replayed: boolean;
   sequenceMode: SequenceMode;
+  roundRuleLabel?: string | undefined;
   letterCount: number;
   players: Record<string, RoundSubmission>;
 };
@@ -1336,6 +1351,7 @@ export type MatchState = {
   unrankedBotFallback: boolean;
   duelKind?: DuelDailyKind | undefined;
   sequenceMode: SequenceMode;
+  nextRoundRuleLabel?: string | undefined;
   seriesFormat: SeriesFormat;
   runs: number;
   letterCount: number;
@@ -1344,6 +1360,7 @@ export type MatchState = {
   mirrored?: boolean | undefined;
   suddenDeath?: boolean | undefined;
   handicapEnabled?: boolean | undefined;
+  handicapMsByUser?: Record<string, number> | undefined;
   tugOfWar?: boolean | undefined;
   stealOnMistake?: boolean | undefined;
   pressureShrink?: boolean | undefined;

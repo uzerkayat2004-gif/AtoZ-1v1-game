@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { LIVE_MATCH_CONFIG, MATCH_EMOTES } from '../../src/shared/config';
 import { pickBotReadyDelayMs, markPlayerPresenceInState, markPlayerReadyInState } from '../../src/shared/readyStateMachine';
 import { generateSmartBotRoundSchedule } from '../../src/shared/bots';
+import { resolveRoundOutcome } from '../../src/shared/scoring';
 import type {
   KeyLogEntry,
   MatchEmote,
@@ -129,36 +130,57 @@ export class MatchDO extends DurableObject<Env> {
     const sub2 = match.submissions[p2.userId];
     if (!sub1 || !sub2) return false;
 
-    let winnerUserId: string | null = null;
-    if (sub1.validTimeMs !== null && sub2.validTimeMs !== null) {
-      winnerUserId = sub1.validTimeMs <= sub2.validTimeMs ? p1.userId : p2.userId;
-    } else if (sub1.validTimeMs !== null) {
-      winnerUserId = p1.userId;
-    } else if (sub2.validTimeMs !== null) {
-      winnerUserId = p2.userId;
-    } else if (sub1.cursor !== sub2.cursor) {
-      winnerUserId = sub1.cursor > sub2.cursor ? p1.userId : p2.userId;
-    } else {
-      winnerUserId = p1.userId;
-    }
+    const resolution = resolveRoundOutcome(sub1, sub2, {
+      sequenceLength: match.sequence.length,
+      stealOnMistake: Boolean(match.stealOnMistake),
+      handicapMsByUser: match.handicapMsByUser,
+    });
+    const eff1 = resolution.effectiveTimeMsByUser?.[p1.userId];
+    const eff2 = resolution.effectiveTimeMsByUser?.[p2.userId];
+    const enrichedSubs: Record<string, RoundSubmission> = {
+      [p1.userId]: {
+        ...sub1,
+        ...(typeof eff1 === 'number' ? { effectiveTimeMs: eff1 } : {}),
+        ...(resolution.stolenLettersByUser?.[p1.userId] !== undefined
+          ? { stolenLetters: resolution.stolenLettersByUser[p1.userId] }
+          : {}),
+      },
+      [p2.userId]: {
+        ...sub2,
+        ...(typeof eff2 === 'number' ? { effectiveTimeMs: eff2 } : {}),
+        ...(resolution.stolenLettersByUser?.[p2.userId] !== undefined
+          ? { stolenLetters: resolution.stolenLettersByUser[p2.userId] }
+          : {}),
+      },
+    };
+    match.submissions = enrichedSubs;
 
-    match.scores[winnerUserId] = (match.scores[winnerUserId] ?? 0) + 1;
+    if (resolution.winnerUserId) {
+      match.scores[resolution.winnerUserId] = (match.scores[resolution.winnerUserId] ?? 0) + 1;
+    }
 
     const summary: MatchRoundSummary = {
       roundNumber: match.currentRound,
-      winnerUserId,
-      replayed: false,
+      winnerUserId: resolution.winnerUserId,
+      replayed: resolution.replayed,
       sequenceMode: match.sequenceMode,
+      ...(match.nextRoundRuleLabel ? { roundRuleLabel: match.nextRoundRuleLabel } : {}),
       letterCount: match.sequence.length,
-      players: { ...match.submissions },
+      players: { ...enrichedSubs },
     };
     match.roundHistory = [...match.roundHistory, summary];
 
     const neededWins = Math.ceil(match.seriesFormat / 2);
     const s1 = match.scores[p1.userId] ?? 0;
     const s2 = match.scores[p2.userId] ?? 0;
+    const hitTieCap = resolution.replayed && match.roundHistory.length >= match.seriesFormat + 2;
 
-    if (s1 >= neededWins || s2 >= neededWins || match.currentRound >= match.seriesFormat) {
+    if (
+      s1 >= neededWins ||
+      s2 >= neededWins ||
+      (!resolution.replayed && match.currentRound >= match.seriesFormat) ||
+      hitTieCap
+    ) {
       match.status = 'finished';
       match.winnerUserId = s1 >= s2 ? p1.userId : p2.userId;
       match.rematchDeadlineAt = nowMs + LIVE_MATCH_CONFIG.rematchWindowMs;
@@ -187,14 +209,15 @@ export class MatchDO extends DurableObject<Env> {
       return true;
     }
 
-    // Advance to next round in series
-    const nextRound = match.currentRound + 1;
+    // Advance to next round in series (or replay exact tie on currentRound)
+    const nextRound = resolution.replayed ? match.currentRound : match.currentRound + 1;
     const nextSeqSpec = generateSequenceForMatchRound(match, nextRound);
     match.currentRound = nextRound;
     match.sequence = nextSeqSpec.sequence;
     match.sequenceMode = nextSeqSpec.sequenceMode;
+    match.nextRoundRuleLabel = nextSeqSpec.ruleLabel;
     match.letterCount = nextSeqSpec.sequence.length;
-    match.roundSeed = `${match.matchId}:r${nextRound}`;
+    match.roundSeed = `${match.matchId}:r${nextRound}${resolution.replayed ? `:t${match.roundHistory.length}` : ''}`;
     match.submissions = {};
     match.lastProgressIndex = { [p1.userId]: 0, [p2.userId]: 0 };
 

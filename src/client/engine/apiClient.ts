@@ -367,7 +367,9 @@ export const apiClient = {
   async finishSoloRace(body: SoloFinishRequest): Promise<SoloFinishResponse> {
     const soloMeta = localStore.getActiveSoloRaceMeta(body.raceId);
     const res = await localStore.finishSoloRace(body);
-    if (isRemoteMultiplayerConfigured() && res.accepted && res.timeMs !== null && !res.isPractice && !body.practiceGuideUsed) {
+    const hasSubmittableScore =
+      res.timeMs !== null || (Boolean(res.countdownSprint) && (res.lettersCount ?? 0) >= 1);
+    if (isRemoteMultiplayerConfigured() && res.accepted && hasSubmittableScore && !res.isPractice && !body.practiceGuideUsed) {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
       const boardId = body.mode === 'sprint' ? 'sprint' : 'today-solo';
@@ -382,9 +384,13 @@ export const apiClient = {
             boardId,
             dayKey,
             monthKey: dayKey.slice(0, 7),
-            timeMs: res.timeMs ?? undefined,
+            timeMs: res.countdownSprint
+              ? (res.lettersCount ?? res.reachedIndex)
+              : (res.timeMs ?? undefined),
+            ...(res.countdownSprint ? { countdownSprint: true } : {}),
+            ...(res.limitMs !== null && res.limitMs !== undefined ? { limitMs: res.limitMs } : {}),
             accuracyPct: res.accuracyPct,
-            sprintCandidateMs: profile.sprintPbMs,
+            sprintCandidateMs: res.countdownSprint ? null : profile.sprintPbMs,
             ...(soloMeta
               ? {
                   sequence: soloMeta.sequence,
