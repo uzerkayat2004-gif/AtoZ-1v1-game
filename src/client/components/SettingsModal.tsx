@@ -903,6 +903,13 @@ export function SettingsModal({
               >
                 Terms of Service
               </a>
+              <span>·</span>
+              <a
+                href="mailto:kayatuzair525@gmail.com"
+                className="underline decoration-ink-3/40 hover:text-ink"
+              >
+                Contact
+              </a>
             </div>
           </div>
         </div>

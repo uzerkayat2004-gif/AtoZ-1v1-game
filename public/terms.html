@@ -2,42 +2,737 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Terms of Service — AtoZ 1v1</title>
+    <meta
+      name="description"
+      content="Terms of Service for AtoZ 1v1 — fair play rules, anti-cheat policy, custom challenges, intellectual property, and service terms."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F5F7FF" />
+    <link rel="canonical" href="https://atoz-1v1.pages.dev/terms.html" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=6" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=6" />
+    <link rel="shortcut icon" href="/favicon.ico?v=6" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('atoz:ui:theme');
+          var dark =
+            t === 'dark' ||
+            (!t && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (dark) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+            if (m) m.setAttribute('content', '#141312');
+          } else {
+            document.documentElement.style.colorScheme = 'light';
+            if (m) m.setAttribute('content', '#F5F7FF');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <style>
-      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.6; max-width: 760px; margin: 0 auto; padding: 32px 20px; color: #0f172a; background: #f8fafc; }
-      h1, h2 { color: #1e1b4b; }
-      a { color: #4338ca; }
-      .meta { color: #64748b; font-size: 0.9rem; margin-bottom: 24px; }
-      .back { display: inline-block; margin-bottom: 16px; text-decoration: none; font-weight: 600; }
+      @font-face {
+        font-family: 'Outfit';
+        font-style: normal;
+        font-weight: 400 800;
+        font-display: swap;
+        src: url('/fonts/outfit-latin.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Geist Mono';
+        font-style: normal;
+        font-weight: 500 800;
+        font-display: swap;
+        src: url('/fonts/geist-mono-latin.woff2') format('woff2');
+      }
+
+      :root {
+        --bg: #f5f7ff;
+        --surface: rgba(255, 255, 255, 0.94);
+        --surface-2: #eff3fc;
+        --border: rgba(15, 23, 42, 0.08);
+        --border-strong: rgba(91, 76, 255, 0.22);
+        --ink: #0f172a;
+        --ink-2: #475569;
+        --ink-3: #64748b;
+        --accent: #5b4cff;
+        --accent-hover: #4b3bf6;
+        --accent-ink: #ffffff;
+        --accent-soft: rgba(91, 76, 255, 0.1);
+        --shadow: 0 2px 4px rgba(15, 23, 42, 0.04), 0 18px 42px -14px rgba(67, 56, 202, 0.12);
+        --dot: rgba(91, 76, 255, 0.11);
+      }
+
+      html.dark {
+        --bg: #141312;
+        --surface: #1e1d1b;
+        --surface-2: #262522;
+        --border: rgba(255, 246, 235, 0.09);
+        --border-strong: rgba(235, 168, 123, 0.32);
+        --ink: #f5f2eb;
+        --ink-2: #b8b2a7;
+        --ink-3: #837d73;
+        --accent: #eba87b;
+        --accent-hover: #f3b890;
+        --accent-ink: #1c130c;
+        --accent-soft: rgba(235, 168, 123, 0.14);
+        --shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.65);
+        --dot: rgba(235, 168, 123, 0.08);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background-color: var(--bg);
+        color: var(--ink);
+        font-family: 'Outfit', ui-sans-serif, system-ui, -apple-system, sans-serif;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+        transition: background-color 0.2s ease, color 0.2s ease;
+      }
+
+      body {
+        background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+        background-size: 24px 24px;
+        min-height: 100dvh;
+      }
+
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        background: color-mix(in srgb, var(--bg) 82%, transparent);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .topbar-inner {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 12px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--ink);
+        font-weight: 800;
+        font-size: 1.05rem;
+        letter-spacing: -0.02em;
+        text-decoration: none;
+      }
+      .brand:hover {
+        text-decoration: none;
+      }
+      .brand img {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+      }
+      .brand-pill {
+        font-family: 'Geist Mono', monospace;
+        font-size: 0.72rem;
+        font-weight: 800;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        border: 1px solid var(--border-strong);
+      }
+
+      .nav-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .nav-link {
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: var(--ink-2);
+        padding: 7px 11px;
+        border-radius: 10px;
+        transition: background-color 0.15s ease, color 0.15s ease;
+      }
+      .nav-link:hover,
+      .nav-link.active {
+        color: var(--ink);
+        background: var(--surface-2);
+        text-decoration: none;
+      }
+
+      .theme-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--ink);
+        cursor: pointer;
+        font-size: 0.95rem;
+        transition: transform 0.12s ease, border-color 0.15s ease;
+      }
+      .theme-btn:hover {
+        border-color: var(--border-strong);
+      }
+
+      .play-cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 15px;
+        border-radius: 11px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-weight: 800;
+        font-size: 0.88rem;
+        box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--accent) 55%, transparent);
+        transition: background-color 0.15s ease, transform 0.12s ease;
+      }
+      .play-cta:hover {
+        background: var(--accent-hover);
+        text-decoration: none;
+        transform: translateY(-1px);
+      }
+
+      .container {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 36px 20px 64px;
+      }
+
+      .hero-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 32px 28px;
+        box-shadow: var(--shadow);
+        margin-bottom: 22px;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: 'Geist Mono', monospace;
+        font-size: 0.74rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent);
+        background: var(--accent-soft);
+        border: 1px solid var(--border-strong);
+        padding: 4px 11px;
+        border-radius: 999px;
+      }
+
+      h1 {
+        margin: 14px 0 10px;
+        font-size: clamp(1.85rem, 4vw, 2.55rem);
+        line-height: 1.15;
+        letter-spacing: -0.03em;
+        font-weight: 800;
+      }
+
+      .subtitle {
+        margin: 0;
+        color: var(--ink-2);
+        font-size: 1.02rem;
+        max-width: 66ch;
+      }
+
+      .meta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 18px;
+        margin-top: 18px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+        font-family: 'Geist Mono', monospace;
+        font-size: 0.78rem;
+        color: var(--ink-3);
+      }
+
+      .summary-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 22px;
+      }
+
+      .summary-item {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 16px 18px;
+        box-shadow: var(--shadow);
+      }
+      .summary-label {
+        font-family: 'Geist Mono', monospace;
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin-bottom: 4px;
+      }
+      .summary-title {
+        font-weight: 800;
+        font-size: 0.98rem;
+        margin: 0 0 4px;
+      }
+      .summary-desc {
+        margin: 0;
+        font-size: 0.86rem;
+        color: var(--ink-2);
+        line-height: 1.5;
+      }
+
+      .toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 22px;
+      }
+      .toc a {
+        font-family: 'Geist Mono', monospace;
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: var(--ink-2);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 6px 12px;
+      }
+      .toc a:hover {
+        color: var(--ink);
+        border-color: var(--border-strong);
+        text-decoration: none;
+      }
+
+      .section-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 24px 26px;
+        box-shadow: var(--shadow);
+        margin-bottom: 16px;
+        scroll-margin-top: 80px;
+      }
+
+      .section-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .section-num {
+        font-family: 'Geist Mono', monospace;
+        font-size: 0.78rem;
+        font-weight: 800;
+        color: var(--accent);
+        background: var(--accent-soft);
+        border: 1px solid var(--border-strong);
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .section-card h2 {
+        margin: 0;
+        font-size: 1.22rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .section-card p {
+        margin: 0 0 12px;
+        color: var(--ink-2);
+      }
+      .section-card p:last-child {
+        margin-bottom: 0;
+      }
+      .section-card ul {
+        margin: 8px 0 0;
+        padding-left: 20px;
+        color: var(--ink-2);
+      }
+      .section-card li {
+        margin-bottom: 8px;
+      }
+      .section-card li:last-child {
+        margin-bottom: 0;
+      }
+      .section-card strong {
+        color: var(--ink);
+      }
+
+      .callout {
+        margin-top: 12px;
+        padding: 14px 16px;
+        border-radius: 14px;
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        font-size: 0.92rem;
+        color: var(--ink-2);
+      }
+
+      .contact-card {
+        background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+        border: 1px solid var(--border-strong);
+        border-radius: 22px;
+        padding: 24px 26px;
+        margin-top: 24px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .contact-card h2 {
+        margin: 0 0 4px;
+        font-size: 1.15rem;
+        font-weight: 800;
+      }
+      .contact-card p {
+        margin: 0;
+        color: var(--ink-2);
+        font-size: 0.93rem;
+      }
+
+      footer {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 20px 20px 44px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 0.85rem;
+        color: var(--ink-3);
+      }
+      .footer-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+      }
+      .footer-links a {
+        color: var(--ink-2);
+        font-weight: 600;
+      }
+
+      @media (max-width: 720px) {
+        .summary-grid {
+          grid-template-columns: 1fr;
+        }
+        .hero-card,
+        .section-card,
+        .contact-card {
+          padding: 20px 18px;
+        }
+        .topbar-inner {
+          padding: 10px 14px;
+          gap: 8px;
+        }
+        .nav-actions {
+          flex-wrap: nowrap;
+          gap: 6px;
+        }
+        .nav-link {
+          padding: 6px 8px;
+          font-size: 0.82rem;
+        }
+        .nav-link.hide-mobile,
+        .nav-link.active {
+          display: none;
+        }
+        .play-cta {
+          padding: 7px 12px;
+          font-size: 0.82rem;
+          white-space: nowrap;
+        }
+      }
     </style>
   </head>
   <body>
-    <a class="back" href="/">← Back to AtoZ 1v1</a>
-    <h1>Terms of Service</h1>
-    <p class="meta">Effective Date: December 14, 2026</p>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/">
+          <img src="/logo-mark.png?v=6" alt="AtoZ 1v1 logo" />
+          <span>AtoZ</span>
+          <span class="brand-pill">1v1</span>
+        </a>
+        <nav class="nav-actions" aria-label="Legal navigation">
+          <a class="nav-link hide-mobile" href="/">Home</a>
+          <a class="nav-link" href="/privacy.html">Privacy</a>
+          <a class="nav-link active" href="/terms.html" aria-current="page">Terms</a>
+          <button
+            type="button"
+            class="theme-btn"
+            id="themeToggle"
+            aria-label="Toggle light or dark theme"
+            title="Toggle theme"
+          >
+            ☾
+          </button>
+          <a class="play-cta" href="/play">Play Now →</a>
+        </nav>
+      </div>
+    </header>
 
-    <h2>1. Acceptance of Terms</h2>
-    <p>By playing or accessing AtoZ 1v1, you agree to these Terms of Service and our <a href="/privacy.html">Privacy Policy</a>.</p>
+    <main class="container">
+      <section class="hero-card">
+        <span class="eyebrow">Legal · Terms of Service</span>
+        <h1>Terms of Service</h1>
+        <p class="subtitle">
+          Simple, fair ground rules for playing AtoZ 1v1, competing on global leaderboards, and
+          creating custom challenges.
+        </p>
+        <div class="meta-row">
+          <span>Effective Date: December 14, 2026</span>
+          <span>Applies to: atoz-1v1.pages.dev &amp; AtoZ 1v1 PWA</span>
+          <span>Contact: kayatuzair525@gmail.com</span>
+        </div>
+      </section>
 
-    <h2>2. Fair Play &amp; Conduct</h2>
-    <ul>
-      <li>Do not use macros, bots, automated keystroke injectors, speed hacks, or modified clients to submit scores or play 1v1 matches.</li>
-      <li>Do not choose abusive, hateful, impersonating, or offensive display names or custom challenge titles.</li>
-      <li>Do not attempt to disrupt, overload, or exploit the multiplayer servers or leaderboards.</li>
-    </ul>
-    <p>We reserve the right to reject invalid runs, remove scores, or block abusive accounts or connections without notice.</p>
+      <section class="summary-grid" aria-label="Terms highlights">
+        <div class="summary-item">
+          <div class="summary-label">Play Fair</div>
+          <p class="summary-title">Real Hands Only</p>
+          <p class="summary-desc">
+            No macros, bots, auto-typers, or forged API requests. Every official run is verified.
+          </p>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">Keep It Fun</div>
+          <p class="summary-title">Clean Names &amp; Links</p>
+          <p class="summary-desc">
+            Keep display names and custom challenge titles respectful and free of personal data.
+          </p>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">Free Access</div>
+          <p class="summary-title">Browser &amp; Mobile PWA</p>
+          <p class="summary-desc">
+            Provided free as-is with automatic updates and optional cross-device sync codes.
+          </p>
+        </div>
+      </section>
 
-    <h2>3. Intellectual Property</h2>
-    <p>The AtoZ 1v1 game code, visual design, custom rules, and audio assets remain the property of their respective owners and licensors. Audio voices, sound effects, and featured music are licensed via ElevenLabs; additional background tracks are provided under CC0 1.0.</p>
+      <nav class="toc" aria-label="On this page">
+        <a href="#acceptance">01 Acceptance</a>
+        <a href="#fairplay">02 Fair Play</a>
+        <a href="#sessions">03 Guest &amp; Sync</a>
+        <a href="#content">04 User Content</a>
+        <a href="#ip">05 IP &amp; Audio Credits</a>
+        <a href="#availability">06 Availability</a>
+        <a href="#liability">07 Liability</a>
+        <a href="#updates">08 Changes</a>
+      </nav>
 
-    <h2>4. Service Availability</h2>
-    <p>AtoZ 1v1 is provided "as is" and "as available" without warranties of any kind. Leaderboards, ratings, or custom challenges may occasionally be reset or adjusted for maintenance, anti-cheat enforcement, or feature updates.</p>
+      <article id="acceptance" class="section-card">
+        <div class="section-head">
+          <span class="section-num">01</span>
+          <h2>Acceptance of Terms</h2>
+        </div>
+        <p>
+          By accessing or playing AtoZ 1v1 (including the website, web app, and installable mobile
+          PWA), you agree to these Terms of Service and our
+          <a href="/privacy.html">Privacy Policy</a>. If you do not agree, please do not use the
+          service.
+        </p>
+      </article>
 
-    <h2>5. Limitation of Liability</h2>
-    <p>To the maximum extent permitted by law, AtoZ 1v1 and its creators are not liable for any indirect, incidental, or consequential damages arising from your use of the game.</p>
+      <article id="fairplay" class="section-card">
+        <div class="section-head">
+          <span class="section-num">02</span>
+          <h2>Fair Play, Anti-Cheat &amp; Conduct</h2>
+        </div>
+        <p>To keep leaderboards and live 1v1 matches fair for everyone, you agree NOT to:</p>
+        <ul>
+          <li>
+            Use macros, keyboard scripts, auto-typers, bots, browser extensions, speed hacks, or
+            modified clients to submit scores or play 1v1, Daily Cup, or Custom Challenge runs.
+          </li>
+          <li>
+            Forge, replay, or manipulate API requests, WebSocket messages, session tokens, or Elo
+            ratings.
+          </li>
+          <li>
+            Choose hateful, abusive, harassing, sexually explicit, or impersonating display names or
+            custom challenge titles.
+          </li>
+          <li>
+            Disrupt, flood, scrape, or attempt to overload the game servers, Durable Objects, or
+            databases.
+          </li>
+        </ul>
+        <div class="callout">
+          <strong>Enforcement:</strong> We may automatically reject invalid or superhuman runs,
+          remove suspicious leaderboard entries, reset manipulated ratings, or block abusive
+          connections without prior notice.
+        </div>
+      </article>
 
-    <h2>6. Contact</h2>
-    <p>Questions, bug reports, or takedown requests? Reach us at <a href="mailto:kayatuzair525@gmail.com">kayatuzair525@gmail.com</a>.</p>
+      <article id="sessions" class="section-card">
+        <div class="section-head">
+          <span class="section-num">03</span>
+          <h2>Guest Sessions &amp; Cross-Device Sync Codes</h2>
+        </div>
+        <p>
+          AtoZ 1v1 uses device-local guest profiles so you can start racing immediately. If you
+          generate an 8-character Cross-Device Sync Code, keep it private — anyone with that code
+          can restore a copy of your saved profile settings and stats. Clearing browser site data
+          without saving a sync code may permanently erase your local history.
+        </p>
+      </article>
+
+      <article id="content" class="section-card">
+        <div class="section-head">
+          <span class="section-num">04</span>
+          <h2>Display Names &amp; Custom Challenges</h2>
+        </div>
+        <p>
+          When you set a display name or publish a custom challenge, you grant AtoZ 1v1 a
+          non-exclusive, worldwide, royalty-free right to display that content on leaderboards,
+          match screens, and shareable links for as long as it remains hosted on the service. We
+          reserve the right to remove any inappropriate content at our discretion.
+        </p>
+      </article>
+
+      <article id="ip" class="section-card">
+        <div class="section-head">
+          <span class="section-num">05</span>
+          <h2>Intellectual Property &amp; Audio Credits</h2>
+        </div>
+        <p>
+          The AtoZ 1v1 source code, visual design, challenge rule set, UI graphics, and branding
+          remain the property of their respective owners and licensors.
+        </p>
+        <ul>
+          <li>
+            <strong>Voice Cast, Sound Effects &amp; Featured Music:</strong> Generated and licensed
+            via <strong>ElevenLabs</strong>.
+          </li>
+          <li>
+            <strong>Additional Background Music:</strong> Provided under <strong>CC0 1.0</strong>
+            public domain dedication.
+          </li>
+        </ul>
+      </article>
+
+      <article id="availability" class="section-card">
+        <div class="section-head">
+          <span class="section-num">06</span>
+          <h2>Service Availability &amp; Updates</h2>
+        </div>
+        <p>
+          AtoZ 1v1 is provided on an <strong>"as is"</strong> and <strong>"as available"</strong>
+          basis without warranties of any kind. We may update game mechanics, balance rules, reset
+          seasonal/daily leaderboards, or temporarily pause servers for maintenance at any time.
+        </p>
+      </article>
+
+      <article id="liability" class="section-card">
+        <div class="section-head">
+          <span class="section-num">07</span>
+          <h2>Limitation of Liability</h2>
+        </div>
+        <p>
+          To the maximum extent permitted by applicable law, AtoZ 1v1 and its creators are not
+          liable for any indirect, incidental, special, consequential, or punitive damages, or for
+          any loss of data, scores, or streaks arising from your use of or inability to use the
+          service.
+        </p>
+      </article>
+
+      <article id="updates" class="section-card">
+        <div class="section-head">
+          <span class="section-num">08</span>
+          <h2>Changes to These Terms</h2>
+        </div>
+        <p>
+          We may revise these Terms from time to time to reflect new features, monetization updates,
+          or legal requirements. Continued use of AtoZ 1v1 after updated Terms are posted
+          constitutes acceptance of the revised Terms.
+        </p>
+      </article>
+
+      <section class="contact-card">
+        <div>
+          <h2>Need Help or Want to Report an Issue?</h2>
+          <p>Contact the AtoZ 1v1 developer at <strong>kayatuzair525@gmail.com</strong>.</p>
+        </div>
+        <a class="play-cta" href="mailto:kayatuzair525@gmail.com">Email Support →</a>
+      </section>
+    </main>
+
+    <footer>
+      <span>© 2026 AtoZ 1v1 · Competitive Alphabet Speed-Racing</span>
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/play">Play</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/terms.html">Terms</a>
+        <a href="mailto:kayatuzair525@gmail.com">Contact</a>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        var btn = document.getElementById('themeToggle');
+        if (!btn) return;
+        function syncIcon() {
+          var isDark = document.documentElement.classList.contains('dark');
+          btn.textContent = isDark ? '☀' : '☾';
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', isDark ? '#141312' : '#F5F7FF');
+        }
+        syncIcon();
+        btn.addEventListener('click', function () {
+          var nextDark = !document.documentElement.classList.contains('dark');
+          document.documentElement.classList.toggle('dark', nextDark);
+          document.documentElement.style.colorScheme = nextDark ? 'dark' : 'light';
+          try {
+            localStorage.setItem('atoz:ui:theme', nextDark ? 'dark' : 'light');
+          } catch (e) {}
+          syncIcon();
+        });
+      })();
+    </script>
   </body>
 </html>

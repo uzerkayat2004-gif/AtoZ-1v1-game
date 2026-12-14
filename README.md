@@ -7,10 +7,10 @@ Race `A → Z` across daily rules, live head-to-head Best-of-N duels, Boss Twist
 
 ## Live Architecture
 
-- **Live URL (Frontend + API + WebSockets):** `https://atoz-1v1.streamlaughs.workers.dev` (Cloudflare Workers Static Assets + Durable Objects + D1 — ready for any custom domain later).
+- **Live Web / PWA URL:** `https://atoz-1v1.pages.dev` (Cloudflare Pages frontend, ready for any custom domain later).
 - **Backend (`server/`):** Dedicated **Cloudflare Worker** (`atoz-1v1`) with:
-  - **SQLite Durable Objects** (`MatchmakerDO`, `RoomDO`, `MatchDO`) for real-time 1v1 WebSocket duels, matchmaking, and Friend rooms.
-  - **Cloudflare D1** (`atoz-web-db`) for global Daily leaderboards, World/Continent/Country Elo rankings, Records, profile sync, and cross-device shareable Custom Challenges.
+  - **SQLite Durable Objects** (`MatchmakerDO`, `RoomDO`, `MatchDO`, `CupDO`) for real-time 1v1 WebSocket duels, matchmaking, Friend rooms, and 24-hour Daily Cups.
+  - **Cloudflare D1** (`atoz-web-db`) for device-bound sessions, server-anchored race receipts, global Daily leaderboards, World/Continent/Country Elo rankings, Records, Cross-Device Sync Codes, and shareable Custom Challenges.
 - **Audio & Voices:** 7-actor male & female voice cast (`270` lines), `14` SFX, `3` result stings, and `2` featured music loops powered by **ElevenLabs** (commercial license) + 4 additional CC0 1.0 background tracks.
 
 ---
@@ -26,8 +26,9 @@ npm run test:types
 npm run lint
 TZ=UTC npm run test:unit
 npx --prefix server tsc -p server/tsconfig.json --noEmit
-VITE_MULTIPLAYER_URL=wss://atoz-1v1.streamlaughs.workers.dev npm run build
+VITE_MULTIPLAYER_URL=https://atoz-1v1.streamlaughs.workers.dev npm run build
 npx --prefix server wrangler deploy
+npx --prefix server wrangler pages deploy dist --project-name=atoz-1v1 --branch=main
 ```
 
 ---
@@ -36,4 +37,5 @@ npx --prefix server wrangler deploy
 
 - **License:** `BSD-3-Clause` — see [LICENSE](LICENSE).
 - **Legal pages:** [Privacy Policy](public/privacy.html) and [Terms of Service](public/terms.html).
+- **Support:** `kayatuzair525@gmail.com`
 - **Audio:** [CREDITS.md](CREDITS.md) and [assets/music/LICENSES.md](assets/music/LICENSES.md).
