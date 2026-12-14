@@ -605,7 +605,10 @@ export function initWajoLauncherEnhancer(): () => void {
     if (!attachedButton) {
       tryAttach();
     }
-    if (document.getElementById(FRAME_ID)) {
+    if (
+      attachedButton?.getAttribute('aria-expanded') === 'true' &&
+      document.getElementById(FRAME_ID)
+    ) {
       positionChatFrame();
     }
   });
