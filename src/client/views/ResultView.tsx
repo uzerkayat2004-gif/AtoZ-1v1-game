@@ -367,7 +367,7 @@ function buildResultEmojiPayload(params: {
   const liveUrl =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://atoz-1v1.streamlaughs.workers.dev';
+      : 'https://atoz-1v1.pages.dev';
   return {
     rows: grid.rows,
     shareText: `${params.header}\n${params.statsLine}\n${grid.gridString}\n${liveUrl}`,
@@ -432,7 +432,7 @@ function ResultShareBox({
     const origin =
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin
-        : 'https://atoz-1v1.streamlaughs.workers.dev';
+        : 'https://atoz-1v1.pages.dev';
     const text = buildBeatChallengeShareText(origin, beatChallenge);
     apiClient.trackFunnelEvent('beat_link_created');
     try {

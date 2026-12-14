@@ -654,7 +654,7 @@ export async function renderShareCardBlob(params: ShareCardParams): Promise<Blob
     ? params.postUrl.replace(/^https?:\/\/(www\.)?/, '').slice(0, 58)
     : typeof window !== 'undefined' && window.location.host
       ? window.location.host
-      : 'atoz-1v1.streamlaughs.workers.dev';
+      : 'atoz-1v1.pages.dev';
   ctx.textAlign = 'left';
   ctx.fillStyle = inkMuted;
   ctx.font = '800 22px "Outfit", system-ui, sans-serif';

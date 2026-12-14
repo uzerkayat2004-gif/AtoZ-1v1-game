@@ -702,7 +702,7 @@ export function WebsiteLandingView({
               <a href="/terms.html" className="transition hover:text-ink">
                 Terms
               </a>
-              <a href="mailto:support@atoz1v1.app" className="transition hover:text-ink">
+              <a href="mailto:kayatuzair525@gmail.com" className="transition hover:text-ink">
                 Contact
               </a>
             </div>

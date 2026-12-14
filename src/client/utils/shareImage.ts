@@ -397,7 +397,7 @@ export async function getOrGenerateShareCardImage(
     spec.postUrl?.replace(/^https?:\/\/(www\.)?/, '') ||
     (typeof window !== 'undefined' && window.location.host
       ? window.location.host
-      : 'atoz-1v1.streamlaughs.workers.dev');
+      : 'atoz-1v1.pages.dev');
   ctx.fillStyle = '#94A3B8';
   ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText(linkLabel.slice(0, 62), 100, footerY + 60);

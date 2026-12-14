@@ -50,6 +50,17 @@ describe('resolveMultiplayerServerUrl', () => {
     ).toBe('https://atoz-1v1.streamlaughs.workers.dev');
   });
 
+  it('routes Cloudflare Pages production origin to the dedicated API Worker', () => {
+    expect(
+      resolveMultiplayerServerUrl({
+        rawEnvUrl: '',
+        isProd: true,
+        isVitest: false,
+        locationOrigin: 'https://atoz-1v1.pages.dev',
+      })
+    ).toBe('https://atoz-1v1.streamlaughs.workers.dev');
+  });
+
   it('stays empty in Vitest or non-prod dev builds when env URL is unset', () => {
     expect(
       resolveMultiplayerServerUrl({

@@ -64,13 +64,19 @@ export function normalizeMultiplayerBaseUrl(raw: string): string {
   return '';
 }
 
+const DEFAULT_PAGES_API_URL = 'https://atoz-1v1.streamlaughs.workers.dev';
+
 export function resolveMultiplayerServerUrl(
   options: ResolveMultiplayerServerUrlOptions,
 ): string {
   const explicit = normalizeMultiplayerBaseUrl(options.rawEnvUrl ?? '');
   if (explicit) return explicit;
   if (!options.isVitest && options.isProd && options.locationOrigin) {
-    return normalizeMultiplayerBaseUrl(options.locationOrigin);
+    const normalizedOrigin = normalizeMultiplayerBaseUrl(options.locationOrigin);
+    if (/^https:\/\/([a-z0-9-]+\.)?atoz-1v1\.pages\.dev$/i.test(normalizedOrigin)) {
+      return DEFAULT_PAGES_API_URL;
+    }
+    return normalizedOrigin;
   }
   return '';
 }
