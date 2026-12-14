@@ -87,6 +87,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   audioOffsetMs: 0,
   practiceKeyGuide: false,
   hapticsEnabled: true,
+  showFeedbackBot: true,
 };
 
 function detectDefaultSettings(): GameSettings {

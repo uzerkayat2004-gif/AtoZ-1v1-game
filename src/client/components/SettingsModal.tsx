@@ -35,6 +35,10 @@ import type {
 import { apiClient } from '../engine/apiClient';
 import { formatShortBuildId, getCurrentBuildId } from '../engine/appUpdater';
 import { soundEngine } from '../engine/soundEngine';
+import {
+  hasCustomWajoLauncherPosition,
+  resetWajoLauncherPosition,
+} from '../utils/wajoLauncherEnhancer';
 import { CountryFlag } from './CountryFlag';
 
 type SettingsModalProps = {
@@ -163,6 +167,7 @@ export function SettingsModal({
   const [previewTrackId, setPreviewTrackId] = useState<PlayableMusicTrackId | null>(() =>
     soundEngine.getPreviewTrackId()
   );
+  const [, setBotPosTick] = useState(0);
 
   const handleSaveSync = async () => {
     setSyncSaving(true);
@@ -727,6 +732,34 @@ export function SettingsModal({
                 checked={settings.hapticsEnabled ?? true}
                 onChange={(v) => onUpdateSetting('hapticsEnabled', v)}
               />
+              <div
+                className="space-y-0.5 rounded-xl bg-black/3 px-1 py-0.5 dark:bg-white/4"
+                data-testid="settings-feedback-bot-section"
+              >
+                <CreamySwitch
+                  label="Show Feedback Bot"
+                  checked={settings.showFeedbackBot !== false}
+                  onChange={(v) => onUpdateSetting('showFeedbackBot', v)}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1">
+                  <p className="text-[11px] font-medium text-ink-3">
+                    Shown on the Home page only (drag to move, tap to chat). Turning off hides it inside the app.
+                  </p>
+                  {settings.showFeedbackBot !== false && hasCustomWajoLauncherPosition() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetWajoLauncherPosition();
+                        setBotPosTick((n) => n + 1);
+                      }}
+                      data-testid="settings-reset-bot-pos-btn"
+                      className="cursor-pointer font-mono text-[10px] font-bold text-accent underline underline-offset-2 hover:brightness-110"
+                    >
+                      Reset position
+                    </button>
+                  )}
+                </div>
+              </div>
               <div className="space-y-0.5 rounded-xl bg-black/3 px-1 py-0.5 dark:bg-white/4">
                 <CreamySwitch
                   label="Practice key guide"

@@ -795,11 +795,31 @@ export function App() {
 
   useEffect(() => subscribeToasts(setActiveToast), []);
 
-  // Expose active screen kind on <html> for non-overlapping floating widget placement
+  // Expose active screen kind and Feedback Bot visibility on <html>.
+  // Feedback Bot is visible on the public website and ONLY on the app Home (Today) page
+  // when enabled in Settings — never during races, challenges, 1v1 lobbies, or sub-tabs.
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.dataset.screen = showWebsite ? 'website' : screen.kind;
-  }, [screen.kind, showWebsite]);
+    const isAppHome =
+      screen.kind === 'home' &&
+      homeTab === 'today' &&
+      !activeQueue &&
+      !friendOpen &&
+      !pendingBeatChallenge;
+    const wajoVisible = showWebsite
+      ? true
+      : settings.showFeedbackBot !== false && isAppHome;
+    document.documentElement.dataset.wajoVisible = wajoVisible ? '1' : '0';
+  }, [
+    activeQueue,
+    friendOpen,
+    homeTab,
+    pendingBeatChallenge,
+    screen.kind,
+    settings.showFeedbackBot,
+    showWebsite,
+  ]);
 
   // Progressive visual enhancer for the Wajo Feedback Bot floating orb (3D tilt, eye tracking, theme colors)
   useEffect(() => initWajoLauncherEnhancer(), []);

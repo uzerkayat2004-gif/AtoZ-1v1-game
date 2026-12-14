@@ -106,6 +106,7 @@ export type GameSettings = {
   audioOffsetMs: number;
   practiceKeyGuide?: boolean | undefined;
   hapticsEnabled?: boolean | undefined;
+  showFeedbackBot?: boolean | undefined;
   keyboardSkin?: KeyboardSkinId | undefined;
   keyboardCapShape?: KeyboardCapShape | undefined;
   keyboardFinish?: KeyboardFinish | undefined;

@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { initWajoLauncherEnhancer } from '../src/client/utils/wajoLauncherEnhancer';
+import { DEFAULT_SETTINGS } from '../src/client/hooks/useUiPrefs';
+import {
+  hasCustomWajoLauncherPosition,
+  initWajoLauncherEnhancer,
+  resetWajoLauncherPosition,
+} from '../src/client/utils/wajoLauncherEnhancer';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -15,10 +20,19 @@ describe('Wajo Feedback Bot integration & player-only context guardrails', () =>
     expect(html.indexOf(exactTag)).toBeLessThan(html.indexOf('</body>'));
   });
 
-  it('initWajoLauncherEnhancer is safely no-op in non-browser environments', () => {
+  it('defaults showFeedbackBot to true and enhancer helpers are SSR/Node safe', () => {
+    expect(DEFAULT_SETTINGS.showFeedbackBot).toBe(true);
+    expect(hasCustomWajoLauncherPosition()).toBe(false);
+    expect(() => resetWajoLauncherPosition()).not.toThrow();
     const dispose = initWajoLauncherEnhancer();
     expect(typeof dispose).toBe('function');
     expect(() => dispose()).not.toThrow();
+  });
+
+  it('keeps docs/WAJO_BOT_CONTEXT.md under Wajo 4,000-character limit', () => {
+    const content = readFileSync(resolve(ROOT, 'docs/WAJO_BOT_CONTEXT.md'), 'utf8').trim();
+    const crlfLength = content.replace(/\r?\n/g, '\r\n').length;
+    expect(crlfLength).toBeLessThanOrEqual(4000);
   });
 
   it('keeps public/help.txt and docs/WAJO_BOT_CONTEXT.md strictly player-facing with no backend or security internals', () => {
