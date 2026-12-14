@@ -1710,3 +1710,67 @@ html[data-kb-skin='prism'] .phone-key-active {
 html[data-kb-skin='prism'] .phone-kb-dock {
   background: linear-gradient(135deg, rgba(49, 46, 129, 0.96), rgba(14, 116, 144, 0.96)) !important;
 }
+
+/* =========================================================================
+   Wajo Feedback Bot Floating Widget — Pure CSS Layout Safeguards
+   Keeps the floating bubble visible at bottom-right without overlapping
+   mobile bottom navigation, sticky CTAs, or the on-screen racing keyboard.
+   ========================================================================= */
+button[aria-controls='wajo-widget-frame'] {
+  z-index: 60 !important;
+  touch-action: manipulation;
+}
+button[aria-controls='wajo-widget-frame'] > img,
+button[aria-controls='wajo-widget-frame'] > svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+#wajo-widget-frame {
+  z-index: 60 !important;
+}
+
+/* Mobile (< 768px): sit cleanly above the fixed 56px bottom nav inside the game */
+@media (max-width: 767px) {
+  button[aria-controls='wajo-widget-frame'] {
+    right: 14px !important;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 48px !important;
+    height: 48px !important;
+  }
+  #wajo-widget-frame {
+    right: 12px !important;
+    bottom: calc(130px + env(safe-area-inset-bottom, 0px)) !important;
+    width: calc(100vw - 24px) !important;
+    height: min(520px, calc(100dvh - 154px - env(safe-area-inset-bottom, 0px))) !important;
+  }
+
+  /* Mobile landing page has no bottom nav bar — tuck into the bottom-right corner
+     so the bubble stays completely clear of the interactive hero keyboard keys */
+  html[data-screen='website'] button[aria-controls='wajo-widget-frame'] {
+    right: 12px !important;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 44px !important;
+    height: 44px !important;
+  }
+  html[data-screen='website'] #wajo-widget-frame {
+    right: 12px !important;
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px)) !important;
+    height: min(520px, calc(100dvh - 90px - env(safe-area-inset-bottom, 0px))) !important;
+  }
+}
+
+/* Narrow viewports during an active Arena race: stay clear of the full-width bottom keyboard */
+@media (max-width: 1179px) {
+  html[data-screen='arena'] button[aria-controls='wajo-widget-frame'] {
+    right: 12px !important;
+    bottom: calc(246px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 42px !important;
+    height: 42px !important;
+  }
+  html[data-screen='arena'] #wajo-widget-frame {
+    right: 12px !important;
+    bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important;
+    width: min(380px, calc(100vw - 24px)) !important;
+    height: min(500px, calc(100dvh - 110px - env(safe-area-inset-bottom, 0px))) !important;
+  }
+}

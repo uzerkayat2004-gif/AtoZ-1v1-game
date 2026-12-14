@@ -794,6 +794,12 @@ export function App() {
 
   useEffect(() => subscribeToasts(setActiveToast), []);
 
+  // Expose active screen kind on <html> for non-overlapping floating widget placement
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.screen = showWebsite ? 'website' : screen.kind;
+  }, [screen.kind, showWebsite]);
+
   // Only intercept Arrow/Space/PageDown scroll keys while actively inside the racing Arena
   useEffect(() => {
     if (screen.kind !== 'arena') return;
