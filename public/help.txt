@@ -1,0 +1,37 @@
+AtoZ 1v1 — Player Guide & FAQ
+Website: https://atoz-1v1.pages.dev/
+Play: https://atoz-1v1.pages.dev/play
+Support: kayatuzair525@gmail.com
+Privacy: https://atoz-1v1.pages.dev/privacy.html
+Terms: https://atoz-1v1.pages.dev/terms.html
+
+WHAT IS ATOZ 1v1?
+AtoZ 1v1 is a free competitive alphabet speed-racing game playable in any browser on desktop, laptop, tablet, or mobile phone — no account or download required. Mobile players can also install it to their Home Screen as a web app with automatic updates.
+
+HOW TO PLAY
+- After the 3-2-1-GO countdown, type or tap the target sequence (usually A to Z) as fast and accurately as possible before the timer expires.
+- Press Enter or Space (or click/tap Start) to start a run immediately.
+- Desktop uses your physical keyboard for normal modes, and mouse clicks on the on-screen keyboard for click-only modes (Mirror, Blackout, Daily Troll). Mobile uses the responsive on-screen touch keyboard.
+- Wrong keys give a brief 0.25s stun freeze in normal modes, end the round immediately in Sudden Death / No Mistakes, or add +0.5s in Typo Tax.
+- Daily boards and challenges reset every day at 00:00 UTC (5:30 AM IST) with a 7-day no-repeat rotation.
+- Your first completed finish on each daily board locks your official daily rank; replays are unlimited for practice and Personal Bests (PBs).
+
+GAME MODES
+1. Daily Solo (16 rotating rules): Beat the Clock, Classic Sprint, Reverse (Z to A), Every Other (A C E ... Y), Double Vowels (31 letters), No Mistakes (Sudden Death), Blind After 5, Random Letters, Speed Ladder (A-M then A-Z, 39 letters), Triple Run (3x A-Z, 78 letters), Alphabet Sandwich (A Z B Y ... M N), Skip Two (9 letters), Capitals Only (hold Shift/Caps), Typo Tax (+0.5s per typo), Memory Flash (3s peek), and Countdown Sprint (10-second blitz — highest letter count wins).
+2. Daily 1v1 (10 rotating rules): Live matchmaking (a clearly labeled bot fills in after ~10s if no human joins). Rules: Random Letters, Mirror Duel (click/tap only), Sudden Death, Handicap Duel, Relay 52 (A-Z then Z-A), First to 3 (Bo5), Tug of War, Steal (mistakes gift rival a letter), Pressure (falling behind shrinks letters), Best of 7 Mixed.
+3. Ranked 1v1 & Elo: Best of 3 Classic A to Z. Start at 1000 Elo and finish 5 placement matches to unlock your tier: Bronze (<900), Silver (900-1099), Gold (1100-1299), Platinum (1300-1499), Diamond (1500-1699), Master (1700-1899), Grandmaster (1900+).
+4. Friend Duel: Create a private room in the 1v1 tab, pick a pre-match taunt, share the link or room code, ready up, and duel live.
+5. Daily Twist (10 rotating Boss battles): Race today's Boss ghost across Reverse, Skip, Sudden Death, Vowel-Free, Blackout (click/tap only), Mirror (click/tap only), Double Vowels, Blind After 5, Shuffled Sprint, or Half Reverse. Beat the Boss for Boss Badges.
+6. Daily Troll ("The Gremlin"): Click/tap-only meme chaos mode with 6 variants (ABCD Soup, Brainrot Keys, Ceiling Floor, Musical Chairs, Moonwalk Z-A, Classic Chaos) and mid-run pranks (Fake GO, Rewind -2, Ice Freeze, Chaos Shuffle, Mirror Board, Decoy Glow, Fake Finish, and more). Beat The Gremlin for the Gremlin Slain badge.
+7. Daily Cup (24-Hour Tournament): Open to unlimited players with dynamically expanding brackets. Runs asynchronously — race your bracket opponent's ghost on your own schedule inside each round window (Sign-ups, GSL Group Stage, Playoffs, Grand Final).
+8. Custom Challenges & Ghost Racing: Create up to 3 custom challenges per day (A-Z, Z-A, Skip, Vowel-Free, Blackout, Mirror, Sudden Death). Record your best run until satisfied, then share the link/code so friends race your ghost.
+
+STREAKS, GRAND SLAM & SKINS
+- Play daily to build your streak. Earn Streak Freezes every 3-day milestone (hold up to 2) to automatically save your streak if you miss a day.
+- Daily Grand Slam: Complete Solo, 1v1, Twist, and Troll in the same day for a Grand Slam + bonus Streak Freeze.
+- Skins Tab: 12 keyboard themes (Daylight Classic & Obsidian Forge unlocked at start; unlock 10 more via runs, streaks, Elo, Bosses, Gremlin, and Daily Cups) plus 3 Cap Shapes (Sculpted, Artisan Cut, Mochi Bubble), 3 Finishes (Satin PBT, Frosted Poly, Piano Gloss), and 3 Lighting styles (Tactile Focus, Chassis Halo, Reactive Pulse).
+
+CAREER, AUDIO & SETTINGS
+- Career Tab: Per-letter speed heatmap, 14-day Elo chart, match history, badges, country flag picker, and shareable Result Cards.
+- Audio: 7-character voiced cast with captions and Skip button, multiple rotating countdown voices, 6 background music tracks (Chill Lo-fi, Synthwave Drive, Arcade Chiptune, Focus Ambient, Battle Mode, Classic Lounge), and an Audio Overview inside How to Play.
+- Settings: Separate Master/Voice/SFX/Music volume sliders, Light/Dark mode toggle, display name, country flag, and Sync Code to transfer your profile across devices.

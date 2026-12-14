@@ -1712,65 +1712,329 @@ html[data-kb-skin='prism'] .phone-kb-dock {
 }
 
 /* =========================================================================
-   Wajo Feedback Bot Floating Widget — Pure CSS Layout Safeguards
-   Keeps the floating bubble visible at bottom-right without overlapping
-   mobile bottom navigation, sticky CTAs, or the on-screen racing keyboard.
+   Wajo Feedback Bot Floating Widget — Theme-Aware 3D Orb & Layout Safeguards
+   Smaller, lower, cursor-tracking 3D mascot that adapts to Light / Dark mode
+   while staying completely clear of mobile nav and on-screen racing keyboards.
    ========================================================================= */
 button[aria-controls='wajo-widget-frame'] {
   z-index: 60 !important;
+  right: 14px !important;
+  bottom: 12px !important;
+  width: 42px !important;
+  height: 42px !important;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    box-shadow 180ms ease !important;
 }
-button[aria-controls='wajo-widget-frame'] > img,
-button[aria-controls='wajo-widget-frame'] > svg {
+
+button[aria-controls='wajo-widget-frame']:not([data-atoz-wajo-enhanced='1']) > img,
+button[aria-controls='wajo-widget-frame']:not([data-atoz-wajo-enhanced='1']) > svg {
   width: 100% !important;
   height: 100% !important;
 }
-#wajo-widget-frame {
-  z-index: 60 !important;
+
+button[aria-controls='wajo-widget-frame'][data-atoz-wajo-enhanced='1'] {
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
 }
 
-/* Mobile (< 768px): sit cleanly above the fixed 56px bottom nav inside the game */
+button[aria-controls='wajo-widget-frame'][data-atoz-wajo-enhanced='1'] > img,
+button[aria-controls='wajo-widget-frame'][data-atoz-wajo-enhanced='1'] > svg {
+  display: none !important;
+}
+
+button[aria-controls='wajo-widget-frame'][data-atoz-wajo-enhanced='1']:hover {
+  transform: translateY(-1.5px) scale(1.08);
+}
+
+button[aria-controls='wajo-widget-frame'][data-atoz-wajo-enhanced='1']:active {
+  transform: scale(0.92);
+}
+
+button[aria-controls='wajo-widget-frame'][data-atoz-wajo-enhanced='1']:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+/* 3D Interactive Theme-Aware Orb */
+.wajo-orb {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  transform: perspective(220px) rotateX(var(--wajo-rx, 0deg)) rotateY(var(--wajo-ry, 0deg));
+  transition:
+    transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 220ms ease,
+    box-shadow 220ms ease;
+  /* Light Mode: Glossy Daylight Pearl + Royal Indigo ambient glow */
+  background: radial-gradient(
+    circle at 32% 26%,
+    #ffffff 0%,
+    #f2f4ff 52%,
+    #d7defa 86%,
+    #c2cbf6 100%
+  );
+  box-shadow:
+    0 5px 15px rgba(91, 76, 255, 0.24),
+    0 2px 5px rgba(15, 23, 42, 0.14),
+    0 0 0 1.25px rgba(91, 76, 255, 0.24),
+    inset 0 -4px 7px rgba(91, 76, 255, 0.16),
+    inset 0 2px 4px rgba(255, 255, 255, 0.96);
+}
+
+button[aria-controls='wajo-widget-frame']:hover .wajo-orb,
+button[aria-controls='wajo-widget-frame'][aria-expanded='true'] .wajo-orb {
+  box-shadow:
+    0 8px 22px rgba(91, 76, 255, 0.34),
+    0 2px 6px rgba(15, 23, 42, 0.16),
+    0 0 0 2px rgba(91, 76, 255, 0.48),
+    inset 0 -4px 7px rgba(91, 76, 255, 0.18),
+    inset 0 2px 4px rgba(255, 255, 255, 0.98);
+}
+
+/* Dark Mode: Warm Matte Obsidian Carbon + Creamy Peach-Sand rim & eyes */
+html.dark .wajo-orb {
+  background: radial-gradient(
+    circle at 32% 26%,
+    #403b36 0%,
+    #24211e 54%,
+    #151311 88%,
+    #0c0b0a 100%
+  );
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.6),
+    0 0 0 1.35px rgba(235, 168, 123, 0.45),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.6),
+    inset 0 2px 4px rgba(245, 230, 211, 0.18);
+}
+
+html.dark button[aria-controls='wajo-widget-frame']:hover .wajo-orb,
+html.dark button[aria-controls='wajo-widget-frame'][aria-expanded='true'] .wajo-orb {
+  box-shadow:
+    0 8px 24px rgba(235, 168, 123, 0.26),
+    0 4px 14px rgba(0, 0, 0, 0.65),
+    0 0 0 2px rgba(235, 168, 123, 0.72),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.55),
+    inset 0 2px 5px rgba(245, 230, 211, 0.25);
+}
+
+.wajo-orb-sheen {
+  position: absolute;
+  inset: 2px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 30% 22%,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(255, 255, 255, 0.18) 28%,
+    transparent 56%
+  );
+  transform: translate3d(
+    calc(var(--wajo-eye-x, 0px) * -0.45),
+    calc(var(--wajo-eye-y, 0px) * -0.45),
+    0
+  );
+  transition: transform 110ms ease-out;
+}
+
+html.dark .wajo-orb-sheen {
+  background: radial-gradient(
+    circle at 30% 22%,
+    rgba(245, 230, 211, 0.34) 0%,
+    rgba(235, 168, 123, 0.08) 30%,
+    transparent 56%
+  );
+}
+
+.wajo-orb-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  box-shadow: inset 0 -2px 5px rgba(91, 76, 255, 0.18);
+}
+
+html.dark .wajo-orb-rim {
+  box-shadow: inset 0 -2px 5px rgba(235, 168, 123, 0.16);
+}
+
+.wajo-face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  transform: translate3d(var(--wajo-eye-x, 0px), var(--wajo-eye-y, 0px), 8px);
+  transition: transform 75ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wajo-face-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.wajo-eye {
+  fill: #14172b;
+  transition: fill 220ms ease;
+}
+
+.wajo-eye-glint {
+  fill: #ffffff;
+  opacity: 0.92;
+}
+
+.wajo-glints-group {
+  transform: translate3d(var(--wajo-glint-x, 0px), var(--wajo-glint-y, 0px), 0);
+  transition: transform 75ms linear;
+}
+
+.wajo-mouth {
+  stroke: #14172b;
+  transition: stroke 220ms ease, transform 180ms ease;
+  transform-origin: 50px 63px;
+}
+
+.wajo-blush {
+  fill: rgba(91, 76, 255, 0.2);
+  transition: fill 220ms ease, opacity 180ms ease;
+}
+
+button[aria-controls='wajo-widget-frame']:hover .wajo-mouth,
+button[aria-controls='wajo-widget-frame'][aria-expanded='true'] .wajo-mouth {
+  transform: scale(1.12, 1.18);
+}
+
+button[aria-controls='wajo-widget-frame']:hover .wajo-blush {
+  opacity: 0.95;
+}
+
+html.dark .wajo-eye {
+  fill: #f7e3ce;
+}
+
+html.dark .wajo-eye-glint {
+  fill: #ffffff;
+  opacity: 0.95;
+}
+
+html.dark .wajo-mouth {
+  stroke: #eba87b;
+}
+
+html.dark .wajo-blush {
+  fill: rgba(235, 168, 123, 0.32);
+}
+
+/* Natural periodic eye blink */
+.wajo-eyes-group {
+  transform-origin: 50px 45px;
+  animation: wajo-blink 4.6s ease-in-out infinite;
+}
+
+@keyframes wajo-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wajo-eyes-group {
+    animation: none;
+  }
+  .wajo-orb,
+  .wajo-face,
+  .wajo-orb-sheen {
+    transform: none !important;
+  }
+}
+
+/* Wajo Chat Window Frame — Theme-matched border & shadow */
+#wajo-widget-frame {
+  z-index: 65 !important;
+  right: 14px !important;
+  bottom: 62px !important;
+  border: 1px solid rgba(91, 76, 255, 0.18) !important;
+  box-shadow: 0 16px 44px rgba(15, 23, 42, 0.18) !important;
+}
+
+html.dark #wajo-widget-frame {
+  border: 1px solid rgba(235, 168, 123, 0.32) !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65) !important;
+  background: #1e1d1b !important;
+}
+
+/* Mobile (< 768px): sleek & low above the 56px bottom nav inside the game */
 @media (max-width: 767px) {
   button[aria-controls='wajo-widget-frame'] {
-    right: 14px !important;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
-    width: 48px !important;
-    height: 48px !important;
+    right: 10px !important;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 38px !important;
+    height: 38px !important;
   }
   #wajo-widget-frame {
-    right: 12px !important;
-    bottom: calc(130px + env(safe-area-inset-bottom, 0px)) !important;
-    width: calc(100vw - 24px) !important;
-    height: min(520px, calc(100dvh - 154px - env(safe-area-inset-bottom, 0px))) !important;
+    right: 10px !important;
+    bottom: calc(110px + env(safe-area-inset-bottom, 0px)) !important;
+    width: calc(100vw - 20px) !important;
+    height: min(500px, calc(100dvh - 134px - env(safe-area-inset-bottom, 0px))) !important;
   }
 
-  /* Mobile landing page has no bottom nav bar — tuck into the bottom-right corner
-     so the bubble stays completely clear of the interactive hero keyboard keys */
+  /* Mobile landing page has no bottom nav bar — tuck low into the bottom-right corner
+     completely clear of the interactive hero keyboard keys */
   html[data-screen='website'] button[aria-controls='wajo-widget-frame'] {
-    right: 12px !important;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
-    width: 44px !important;
-    height: 44px !important;
+    right: 10px !important;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 38px !important;
+    height: 38px !important;
   }
   html[data-screen='website'] #wajo-widget-frame {
-    right: 12px !important;
-    bottom: calc(66px + env(safe-area-inset-bottom, 0px)) !important;
-    height: min(520px, calc(100dvh - 90px - env(safe-area-inset-bottom, 0px))) !important;
+    right: 10px !important;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
+    height: min(500px, calc(100dvh - 80px - env(safe-area-inset-bottom, 0px))) !important;
   }
 }
 
-/* Narrow viewports during an active Arena race: stay clear of the full-width bottom keyboard */
+/* Narrow & Mobile viewports during an active Arena race:
+   compact 34px orb docked well above the full-width touch keyboard so thumbs never hit it */
 @media (max-width: 1179px) {
   html[data-screen='arena'] button[aria-controls='wajo-widget-frame'] {
-    right: 12px !important;
-    bottom: calc(246px + env(safe-area-inset-bottom, 0px)) !important;
-    width: 42px !important;
-    height: 42px !important;
+    right: 10px !important;
+    bottom: calc(210px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 34px !important;
+    height: 34px !important;
+    opacity: 0.84;
+  }
+  html[data-screen='arena'] button[aria-controls='wajo-widget-frame']:hover,
+  html[data-screen='arena'] button[aria-controls='wajo-widget-frame']:focus-visible,
+  html[data-screen='arena'] button[aria-controls='wajo-widget-frame'][aria-expanded='true'] {
+    opacity: 1;
   }
   html[data-screen='arena'] #wajo-widget-frame {
-    right: 12px !important;
+    right: 10px !important;
     bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important;
-    width: min(380px, calc(100vw - 24px)) !important;
-    height: min(500px, calc(100dvh - 110px - env(safe-area-inset-bottom, 0px))) !important;
+    width: min(380px, calc(100vw - 20px)) !important;
+    height: min(480px, calc(100dvh - 110px - env(safe-area-inset-bottom, 0px))) !important;
+  }
+}
+
+@media (max-width: 1179px) and (max-height: 700px) {
+  html[data-screen='arena'] button[aria-controls='wajo-widget-frame'] {
+    right: 8px !important;
+    bottom: calc(192px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 32px !important;
+    height: 32px !important;
   }
 }

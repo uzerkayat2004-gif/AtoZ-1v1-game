@@ -104,6 +104,7 @@ import {
   type ToastPayload,
 } from './utils/toast';
 import { isTabHidden, stopMatchFoundTitleFlash } from './utils/tabMatchAlert';
+import { initWajoLauncherEnhancer } from './utils/wajoLauncherEnhancer';
 import {
   type ArenaSession,
   type CustomChallengeFinishPayload,
@@ -799,6 +800,9 @@ export function App() {
     if (typeof document === 'undefined') return;
     document.documentElement.dataset.screen = showWebsite ? 'website' : screen.kind;
   }, [screen.kind, showWebsite]);
+
+  // Progressive visual enhancer for the Wajo Feedback Bot floating orb (3D tilt, eye tracking, theme colors)
+  useEffect(() => initWajoLauncherEnhancer(), []);
 
   // Only intercept Arrow/Space/PageDown scroll keys while actively inside the racing Arena
   useEffect(() => {
