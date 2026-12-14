@@ -289,6 +289,7 @@ type ActiveSoloRace = {
   mirrored?: boolean;
   suddenDeath: boolean;
   countdownSprint?: boolean;
+  isBeatChallenge?: boolean;
   ghosts?: GhostRun[] | undefined;
   startedAt: number | null;
 };
@@ -447,6 +448,13 @@ function resolveCurrentPlayerId(): string {
   }
   writeStorageRaw(GUEST_ID_KEY, memoryGuestId);
   return memoryGuestId;
+}
+
+function rotateCurrentPlayerId(): string {
+  const nextId = makeUid('guest');
+  memoryGuestId = nextId;
+  writeStorageRaw(GUEST_ID_KEY, nextId);
+  return nextId;
 }
 
 function createDefaultProfile(): PlayerProfile {
@@ -1683,42 +1691,57 @@ export const localStore = {
     };
   },
 
+  rotateGuestUserId(): string {
+    const state = loadPersistedState();
+    const nextId = rotateCurrentPlayerId();
+    state.profile.userId = nextId;
+    savePersistedState(state);
+    return nextId;
+  },
+
   async startRace(body: RaceStartRequest): Promise<RaceStartResponse> {
     const state = loadPersistedState();
     const dayKey = body.dayKey ?? getUtcDayKey();
     const daily = getDailyMetadata(dayKey);
     const soloSpec = daily.solo;
-    const isSprint = body.mode === 'sprint';
-    const seq = isSprint
-      ? generateSequenceForKind('classic', { runs: 1, seed: `${dayKey}:sprint` })
-      : generateSequenceForRule(soloSpec.ruleId, { seed: dayKey });
+    const isBeatChallenge = Boolean(body.isBeatChallenge);
+    const isSprint = body.mode === 'sprint' || isBeatChallenge;
+    const seq =
+      Array.isArray(body.customSequence) && body.customSequence.length > 0
+        ? [...body.customSequence]
+        : isSprint
+          ? generateSequenceForKind('classic', { runs: 1, seed: `${dayKey}:sprint` })
+          : generateSequenceForRule(soloSpec.ruleId, { seed: dayKey });
     const limitMs = isSprint ? null : soloSpec.limitMs;
-    const challengeName = isSprint ? 'Solo Sprint' : soloSpec.name;
+    const challengeName =
+      body.challengeName?.trim() || (isSprint ? 'Solo Sprint' : soloSpec.name);
     const raceId = makeUid('race');
 
     const prevSolo = state.soloDailyByDay[dayKey];
-    const ghosts: GhostRun[] = [];
-    if (isSprint && state.profile.sprintPbMs && state.profile.pbOffsetsMs) {
-      ghosts.push({
-        userId: state.profile.userId,
-        username: `${state.profile.username} (PB)`,
-        avatarUrl: null,
-        totalMs: state.profile.sprintPbMs,
-        offsetsMs: state.profile.pbOffsetsMs,
-        isOwnPb: true,
-      });
-    } else if (!isSprint && prevSolo) {
-      ghosts.push({
-        userId: state.profile.userId,
-        username: `${state.profile.username} (Best)`,
-        avatarUrl: null,
-        totalMs: prevSolo.bestMs,
-        offsetsMs: prevSolo.offsetsMs,
-        ...(prevSolo.scoreUnit === 'letters'
-          ? { cursor: prevSolo.bestCount ?? prevSolo.bestMs }
-          : {}),
-        isOwnPb: true,
-      });
+    const ghosts: GhostRun[] = Array.isArray(body.ghosts) ? [...body.ghosts] : [];
+    if (!isBeatChallenge && ghosts.length === 0) {
+      if (isSprint && state.profile.sprintPbMs && state.profile.pbOffsetsMs) {
+        ghosts.push({
+          userId: state.profile.userId,
+          username: `${state.profile.username} (PB)`,
+          avatarUrl: null,
+          totalMs: state.profile.sprintPbMs,
+          offsetsMs: state.profile.pbOffsetsMs,
+          isOwnPb: true,
+        });
+      } else if (!isSprint && prevSolo) {
+        ghosts.push({
+          userId: state.profile.userId,
+          username: `${state.profile.username} (Best)`,
+          avatarUrl: null,
+          totalMs: prevSolo.bestMs,
+          offsetsMs: prevSolo.offsetsMs,
+          ...(prevSolo.scoreUnit === 'letters'
+            ? { cursor: prevSolo.bestCount ?? prevSolo.bestMs }
+            : {}),
+          isOwnPb: true,
+        });
+      }
     }
 
     activeSoloRaces.set(raceId, {
@@ -1733,6 +1756,7 @@ export const localStore = {
       mirrored: !isSprint && Boolean(soloSpec.mirrored),
       suddenDeath: !isSprint && Boolean(soloSpec.suddenDeath),
       countdownSprint: !isSprint && Boolean(soloSpec.countdownSprint),
+      isBeatChallenge,
       ghosts,
       startedAt: null,
     });
@@ -1747,7 +1771,7 @@ export const localStore = {
       serverStartAt: null,
       limitMs,
       runs: isSprint ? 1 : soloSpec.runs,
-      isPractice: !isSprint && Boolean(state.soloDailyByDay[dayKey]),
+      isPractice: isBeatChallenge || (!isSprint && Boolean(state.soloDailyByDay[dayKey])),
       challengeName,
       soloKind: isSprint ? 'classic-sprint' : soloSpec.kind,
       clickOnly: !isSprint ? Boolean(soloSpec.clickOnly || soloSpec.mirrored) : false,
@@ -1760,7 +1784,11 @@ export const localStore = {
       countdownSprint: !isSprint ? soloSpec.countdownSprint : false,
       postNumber: daily.postNumber,
       ghosts,
-      pbOffsetsMs: isSprint ? state.profile.pbOffsetsMs : (prevSolo?.offsetsMs ?? null),
+      pbOffsetsMs: isBeatChallenge
+        ? null
+        : isSprint
+          ? state.profile.pbOffsetsMs
+          : (prevSolo?.offsetsMs ?? null),
     };
   },
 
@@ -1776,6 +1804,7 @@ export const localStore = {
   getActiveSoloRaceMeta(raceId: string): {
     sequence: string[];
     clickOnly: boolean;
+    isBeatChallenge?: boolean | undefined;
     mistakeStunMs?: number | undefined;
     typoTaxMs?: number | undefined;
   } | null {
@@ -1785,6 +1814,7 @@ export const localStore = {
     return {
       sequence: [...race.sequence],
       clickOnly: Boolean(race.clickOnly || race.mirrored),
+      ...(race.isBeatChallenge ? { isBeatChallenge: true } : {}),
       ...(rule?.typoTaxMs !== undefined ? { mistakeStunMs: 0, typoTaxMs: rule.typoTaxMs } : {}),
     };
   },
@@ -1846,7 +1876,8 @@ export const localStore = {
         ? (race?.limitMs ?? effectiveTimeMs ?? 10_000)
         : effectiveTimeMs
       : null;
-    const isPractice = Boolean(body.practiceGuideUsed);
+    const isBeatChallenge = Boolean(race?.isBeatChallenge);
+    const isPractice = Boolean(body.practiceGuideUsed) || isBeatChallenge;
 
     let isNewPb = false;
     let improvedToday = false;

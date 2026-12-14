@@ -194,7 +194,7 @@ describe('v0.0.43 — Desktop Troll & Twist validation with mistakes, Results bo
         falseStarted: false,
         allowIncomplete: Boolean(sdEval.suddenDeathDied),
         clickOnly: Boolean(twist.clickOnly || twist.mirrored),
-        inputMode: twist.clickOnly || twist.mirrored ? 'mouse' : 'keyboard',
+        inputMode: twist.clickOnly || twist.mirrored ? 'pointer' : 'keyboard',
       });
       expect(val.valid).toBe(true);
     }

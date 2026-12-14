@@ -85,7 +85,7 @@ export function validateKeyLog(input: KeyLogValidationInput): KeyLogValidationRe
     countdownSprint = false,
   } = input;
 
-  if (clickOnly && (inputMode === 'keyboard' || inputMode === 'mixed')) {
+  if (clickOnly && inputMode !== 'pointer') {
     return { valid: false, reason: 'keyboard-not-allowed' };
   }
 

@@ -3561,6 +3561,7 @@ function ArenaRoundRunner({
   };
 
   const handleGoHomeClick = async () => {
+    soundEngine.cancelScheduledCountdown();
     soundEngine.stopActiveVoice();
     await abandonActiveSeriesIfNeeded();
     (onGoHome ?? onExitArena)();

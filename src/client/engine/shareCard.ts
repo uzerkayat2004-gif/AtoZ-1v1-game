@@ -135,17 +135,16 @@ function drawAvatarCircle(
   if (img) {
     ctx.drawImage(img, cx - r, cy - r, diameter, diameter);
   } else {
-    ctx.fillStyle = isBot ? '#475569' : '#FF4500';
+    // Clean AtoZ branded badge fallback (no external platform mascot)
+    ctx.fillStyle = isBot ? '#475569' : '#5B4CFF';
     ctx.fillRect(cx - r, cy - r, diameter, diameter);
     ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + diameter * 0.08, diameter * 0.27, diameter * 0.21, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = isBot ? '#475569' : '#FF4500';
-    ctx.beginPath();
-    ctx.arc(cx - diameter * 0.11, cy + diameter * 0.05, diameter * 0.048, 0, Math.PI * 2);
-    ctx.arc(cx + diameter * 0.11, cy + diameter * 0.05, diameter * 0.048, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.font = `800 ${Math.round(diameter * 0.42)}px "Geist Mono", monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isBot ? 'BOT' : 'AZ', cx, cy + 2);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
   }
   ctx.restore();
 }
@@ -534,10 +533,11 @@ export async function renderShareCardBlob(params: ShareCardParams): Promise<Blob
     chips.push({ label: 'ACCURACY', value: `${params.accuracyPct}%` });
   }
 
-  if (chips.length > 0) {
+  const displayChips = chips.slice(0, 3);
+  if (displayChips.length > 0) {
     const gap = 16;
-    const chipW = (contentW - gap * (chips.length - 1)) / chips.length;
-    chips.forEach((chip, i) => {
+    const chipW = (contentW - gap * (displayChips.length - 1)) / displayChips.length;
+    displayChips.forEach((chip, i) => {
       const bx = contentX + i * (chipW + gap);
       drawRoundedRect(ctx, bx, yCursor, chipW, 96, 20);
       ctx.fillStyle = subBg;

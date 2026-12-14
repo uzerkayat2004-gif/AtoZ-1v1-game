@@ -67,6 +67,8 @@ export function jsonResponse(
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
       ...buildCorsHeaders(request, env),
     },
   });
@@ -101,8 +103,26 @@ function fromBase64Url(str: string): Uint8Array | null {
   }
 }
 
-async function importHmacKey(env: Env): Promise<CryptoKey> {
-  const secret = env.TOKEN_SECRET?.trim() || 'atoz-1v1-dev-ephemeral-secret';
+function isLocalDevRequestUrl(requestUrl?: string): boolean {
+  if (!requestUrl) return false;
+  try {
+    const host = new URL(requestUrl).hostname;
+    return host === 'localhost' || host === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+async function importHmacKey(env: Env, requestUrl?: string): Promise<CryptoKey> {
+  const configured = env.TOKEN_SECRET?.trim() ?? '';
+  let secret: string;
+  if (configured.length >= 32) {
+    secret = configured;
+  } else if (isLocalDevRequestUrl(requestUrl)) {
+    secret = 'atoz-1v1-dev-ephemeral-secret-local-only';
+  } else {
+    throw new Error('Server misconfigured: TOKEN_SECRET is missing or shorter than 32 characters.');
+  }
   return crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),
@@ -112,20 +132,93 @@ async function importHmacKey(env: Env): Promise<CryptoKey> {
   );
 }
 
-export async function issuePlayerToken(userId: string, env: Env): Promise<string> {
+export async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(input));
+  const bytes = new Uint8Array(digest);
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i]!.toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+export function timingSafeEqualStrings(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function safeDecodeURIComponent(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function getClientIp(request: Request): string {
+  const cfIp = request.headers.get('CF-Connecting-IP')?.trim();
+  if (cfIp) return cfIp;
+  const xff = request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim();
+  if (xff) return xff;
+  return 'unknown';
+}
+
+const rateBuckets = new Map<string, number[]>();
+const MAX_RATE_BUCKETS = 4000;
+
+export function checkIsolateRateLimit(
+  bucketKey: string,
+  limit: number,
+  windowMs: number,
+  now = Date.now()
+): { allowed: boolean; retryAfterSec: number } {
+  const cutoff = now - windowMs;
+  const prev = rateBuckets.get(bucketKey);
+  const kept = prev ? prev.filter((ts) => ts > cutoff) : [];
+  if (kept.length >= limit) {
+    const oldest = kept[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    rateBuckets.set(bucketKey, kept);
+    return { allowed: false, retryAfterSec };
+  }
+  kept.push(now);
+  rateBuckets.set(bucketKey, kept);
+  if (rateBuckets.size > MAX_RATE_BUCKETS) {
+    let pruned = 0;
+    for (const [k, list] of rateBuckets.entries()) {
+      if (list.length === 0 || (list[list.length - 1] ?? 0) <= cutoff) {
+        rateBuckets.delete(k);
+        pruned++;
+        if (pruned > 500) break;
+      }
+    }
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function issuePlayerToken(
+  userId: string,
+  env: Env,
+  requestUrl?: string
+): Promise<string> {
   const now = Date.now();
   const payloadBytes = encoder.encode(
     JSON.stringify({ u: userId, iat: now, exp: now + TOKEN_TTL_MS })
   );
   const payloadB64 = toBase64Url(payloadBytes);
-  const key = await importHmacKey(env);
+  const key = await importHmacKey(env, requestUrl);
   const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payloadB64));
   return `${payloadB64}.${toBase64Url(new Uint8Array(sig))}`;
 }
 
 export async function verifyPlayerToken(
   token: string | null | undefined,
-  env: Env
+  env: Env,
+  requestUrl?: string
 ): Promise<{ userId: string } | null> {
   if (!token || typeof token !== 'string' || token.length > 512) return null;
   const dot = token.indexOf('.');
@@ -136,7 +229,7 @@ export async function verifyPlayerToken(
   if (!sigBytes || !payloadBytes) return null;
 
   try {
-    const key = await importHmacKey(env);
+    const key = await importHmacKey(env, requestUrl);
     const ok = await crypto.subtle.verify('HMAC', key, sigBytes, encoder.encode(payloadB64));
     if (!ok) return null;
     const parsed = JSON.parse(new TextDecoder().decode(payloadBytes)) as {
@@ -162,6 +255,21 @@ export function extractBearerToken(request: Request): string | null {
   if (!auth) return null;
   const m = /^Bearer\s+(.+)$/i.exec(auth.trim());
   return m?.[1]?.trim() || null;
+}
+
+export async function readBoundedText(
+  request: Request,
+  maxBytes = MAX_HTTP_BODY_BYTES
+): Promise<{ ok: true; text: string } | { ok: false; status: number; error: string }> {
+  const declared = Number(request.headers.get('Content-Length') ?? '0');
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return { ok: false, status: 413, error: `Payload exceeds ${maxBytes} bytes.` };
+  }
+  const buf = await request.arrayBuffer();
+  if (buf.byteLength > maxBytes) {
+    return { ok: false, status: 413, error: `Payload exceeds ${maxBytes} bytes.` };
+  }
+  return { ok: true, text: new TextDecoder().decode(buf) };
 }
 
 export async function readBoundedJson<T>(

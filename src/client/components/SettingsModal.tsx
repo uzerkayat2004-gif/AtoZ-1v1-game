@@ -686,7 +686,7 @@ export function SettingsModal({
                   </span>
                 </button>
                 <p className="px-2 pb-1 text-[11px] font-medium text-ink-3">
-                  Plays fast 148 BPM Battle Mode during typing races (off by default for focus).
+                  Plays fast 142 BPM Battle Mode during typing races (off by default for focus).
                 </p>
               </div>
             </div>

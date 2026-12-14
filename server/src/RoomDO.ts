@@ -4,6 +4,7 @@ import type { FriendRoom, MatchState, QueueParticipant } from '../../src/shared/
 import {
   MAX_WS_FOULS,
   MAX_WS_FRAME_BYTES,
+  MAX_WS_MSGS_PER_SEC,
   internalJson,
   readBoundedJson,
   verifyPlayerToken,
@@ -13,9 +14,14 @@ import type { Env, MatchInitPayload, RoomInitPayload, WsClientMsg, WsServerMsg }
 type RoomWsAttachment = {
   userId: string | null;
   fouls: number;
+  winStart: number;
+  count: number;
 };
 
 export class RoomDO extends DurableObject<Env> {
+  private joining = false;
+  private lastWsUrl?: string;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
   }
@@ -51,10 +57,25 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const now = Date.now();
     const meta = (ws.deserializeAttachment() as RoomWsAttachment | null) ?? {
       userId: null,
       fouls: 0,
+      winStart: now,
+      count: 0,
     };
+    if (now - meta.winStart > 1000) {
+      meta.winStart = now;
+      meta.count = 0;
+    }
+    meta.count += 1;
+    if (meta.count > MAX_WS_MSGS_PER_SEC) {
+      meta.fouls += 1;
+      ws.serializeAttachment(meta);
+      if (meta.fouls >= MAX_WS_FOULS) ws.close(1008, 'rate_limit_exceeded');
+      return;
+    }
+
     const byteLen =
       typeof message === 'string' ? new TextEncoder().encode(message).byteLength : message.byteLength;
     if (byteLen > MAX_WS_FRAME_BYTES || typeof message !== 'string') {
@@ -74,30 +95,34 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
 
+    ws.serializeAttachment(meta);
+
     if (parsed.type === 'ping') {
-      ws.send(JSON.stringify({ type: 'pong', serverNow: Date.now() } satisfies WsServerMsg));
+      ws.send(JSON.stringify({ type: 'pong', serverNow: now } satisfies WsServerMsg));
       return;
     }
 
     if (parsed.type === 'auth') {
-      const claims = await verifyPlayerToken(parsed.token, this.env);
+      const claims = await verifyPlayerToken(parsed.token, this.env, this.lastWsUrl);
       if (!claims) {
         ws.close(1008, 'unauthorized');
         return;
       }
       meta.userId = claims.userId;
       ws.serializeAttachment(meta);
-      ws.send(JSON.stringify({ type: 'authed', userId: claims.userId, serverNow: Date.now() } satisfies WsServerMsg));
+      ws.send(JSON.stringify({ type: 'authed', userId: claims.userId, serverNow: now } satisfies WsServerMsg));
 
       const room = await this.loadRoom();
       if (room) {
-        ws.send(JSON.stringify({ type: 'room', room, serverNow: Date.now() } satisfies WsServerMsg));
+        ws.send(JSON.stringify({ type: 'room', room, serverNow: now } satisfies WsServerMsg));
         if (room.matchId) {
           const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(room.matchId));
-          const mRes = await matchStub.fetch('http://do/state');
+          const mRes = await matchStub.fetch('http://do/state', {
+            headers: { 'X-Verified-User': claims.userId },
+          });
           if (mRes.ok) {
             const { match } = (await mRes.json()) as { match: MatchState };
-            ws.send(JSON.stringify({ type: 'matched', match, serverNow: Date.now() } satisfies WsServerMsg));
+            ws.send(JSON.stringify({ type: 'matched', match, serverNow: now } satisfies WsServerMsg));
           }
         }
       }
@@ -116,10 +141,16 @@ export class RoomDO extends DurableObject<Env> {
     const url = new URL(request.url);
 
     if (url.pathname === '/ws' && request.headers.get('Upgrade') === 'websocket') {
+      this.lastWsUrl = request.url;
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ userId: null, fouls: 0 } satisfies RoomWsAttachment);
+      server.serializeAttachment({
+        userId: null,
+        fouls: 0,
+        winStart: Date.now(),
+        count: 0,
+      } satisfies RoomWsAttachment);
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -150,12 +181,15 @@ export class RoomDO extends DurableObject<Env> {
     }
 
     if (url.pathname === '/status' && request.method === 'GET') {
+      const callerId = request.headers.get('X-Verified-User');
       const room = await this.loadRoom();
       if (!room) return internalJson({ room: null, match: null });
       let match: MatchState | null = null;
-      if (room.matchId) {
+      if (room.matchId && callerId) {
         const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(room.matchId));
-        const mRes = await matchStub.fetch('http://do/state');
+        const mRes = await matchStub.fetch('http://do/state', {
+          headers: { 'X-Verified-User': callerId },
+        });
         if (mRes.ok) {
           match = ((await mRes.json()) as { match: MatchState }).match;
         }
@@ -174,6 +208,9 @@ export class RoomDO extends DurableObject<Env> {
 
     if (url.pathname === '/ghost' && request.method === 'POST') {
       const callerId = request.headers.get('X-Verified-User');
+      if (!callerId) {
+        return internalJson({ error: 'Authentication required.' }, 401);
+      }
       const room = await this.loadRoom();
       if (!room) {
         return internalJson({ error: 'Friend room expired or not found.' }, 404);
@@ -197,17 +234,23 @@ export class RoomDO extends DurableObject<Env> {
         typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.round(n) : 0
       );
       const isHost = callerId === room.host.userId;
+      if (!isHost && room.guestGhost && room.guestGhost.userId !== callerId) {
+        return internalJson({ error: 'Guest ghost slot is already claimed.' }, 403);
+      }
+      const safeGuestName =
+        (parsed.data.username ?? '')
+          .trim()
+          .replace(/[^A-Za-z0-9_-]/g, '')
+          .slice(0, 20) || 'Friend';
       const ghost = {
-        userId: callerId || room.host.userId,
-        username: isHost
-          ? room.host.username
-          : (parsed.data.username || 'Friend').slice(0, 24),
+        userId: callerId,
+        username: isHost ? room.host.username : safeGuestName,
         avatarUrl: isHost ? room.host.avatarUrl : null,
         totalMs: timeMs,
         offsetsMs,
         isOwnPb: isHost,
       };
-      if (isHost || !room.hostGhost) {
+      if (isHost) {
         room.hostGhost = ghost;
       } else {
         room.guestGhost = ghost;
@@ -220,6 +263,9 @@ export class RoomDO extends DurableObject<Env> {
       const parsed = await readBoundedJson<{ guest: QueueParticipant }>(request);
       if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);
 
+      if (this.joining) {
+        return internalJson({ error: 'Room join already in progress. Please retry.' }, 409);
+      }
       const room = await this.loadRoom();
       if (!room) {
         return internalJson({ error: 'Friend room expired or not found.' }, 404);
@@ -228,7 +274,9 @@ export class RoomDO extends DurableObject<Env> {
       const guest = parsed.data.guest;
       if (room.matchId) {
         const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(room.matchId));
-        const mRes = await matchStub.fetch('http://do/state');
+        const mRes = await matchStub.fetch('http://do/state', {
+          headers: { 'X-Verified-User': guest.userId },
+        });
         if (mRes.ok) {
           const { match: existingMatch } = (await mRes.json()) as { match: MatchState };
           if (existingMatch.playerIds.includes(guest.userId)) {
@@ -245,33 +293,38 @@ export class RoomDO extends DurableObject<Env> {
         );
       }
 
-      const matchId = `fr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
-      const initPayload: MatchInitPayload = {
-        matchId,
-        mode: 'friend',
-        queueOrigin: 'friend',
-        unrankedBotFallback: false,
-        players: [room.host, guest],
-        sequenceMode: room.sequenceMode,
-        seriesFormat: room.seriesFormat,
-        taunts: room.taunts,
-      };
-      const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(matchId));
-      const mRes = await matchStub.fetch('http://do/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(initPayload),
-      });
-      if (!mRes.ok) {
-        return internalJson({ error: 'Failed to start Friend Duel match room.' }, 500);
+      this.joining = true;
+      try {
+        const matchId = `fr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+        const initPayload: MatchInitPayload = {
+          matchId,
+          mode: 'friend',
+          queueOrigin: 'friend',
+          unrankedBotFallback: false,
+          players: [room.host, guest],
+          sequenceMode: room.sequenceMode,
+          seriesFormat: room.seriesFormat,
+          taunts: room.taunts,
+        };
+        const matchStub = this.env.MATCH.get(this.env.MATCH.idFromName(matchId));
+        const mRes = await matchStub.fetch('http://do/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(initPayload),
+        });
+        if (!mRes.ok) {
+          return internalJson({ error: 'Failed to start Friend Duel match room.' }, 500);
+        }
+        const { match } = (await mRes.json()) as { match: MatchState };
+
+        room.matchId = match.matchId;
+        await this.ctx.storage.put('room', room);
+        this.broadcast({ type: 'matched', match, serverNow: Date.now() });
+
+        return internalJson({ match });
+      } finally {
+        this.joining = false;
       }
-      const { match } = (await mRes.json()) as { match: MatchState };
-
-      room.matchId = match.matchId;
-      await this.ctx.storage.put('room', room);
-      this.broadcast({ type: 'matched', match, serverNow: Date.now() });
-
-      return internalJson({ match });
     }
 
     return internalJson({ error: 'Not found' }, 404);

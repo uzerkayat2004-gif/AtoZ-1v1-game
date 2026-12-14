@@ -118,7 +118,12 @@ function CupWatchPlayer({
     void soundEngine.playVoiceLine('taunt_start');
   }, []);
 
-  // Animation loop for replay clock
+  const elapsedRef = useRef(0);
+  useEffect(() => {
+    elapsedRef.current = elapsedMs;
+  }, [elapsedMs]);
+
+  // Animation loop for replay clock (all state transitions occur inside async rAF callback)
   useEffect(() => {
     if (!playing || !activeRound) return;
 
@@ -128,22 +133,23 @@ function CupWatchPlayer({
       const dt = Math.min(80, Math.max(0, now - prev));
       lastTickRef.current = now;
 
-      setElapsedMs((cur) => {
-        const next = cur + dt * speed;
-        if (next >= roundDurationMs) {
-          if (roundIdx < rounds.length - 1) {
-            window.setTimeout(() => {
-              lastTickRef.current = null;
-              setRoundIdx((idx) => Math.min(rounds.length - 1, idx + 1));
-              setElapsedMs(0);
-            }, 0);
-          } else {
-            setPlaying(false);
-          }
-          return roundDurationMs;
+      const next = elapsedRef.current + dt * speed;
+      if (next >= roundDurationMs) {
+        if (roundIdx < rounds.length - 1) {
+          lastTickRef.current = null;
+          elapsedRef.current = 0;
+          setRoundIdx((idx) => Math.min(rounds.length - 1, idx + 1));
+          setElapsedMs(0);
+        } else {
+          elapsedRef.current = roundDurationMs;
+          setElapsedMs(roundDurationMs);
+          setPlaying(false);
         }
-        return next;
-      });
+        return;
+      }
+
+      elapsedRef.current = next;
+      setElapsedMs(next);
       raf = requestAnimationFrame(step);
     };
 

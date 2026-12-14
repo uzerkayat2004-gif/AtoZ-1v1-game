@@ -702,6 +702,9 @@ export function WebsiteLandingView({
               <a href="/terms.html" className="transition hover:text-ink">
                 Terms
               </a>
+              <a href="mailto:support@atoz1v1.app" className="transition hover:text-ink">
+                Contact
+              </a>
             </div>
           </footer>
         </div>
@@ -710,7 +713,7 @@ export function WebsiteLandingView({
       {/* Mobile-only Sticky Play CTA once scrolled past the warmup stage */}
       {stageOffscreen && (
         <div
-          className="fixed inset-x-0 bottom-3 z-40 flex justify-center px-4 sm:hidden"
+          className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-4 sm:hidden"
           data-testid="website-mobile-sticky-play"
         >
           <button

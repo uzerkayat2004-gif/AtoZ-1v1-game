@@ -65,13 +65,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Serve precached entry CSS/JS bundles directly from the active SW build cache when present.
-  if (url.pathname.startsWith('/assets/')) {
+  // Cache-first with runtime caching for immutable bundles, self-hosted fonts, and small SFX.
+  if (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/fonts/') ||
+    url.pathname.startsWith('/audio/sfx/')
+  ) {
     event.respondWith(
       caches.open(SW_VERSION).then(async (cache) => {
         const cached = await cache.match(req);
         if (cached) return cached;
-        return fetch(req);
+        const networkRes = await fetch(req);
+        if (networkRes && networkRes.ok && networkRes.status === 200) {
+          void cache.put(req, networkRes.clone());
+        }
+        return networkRes;
       })
     );
     return;

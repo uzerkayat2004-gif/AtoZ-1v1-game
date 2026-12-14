@@ -2,6 +2,7 @@ import './index.css';
 
 import { Suspense, StrictMode, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   Loader2,
   MessageSquareQuote,
@@ -209,7 +210,7 @@ function readInitialUrlAndShareTokens(): {
       const sp = new URLSearchParams(window.location.search);
       const qJoin = (sp.get('join') ?? sp.get('room'))?.trim().toUpperCase();
       if (qJoin && (qJoin.length === 5 || qJoin.length === 6)) roomCode = qJoin;
-      const qChal = sp.get('challenge')?.trim();
+      const qChal = (sp.get('challenge') ?? sp.get('c'))?.trim();
       if (!challengeId && qChal) challengeId = qChal;
       const qBeat = sp.get('beat');
       if (qBeat) beatChallenge = decodeBeatChallenge(qBeat);
@@ -399,20 +400,7 @@ export function App() {
     }
   }, [screen.kind]);
 
-  useEffect(() => {
-    const onVis = () => {
-      soundEngine.handleVisibilityChange(document.visibilityState === 'hidden');
-    };
-    const onHide = () => {
-      soundEngine.handleVisibilityChange(true);
-    };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('pagehide', onHide);
-    return () => {
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('pagehide', onHide);
-    };
-  }, []);
+  // Visibility & pagehide audio handling is unified below with hostPaused state.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const handleCloseHowToPlay = useCallback(() => setHowToPlayOpen(false), []);
@@ -483,6 +471,10 @@ export function App() {
       }
       if (target?.action === 'friend') {
         setFriendOpen(true);
+      } else if (target?.action === 'ranked') {
+        setHomeTab('1v1');
+      } else if (target?.action === 'sprint') {
+        setHomeTab('modes');
       }
       if (target?.action === 'dojo') {
         setHomeTab('modes');
@@ -517,7 +509,8 @@ export function App() {
   const [postDataChallengeId] = useState<string | null>(() => {
     try {
       if (typeof window !== 'undefined' && window.location?.search) {
-        return new URLSearchParams(window.location.search).get('challenge')?.trim() || null;
+        const sp = new URLSearchParams(window.location.search);
+        return (sp.get('challenge') ?? sp.get('c'))?.trim() || null;
       }
       return null;
     } catch {
@@ -801,10 +794,18 @@ export function App() {
 
   useEffect(() => subscribeToasts(setActiveToast), []);
 
+  // Only intercept Arrow/Space/PageDown scroll keys while actively inside the racing Arena
   useEffect(() => {
+    if (screen.kind !== 'arena') return;
     const unsubGuards = installDesktopFrameGuards(() => {
-      // Blur/visibility change hook keeps desktop keyboard focus clean
+      // Blur/visibility change hook keeps desktop keyboard focus clean during races
     });
+    return () => {
+      unsubGuards();
+    };
+  }, [screen.kind]);
+
+  useEffect(() => {
     const onVisibility = () => {
       const hidden = typeof document !== 'undefined' && document.hidden;
       setHostPaused(hidden);
@@ -813,10 +814,16 @@ export function App() {
         soundEngine.stopActiveVoice();
       }
     };
+    const onPageHide = () => {
+      setHostPaused(true);
+      soundEngine.handleVisibilityChange(true);
+      soundEngine.stopActiveVoice();
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      unsubGuards();
+      window.removeEventListener('pagehide', onPageHide);
     };
   }, []);
 
@@ -1312,11 +1319,11 @@ export function App() {
       try {
         soundEngine.unlockFromGesture();
         await syncServerClock();
-        const baseRace = await apiClient.startRace({ mode: 'sprint' });
-        const ghostRace: RaceStartResponse = {
-          ...baseRace,
+        const ghostRace = await apiClient.startRace({
+          mode: 'sprint',
+          customSequence: challenge.sequence,
+          isBeatChallenge: true,
           challengeName: `Beat ${challenge.name} (${formatMs(challenge.timeMs)})`,
-          sequence: challenge.sequence,
           ghosts: [
             {
               userId: 'beat-rival',
@@ -1326,7 +1333,7 @@ export function App() {
               offsetsMs: challenge.offsetsMs,
             },
           ],
-        };
+        });
         setActiveBeatChallenge(challenge);
         setPendingBeatChallenge(null);
         setScreen({
@@ -2345,7 +2352,7 @@ export function App() {
             />
             {init.todayPostUrl && (
               <div className="mx-auto max-w-3xl px-4 pt-3 pb-4 text-center text-xs text-ink-3">
-                Today&apos;s post link:{' '}
+                Today&apos;s challenge link:{' '}
                 <button
                   type="button"
                   onClick={handlePlayTodayNavigation}
@@ -3210,6 +3217,8 @@ export function App() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );

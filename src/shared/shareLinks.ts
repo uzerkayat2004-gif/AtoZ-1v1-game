@@ -60,7 +60,7 @@ export function buildDesktopInviteUrl(code: string, baseUrl?: string | null | un
   const loc = (globalThis as { location?: { origin?: string; pathname?: string } }).location;
   const rawBase =
     baseUrl?.trim() ||
-    (loc?.origin ? `${loc.origin}${loc.pathname ?? '/'}` : 'http://localhost:5173/');
+    (loc?.origin ? `${loc.origin}${loc.pathname ?? '/'}` : 'https://atoz-1v1.streamlaughs.workers.dev/play');
   try {
     const u = new URL(rawBase);
     u.search = '';

@@ -195,6 +195,14 @@ export function resolveWebviewAssetUrl(relativePath: string): string {
       : typeof window !== 'undefined' && window.location?.href
         ? window.location.href
         : 'http://localhost/';
+  try {
+    const parsedBase = new URL(base);
+    if (parsedBase.pathname.startsWith('/play/')) {
+      return new URL(`/${cleaned}`, parsedBase.origin).toString();
+    }
+  } catch {
+    // Fall back to standard URL resolution
+  }
   return new URL(cleaned, base).toString();
 }
 

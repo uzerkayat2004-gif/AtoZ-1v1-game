@@ -18,6 +18,7 @@ export interface Env {
   DB?: D1Database;
   ALLOWED_ORIGINS?: string;
   TOKEN_SECRET?: string;
+  ADMIN_SECRET?: string;
 }
 
 export type PlayerClaim = {

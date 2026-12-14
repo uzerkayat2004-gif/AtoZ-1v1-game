@@ -15,7 +15,7 @@ enabled = true
 
 [vars]
 # Exact comma-separated browser origins allowed to call HTTP APIs and open WebSockets.
-ALLOWED_ORIGINS = "https://atoz-1v1.streamlaughs.workers.dev,http://localhost:5173"
+ALLOWED_ORIGINS = "https://atoz-1v1.streamlaughs.workers.dev"
 
 [durable_objects]
 bindings = [

@@ -10,6 +10,7 @@ import type {
   MatchState,
   RoundSubmission,
 } from '../../src/shared/types';
+import { applyServerMatchOutcomeD1, recordVerifiedDailyScoreD1 } from './d1Store';
 import {
   buildBotParticipantForPlayer,
   buildServerEloChangeSummary,
@@ -37,9 +38,30 @@ type MatchWsAttachment = {
 };
 
 const VALID_EMOTES = new Set<string>(MATCH_EMOTES);
+const FINISHED_CLEANUP_TTL_MS = 15 * 60_000;
+
+function sanitizeMatchForClient(match: MatchState): MatchState {
+  if (!match.botSchedules) return match;
+  if (match.status === 'ready-check' || match.status === 'round-over') {
+    const { botSchedules: _omitted, ...rest } = match;
+    return rest;
+  }
+  const currentSched = match.botSchedules[match.currentRound];
+  if (!currentSched) {
+    const { botSchedules: _omitted, ...rest } = match;
+    return rest;
+  }
+  return {
+    ...match,
+    botSchedules: { [match.currentRound]: currentSched },
+  };
+}
 
 export class MatchDO extends DurableObject<Env> {
   private cachedMatch: MatchState | null = null;
+  private lastWsUrl?: string;
+  private rematchInFlight = false;
+  private lastHttpEmoteAt = new Map<string, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -59,7 +81,17 @@ export class MatchDO extends DurableObject<Env> {
   }
 
   private broadcast(msg: WsServerMsg): void {
-    const raw = JSON.stringify(msg);
+    const safeMsg: WsServerMsg =
+      msg.type === 'match' || msg.type === 'matched'
+        ? { ...msg, match: sanitizeMatchForClient(msg.match) }
+        : msg.type === 'rematch'
+          ? {
+              ...msg,
+              match: sanitizeMatchForClient(msg.match),
+              rematchMatch: sanitizeMatchForClient(msg.rematchMatch),
+            }
+          : msg;
+    const raw = JSON.stringify(safeMsg);
     for (const ws of this.ctx.getWebSockets()) {
       const meta = ws.deserializeAttachment() as MatchWsAttachment | null;
       if (!meta?.userId) continue;
@@ -85,7 +117,10 @@ export class MatchDO extends DurableObject<Env> {
   }
 
   private async scheduleNextAlarm(match: MatchState): Promise<void> {
-    if (match.status === 'finished' || match.status === 'cancelled') return;
+    if (match.status === 'finished' || match.status === 'cancelled') {
+      await this.ctx.storage.setAlarm(Date.now() + FINISHED_CLEANUP_TTL_MS);
+      return;
+    }
     if (match.status === 'ready-check') {
       const deadline =
         match.awayDeadlineAt && match.awayDeadlineAt > 0
@@ -121,6 +156,53 @@ export class MatchDO extends DurableObject<Env> {
           ? Math.min(limitDeadline, Date.now() + LIVE_MATCH_CONFIG.roundResolutionGraceMs + 1500)
           : limitDeadline;
       await this.ctx.storage.setAlarm(Math.max(Date.now() + 500, nextAt));
+    }
+  }
+
+  private async persistMatchOutcomeToD1(match: MatchState, nowMs: number): Promise<void> {
+    if (!this.env.DB || match.status !== 'finished') return;
+    const isRanked = match.mode === 'ranked' && !match.unrankedBotFallback;
+    const isHumanVsHuman = match.players.every((p) => !p.isBot);
+    for (const p of match.players) {
+      if (p.isBot) continue;
+      const won = match.winnerUserId === p.userId;
+      const eloAfter = match.eloChanges?.[p.userId]?.after;
+      await applyServerMatchOutcomeD1(this.env.DB, {
+        userId: p.userId,
+        username: p.username,
+        countryCode: p.countryCode,
+        newRating: eloAfter,
+        won,
+        isRanked,
+        recordDailyWin: isHumanVsHuman || match.mode === 'duel-daily',
+        nowMs,
+      }).catch(() => undefined);
+
+      if (match.mode === 'duel-daily') {
+        let bestMs: number | null = null;
+        let bestAcc = 100;
+        for (const r of match.roundHistory) {
+          const sub = r.players[p.userId];
+          if (sub && !sub.unverified && typeof sub.validTimeMs === 'number' && sub.validTimeMs >= 1500) {
+            if (bestMs === null || sub.validTimeMs < bestMs) {
+              bestMs = sub.validTimeMs;
+              bestAcc = sub.accuracyPct;
+            }
+          }
+        }
+        if (bestMs !== null) {
+          await recordVerifiedDailyScoreD1(this.env.DB, {
+            userId: p.userId,
+            username: p.username,
+            countryCode: p.countryCode,
+            boardId: 'today-1v1',
+            dayKey: match.dayKey,
+            bestMs,
+            accuracyPct: bestAcc,
+            nowMs,
+          }).catch(() => undefined);
+        }
+      }
     }
   }
 
@@ -182,7 +264,30 @@ export class MatchDO extends DurableObject<Env> {
       hitTieCap
     ) {
       match.status = 'finished';
-      match.winnerUserId = s1 >= s2 ? p1.userId : p2.userId;
+      if (s1 !== s2) {
+        match.winnerUserId = s1 > s2 ? p1.userId : p2.userId;
+      } else {
+        // Fair tie-breaker on hitTieCap: faster cumulative valid round time across series
+        const sumValid = (uid: string): number => {
+          let total = 0;
+          let count = 0;
+          for (const rh of match.roundHistory) {
+            const t = rh.players[uid]?.validTimeMs;
+            if (typeof t === 'number' && t > 0) {
+              total += t;
+              count++;
+            }
+          }
+          return count > 0 ? total / count : Number.POSITIVE_INFINITY;
+        };
+        const avg1 = sumValid(p1.userId);
+        const avg2 = sumValid(p2.userId);
+        if (avg1 !== avg2) {
+          match.winnerUserId = avg1 < avg2 ? p1.userId : p2.userId;
+        } else {
+          match.winnerUserId = (nowMs & 1) === 0 ? p1.userId : p2.userId;
+        }
+      }
       match.rematchDeadlineAt = nowMs + LIVE_MATCH_CONFIG.rematchWindowMs;
 
       if (match.mode === 'ranked' && !match.unrankedBotFallback) {
@@ -205,6 +310,8 @@ export class MatchDO extends DurableObject<Env> {
         };
       }
       await this.saveMatch(match);
+      await this.persistMatchOutcomeToD1(match, nowMs);
+      await this.scheduleNextAlarm(match);
       this.broadcast({ type: 'match', match, serverNow: nowMs });
       return true;
     }
@@ -298,6 +405,7 @@ export class MatchDO extends DurableObject<Env> {
         match.requeueUserIds = nonAwayHumans;
       }
       await this.saveMatch(match);
+      await this.scheduleNextAlarm(match);
       await this.requeuePresentPlayersAfterAwayCancel(match);
       this.broadcast({ type: 'match', match, serverNow: now });
       return true;
@@ -388,6 +496,14 @@ export class MatchDO extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     const match = await this.loadMatch();
     if (!match) return;
+    if (
+      (match.status === 'finished' || match.status === 'cancelled') &&
+      Date.now() >= match.updatedAt + FINISHED_CLEANUP_TTL_MS - 1000
+    ) {
+      this.cachedMatch = null;
+      await this.ctx.storage.deleteAll();
+      return;
+    }
     await this.advanceTimersIfDue(match);
   }
 
@@ -464,7 +580,7 @@ export class MatchDO extends DurableObject<Env> {
     }
 
     if (parsed.type === 'auth') {
-      const claims = await verifyPlayerToken(parsed.token, this.env);
+      const claims = await verifyPlayerToken(parsed.token, this.env, this.lastWsUrl);
       if (!claims || !match.playerIds.includes(claims.userId)) {
         recordFoul('unauthorized_token');
         return;
@@ -481,7 +597,7 @@ export class MatchDO extends DurableObject<Env> {
       ws.send(
         JSON.stringify({
           type: 'match',
-          match,
+          match: sanitizeMatchForClient(match),
           serverNow: now,
         } satisfies WsServerMsg)
       );
@@ -496,6 +612,10 @@ export class MatchDO extends DurableObject<Env> {
     ws.serializeAttachment(meta);
 
     if (parsed.type === 'progress') {
+      await this.advanceTimersIfDue(match);
+      if (match.status !== 'racing') {
+        return;
+      }
       if (
         typeof parsed.index !== 'number' ||
         !Number.isInteger(parsed.index) ||
@@ -558,10 +678,11 @@ export class MatchDO extends DurableObject<Env> {
       const match = createInitialMatchState(body.data);
       await this.saveMatch(match);
       await this.scheduleNextAlarm(match);
-      return internalJson({ match, serverNow: Date.now() }, 201);
+      return internalJson({ match: sanitizeMatchForClient(match), serverNow: Date.now() }, 201);
     }
 
     if (url.pathname === '/ws' && request.headers.get('Upgrade') === 'websocket') {
+      this.lastWsUrl = request.url;
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
@@ -585,7 +706,7 @@ export class MatchDO extends DurableObject<Env> {
       if (callerHeader !== null && !match.playerIds.includes(callerHeader)) {
         return internalJson({ error: 'Unauthorized match participant.' }, 403);
       }
-      return internalJson({ match, serverNow: Date.now() });
+      return internalJson({ match: sanitizeMatchForClient(match), serverNow: Date.now() });
     }
 
     const callerId = request.headers.get('X-Verified-User');
@@ -596,7 +717,7 @@ export class MatchDO extends DurableObject<Env> {
     if (url.pathname === '/heartbeat' && request.method === 'POST') {
       match.lastHeartbeatAt[callerId] = Date.now();
       await this.saveMatch(match);
-      return internalJson({ match, serverNow: Date.now() });
+      return internalJson({ match: sanitizeMatchForClient(match), serverNow: Date.now() });
     }
 
     if (url.pathname === '/presence' && request.method === 'POST') {
@@ -632,7 +753,7 @@ export class MatchDO extends DurableObject<Env> {
       await this.saveMatch(match);
       await this.scheduleNextAlarm(match);
       this.broadcast({ type: 'match', match, serverNow: now });
-      return internalJson({ match, serverNow: now });
+      return internalJson({ match: sanitizeMatchForClient(match), serverNow: now });
     }
 
     if (url.pathname === '/ready' && request.method === 'POST') {
@@ -668,10 +789,13 @@ export class MatchDO extends DurableObject<Env> {
         await this.scheduleNextAlarm(match);
         this.broadcast({ type: 'match', match, serverNow: now });
       }
-      return internalJson({ match, serverNow: now });
+      return internalJson({ match: sanitizeMatchForClient(match), serverNow: now });
     }
 
     if (url.pathname === '/progress' && request.method === 'POST') {
+      if (match.status !== 'racing') {
+        return internalJson({ ok: true });
+      }
       const parsed = await readBoundedJson<{ index: number }>(request, 1024);
       if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);
       const idx = parsed.data.index;
@@ -699,6 +823,11 @@ export class MatchDO extends DurableObject<Env> {
         return internalJson({ error: 'Invalid emote.' }, 400);
       }
       const now = Date.now();
+      const lastAt = this.lastHttpEmoteAt.get(callerId) ?? 0;
+      if (now - lastAt < LIVE_MATCH_CONFIG.emoteCooldownMs - 200) {
+        return internalJson({ ok: false, throttled: true }, 429);
+      }
+      this.lastHttpEmoteAt.set(callerId, now);
       this.broadcastExcept(callerId, {
         type: 'emote',
         userId: callerId,
@@ -721,13 +850,16 @@ export class MatchDO extends DurableObject<Env> {
 
       const now = Date.now();
       if (match.status === 'finished' || match.status === 'cancelled') {
-        return internalJson({ match, serverNow: now });
+        return internalJson({ match: sanitizeMatchForClient(match), serverNow: now });
       }
       if (parsed.data.round !== match.currentRound) {
-        return internalJson({ match, serverNow: now });
+        return internalJson({ match: sanitizeMatchForClient(match), serverNow: now });
       }
       if (match.submissions[callerId]) {
-        return internalJson({ match, serverNow: now });
+        return internalJson({ match: sanitizeMatchForClient(match), serverNow: now });
+      }
+      if (match.status !== 'racing' || !match.roundStartAt || now < match.roundStartAt) {
+        return internalJson({ error: 'Round has not started yet.' }, 409);
       }
 
       const sub = validateMatchRoundSubmission({
@@ -736,7 +868,6 @@ export class MatchDO extends DurableObject<Env> {
         keyLog: parsed.data.keyLog,
         falseStarted: Boolean(parsed.data.falseStarted),
         timedOut: Boolean(parsed.data.timedOut),
-        mistakes: parsed.data.mistakes,
         inputMode: parsed.data.inputMode,
         nowMs: now,
       });
@@ -778,20 +909,42 @@ export class MatchDO extends DurableObject<Env> {
         this.broadcast({ type: 'match', match, serverNow: now });
       }
 
-      return internalJson({ match, serverNow: now });
+      return internalJson({ match: sanitizeMatchForClient(match), serverNow: now });
     }
 
     if (url.pathname === '/forfeit' && request.method === 'POST') {
       const now = Date.now();
       if (match.status !== 'finished' && match.status !== 'cancelled') {
+        const [p1, p2] = match.players;
         const opp = match.players.find((p) => p.userId !== callerId);
         match.status = 'finished';
         match.winnerUserId = opp?.userId ?? null;
         match.reason = 'Forfeited';
+        if (match.mode === 'ranked' && !match.unrankedBotFallback && match.winnerUserId) {
+          const p1Won = match.winnerUserId === p1.userId;
+          match.eloChanges = {
+            [p1.userId]: buildServerEloChangeSummary({
+              playerElo: p1.rating,
+              opponentElo: p2.rating,
+              won: p1Won,
+              isSweepWin: false,
+              isBot: p2.isBot,
+            }),
+            [p2.userId]: buildServerEloChangeSummary({
+              playerElo: p2.rating,
+              opponentElo: p1.rating,
+              won: !p1Won,
+              isSweepWin: false,
+              isBot: p1.isBot,
+            }),
+          };
+        }
         await this.saveMatch(match);
+        await this.persistMatchOutcomeToD1(match, now);
+        await this.scheduleNextAlarm(match);
         this.broadcast({ type: 'match', match, serverNow: now });
       }
-      return internalJson({ match });
+      return internalJson({ match: sanitizeMatchForClient(match) });
     }
 
     if (url.pathname === '/rematch' && request.method === 'POST') {
@@ -809,8 +962,8 @@ export class MatchDO extends DurableObject<Env> {
         if (res.ok) {
           const { match: existingRematch } = (await res.json()) as { match: MatchState };
           return internalJson({
-            match,
-            rematchMatch: existingRematch,
+            match: sanitizeMatchForClient(match),
+            rematchMatch: sanitizeMatchForClient(existingRematch),
             rematchStarted: true,
           });
         }
@@ -825,38 +978,54 @@ export class MatchDO extends DurableObject<Env> {
       if (!allVoted) {
         await this.saveMatch(match);
         this.broadcast({ type: 'match', match, serverNow: now });
-        return internalJson({ match, rematchMatch: match, rematchStarted: false });
+        return internalJson({
+          match: sanitizeMatchForClient(match),
+          rematchMatch: sanitizeMatchForClient(match),
+          rematchStarted: false,
+        });
       }
 
-      const rematchId = `rm_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
-      const p0 = match.players[0];
-      const p1 = match.players[1].isBot
-        ? buildBotParticipantForPlayer(p0, rematchId)
-        : match.players[1];
+      if (this.rematchInFlight) {
+        return internalJson({ error: 'Rematch creation already in progress.' }, 409);
+      }
+      this.rematchInFlight = true;
+      try {
+        const rematchId = `rm_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+        const p0 = match.players[0];
+        const p1 = match.players[1].isBot
+          ? buildBotParticipantForPlayer(p0, rematchId)
+          : match.players[1];
 
-      const rematchPayload: MatchInitPayload = {
-        matchId: rematchId,
-        mode: match.mode,
-        queueOrigin: match.queueOrigin,
-        unrankedBotFallback: match.unrankedBotFallback,
-        players: [p0, p1],
-        sequenceMode: match.sequenceMode,
-        seriesFormat: match.seriesFormat,
-        taunts: match.taunts,
-        startImmediately: true,
-      };
-      const stub = this.env.MATCH.get(this.env.MATCH.idFromName(rematchId));
-      const createdRes = await stub.fetch('http://do/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rematchPayload),
-      });
-      const { match: rematchMatch } = (await createdRes.json()) as { match: MatchState };
+        const rematchPayload: MatchInitPayload = {
+          matchId: rematchId,
+          mode: match.mode,
+          queueOrigin: match.queueOrigin,
+          unrankedBotFallback: match.unrankedBotFallback,
+          players: [p0, p1],
+          sequenceMode: match.sequenceMode,
+          seriesFormat: match.seriesFormat,
+          taunts: match.taunts,
+          startImmediately: true,
+        };
+        const stub = this.env.MATCH.get(this.env.MATCH.idFromName(rematchId));
+        const createdRes = await stub.fetch('http://do/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(rematchPayload),
+        });
+        const { match: rematchMatch } = (await createdRes.json()) as { match: MatchState };
 
-      match.rematchMatchId = rematchMatch.matchId;
-      await this.saveMatch(match);
-      this.broadcast({ type: 'rematch', match, rematchMatch, serverNow: now });
-      return internalJson({ match, rematchMatch, rematchStarted: true });
+        match.rematchMatchId = rematchMatch.matchId;
+        await this.saveMatch(match);
+        this.broadcast({ type: 'rematch', match, rematchMatch, serverNow: now });
+        return internalJson({
+          match: sanitizeMatchForClient(match),
+          rematchMatch: sanitizeMatchForClient(rematchMatch),
+          rematchStarted: true,
+        });
+      } finally {
+        this.rematchInFlight = false;
+      }
     }
 
     return internalJson({ error: 'Not found' }, 404);

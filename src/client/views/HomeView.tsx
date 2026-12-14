@@ -610,7 +610,7 @@ export function HomeView({
                 data-testid="past-post-home-banner"
               >
                 <span className="font-bold text-ink-2">
-                  Opened from {init.postDaily.formattedDate} post · Playing today&apos;s AtoZ
+                  Opened from {init.postDaily.formattedDate} archive · Playing today&apos;s AtoZ
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {onOpenFinalBoards && (
@@ -629,7 +629,7 @@ export function HomeView({
                       onClick={onPlayTodayPost}
                       className="btn btn-primary btn-sm px-2.5 text-xs"
                     >
-                      Open today&apos;s post
+                      Play today&apos;s challenge
                     </button>
                   )}
                 </div>

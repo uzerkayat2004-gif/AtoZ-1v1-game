@@ -116,6 +116,50 @@ export class RemoteHttpError extends Error {
 let cachedSession: { baseUrl: string; userId: string; token: string; issuedAt: number } | null =
   null;
 let sessionPromise: Promise<string> | null = null;
+let onIdentityRejected: (() => string) | null = null;
+
+const DEVICE_SECRET_STORAGE_KEY = 'atoz:device:secret:v1';
+let memoryDeviceSecret: string | null = null;
+
+export function setOnSessionIdentityRejected(handler: (() => string) | null): void {
+  onIdentityRejected = handler;
+}
+
+function generateRandomDeviceSecret(): string {
+  const bytes = new Uint8Array(24);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i]!.toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+function getOrCreateDeviceSecret(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const existing = window.localStorage.getItem(DEVICE_SECRET_STORAGE_KEY)?.trim();
+      if (existing && existing.length >= 32) {
+        return existing;
+      }
+      const fresh = generateRandomDeviceSecret();
+      window.localStorage.setItem(DEVICE_SECRET_STORAGE_KEY, fresh);
+      return fresh;
+    }
+  } catch {
+    // Fall back to in-memory secret
+  }
+  if (!memoryDeviceSecret) {
+    memoryDeviceSecret = generateRandomDeviceSecret();
+  }
+  return memoryDeviceSecret;
+}
 
 async function parseWorkerJson<T>(res: Response): Promise<T & { error?: string }> {
   const contentType = res.headers.get('content-type') ?? '';
@@ -143,23 +187,38 @@ async function mintSessionToken(baseUrl: string, claim: RemotePlayerClaim): Prom
   if (sessionPromise) return sessionPromise;
 
   sessionPromise = (async () => {
-    let res: Response;
-    try {
-      res = await globalThis.fetch(`${baseUrl}/api/session`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ player: claim }),
-      });
-    } catch {
-      throw new RemoteNetworkError('Could not connect to multiplayer server.');
+    const deviceSecret = getOrCreateDeviceSecret();
+    const requestSession = async (activeClaim: RemotePlayerClaim): Promise<Response> => {
+      try {
+        return await globalThis.fetch(`${baseUrl}/api/session`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ player: activeClaim, deviceSecret }),
+        });
+      } catch {
+        throw new RemoteNetworkError('Could not connect to multiplayer server.');
+      }
+    };
+
+    let activeClaim = claim;
+    let res = await requestSession(activeClaim);
+    // Seamlessly rotate legacy pre-migration guest IDs if server locked an older player row
+    if (res.status === 403 && onIdentityRejected) {
+      const nextUserId = onIdentityRejected();
+      if (nextUserId && nextUserId !== activeClaim.userId) {
+        activeClaim = { ...activeClaim, userId: nextUserId };
+        claim.userId = nextUserId;
+        res = await requestSession(activeClaim);
+      }
     }
+
     const data = await parseWorkerJson<{ token?: string }>(res);
     if (!res.ok || !data.token) {
       throw new RemoteHttpError(data.error ?? 'Failed to start multiplayer session.', res.status);
     }
     cachedSession = {
       baseUrl,
-      userId: claim.userId,
+      userId: activeClaim.userId,
       token: data.token,
       issuedAt: Date.now(),
     };
@@ -271,12 +330,19 @@ export function subscribeRemoteRoom(
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
 
+  const scheduleReconnect = () => {
+    if (closed) return;
+    const delay = Math.min(4000, 400 * Math.pow(2, attempt++));
+    retryTimer = setTimeout(() => void connect(), delay);
+  };
+
   const connect = async () => {
     if (closed) return;
     let token = '';
     try {
       token = await mintSessionToken(baseUrl, claim);
     } catch {
+      scheduleReconnect();
       return;
     }
     if (closed) return;
@@ -284,6 +350,7 @@ export function subscribeRemoteRoom(
     try {
       ws = new WebSocket(toWebSocketUrl(baseUrl, `/api/rooms/${encodeURIComponent(clean)}/ws`));
     } catch {
+      scheduleReconnect();
       return;
     }
 
@@ -307,11 +374,12 @@ export function subscribeRemoteRoom(
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       ws = null;
-      if (closed) return;
-      const delay = Math.min(4000, 400 * Math.pow(2, attempt++));
-      retryTimer = setTimeout(() => void connect(), delay);
+      if (ev.code === 1008) {
+        cachedSession = null;
+      }
+      scheduleReconnect();
     };
   };
 
@@ -341,12 +409,19 @@ export function subscribeRemoteMatch(
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
 
+  const scheduleReconnect = () => {
+    if (closed) return;
+    const delay = Math.min(4000, 400 * Math.pow(2, attempt++));
+    retryTimer = setTimeout(() => void connect(), delay);
+  };
+
   const connect = async () => {
     if (closed) return;
     let token = '';
     try {
       token = await mintSessionToken(baseUrl, claim);
     } catch {
+      scheduleReconnect();
       return;
     }
     if (closed) return;
@@ -356,6 +431,7 @@ export function subscribeRemoteMatch(
         toWebSocketUrl(baseUrl, `/api/matches/${encodeURIComponent(matchId)}/ws`)
       );
     } catch {
+      scheduleReconnect();
       return;
     }
 
@@ -403,14 +479,15 @@ export function subscribeRemoteMatch(
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (activeMatchSockets.get(matchId)?.ws === ws) {
         activeMatchSockets.delete(matchId);
       }
       ws = null;
-      if (closed) return;
-      const delay = Math.min(4000, 400 * Math.pow(2, attempt++));
-      retryTimer = setTimeout(() => void connect(), delay);
+      if (ev.code === 1008) {
+        cachedSession = null;
+      }
+      scheduleReconnect();
     };
   };
 
@@ -650,15 +727,25 @@ export const remoteMultiplayer = {
     payload: {
       username: string;
       countryCode?: string | undefined;
-      rating?: number | undefined;
-      rankedWins?: number | undefined;
-      rankedLosses?: number | undefined;
-      sprintPbMs?: number | null | undefined;
-      cupWins?: number | undefined;
     },
     claim: RemotePlayerClaim
   ): Promise<{ ok: boolean }> {
     return workerFetch<{ ok: boolean }>('/api/profile/sync', {
+      method: 'POST',
+      body: payload,
+      claim,
+    });
+  },
+
+  async startRaceReceipt(
+    payload: {
+      raceId: string;
+      boardId: 'today-solo' | 'today-1v1' | 'today-twist' | 'today-troll' | 'sprint';
+      dayKey: string;
+    },
+    claim: RemotePlayerClaim
+  ): Promise<{ raceId: string; startedAt: number }> {
+    return workerFetch<{ raceId: string; startedAt: number }>('/api/races/start', {
       method: 'POST',
       body: payload,
       claim,
@@ -670,22 +757,12 @@ export const remoteMultiplayer = {
       username: string;
       countryCode?: string | undefined;
       raceId: string;
-      boardId: 'today-solo' | 'today-1v1' | 'today-twist' | 'today-troll' | 'sprint' | 'cup-win';
+      boardId: 'today-solo' | 'today-1v1' | 'today-twist' | 'today-troll' | 'sprint';
       dayKey: string;
       monthKey: string;
-      timeMs?: number | undefined;
-      accuracyPct?: number | undefined;
-      sprintCandidateMs?: number | null | undefined;
-      won?: boolean | undefined;
-      cupChampion?: boolean | undefined;
-      rating?: number | undefined;
-      rankedWins?: number | undefined;
-      rankedLosses?: number | undefined;
-      sequence?: string[] | undefined;
-      keyLog?: KeyLogEntry[] | undefined;
-      clickOnly?: boolean | undefined;
-      mistakeStunMs?: number | undefined;
-      typoTaxMs?: number | undefined;
+      keyLog: KeyLogEntry[];
+      inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
+      falseStarted?: boolean | undefined;
     },
     claim: RemotePlayerClaim
   ): Promise<{ ok: boolean; duplicate?: boolean }> {
@@ -753,7 +830,9 @@ export const remoteMultiplayer = {
     payload: {
       entry?: CustomChallengeEntry | undefined;
       participant?: CustomChallengeParticipant | undefined;
-      challengeUpdate?: Partial<CustomChallenge> | undefined;
+      keyLog?: KeyLogEntry[] | undefined;
+      inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
+      falseStarted?: boolean | undefined;
     },
     claim: RemotePlayerClaim
   ): Promise<{ challenge: CustomChallenge }> {

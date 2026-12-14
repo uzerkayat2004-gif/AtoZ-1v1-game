@@ -455,7 +455,7 @@ export function CustomChallengeViewPanel({
             {view.title}
           </h1>
           <p className="text-xs font-medium text-ink-2">
-            Your link, 6-letter code and challenge post stay the same. Editing does not count
+            Your link, 6-letter code and challenge page stay the same. Editing does not count
             against your 3 challenges per day.
           </p>
         </div>

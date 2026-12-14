@@ -560,8 +560,16 @@ export function BoardsView({
             return (
               <div
                 key={box.id}
-                className="card space-y-1.5 rounded-2xl p-3"
+                role="button"
+                tabIndex={0}
+                className="card cursor-pointer space-y-1.5 rounded-2xl p-3 transition hover:border-accent/35"
                 onClick={() => setDailySub(box.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setDailySub(box.id);
+                  }
+                }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                   <span
@@ -978,7 +986,7 @@ export function BoardsView({
 
       {/* Sticky "Your position" ONLY when not already visible in list */}
       {topTab !== 'weekly' && showDuplicateSafeUserBar && activeBoard.currentUserRow && (
-        <div className="sticky bottom-14 z-20 -mx-2 mt-1 border-t border-line bg-[#F5F7FF] px-2 pt-2 pb-3 shadow-[0_-8px_20px_rgba(15,23,42,0.08)] sm:bottom-0 dark:bg-[#141312]">
+        <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-20 -mx-2 mt-1 border-t border-line bg-[#F5F7FF] px-2 pt-2 pb-3 shadow-[0_-8px_20px_rgba(15,23,42,0.08)] md:bottom-0 dark:bg-[#141312]">
           <div className="rounded-2xl border border-accent/30 bg-[#FFFFFF] p-2.5 shadow-sm dark:border-[#EBA87B]/35 dark:bg-[#191816]">
             <div className="mb-1 px-1 font-mono text-[10px] font-bold uppercase tracking-wider text-accent">
               Your position

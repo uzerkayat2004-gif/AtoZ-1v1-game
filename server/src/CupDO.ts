@@ -36,6 +36,7 @@ import type {
   KeyLogEntry,
 } from '../../src/shared/types';
 import { validateKeyLog } from '../../src/shared/validation';
+import { incrementCupWinD1 } from './d1Store';
 import { internalJson, readBoundedJson } from './security';
 import type { Env, PlayerClaim } from './types';
 
@@ -1098,6 +1099,12 @@ export class CupDO extends DurableObject<Env> {
         return internalJson({ error: 'This Cup match has already finished.' }, 409);
       }
 
+      // Return existing active session instead of resetting mid-series (prevents save-scumming)
+      const existingSession = this.getSession(callerId, matchId);
+      if (existingSession && existingSession.sessionStatus !== 'finished') {
+        return internalJson(existingSession);
+      }
+
       const role: 'p1' | 'p2' = match.p1.userId === callerId ? 'p1' : 'p2';
       const opponent = role === 'p1' ? match.p2 : match.p1;
       const oppSitting = !opponent.isBot
@@ -1200,10 +1207,26 @@ export class CupDO extends DurableObject<Env> {
       if (!session) return internalJson({ error: 'Cup session not found.' }, 404);
 
       const now = Date.now();
-      session.currentRound = round;
+      const expectedRound = session.currentRound ?? 1;
+      if (!Number.isInteger(round) || round !== expectedRound) {
+        return internalJson({ error: `Expected round ${expectedRound}.` }, 409);
+      }
+      if (session.sessionStatus === 'finished') {
+        return internalJson({ error: 'Cup match already finished.' }, 409);
+      }
+      // Do not allow resetting roundStartAt once countdown/racing has begun for this round
+      if (
+        (session.sessionStatus === 'racing' || session.sessionStatus === 'countdown') &&
+        session.roundStartAt &&
+        session.roundStartAt > 0
+      ) {
+        return internalJson({ session, serverNow: now });
+      }
+
+      session.currentRound = expectedRound;
       session.sessionStatus = 'countdown';
       session.roundStartAt =
-        now + (round > 1 ? LIVE_MATCH_CONFIG.readyCountdownMs : LIVE_MATCH_CONFIG.countdownMs);
+        now + (expectedRound > 1 ? LIVE_MATCH_CONFIG.readyCountdownMs : LIVE_MATCH_CONFIG.countdownMs);
       this.saveSession(callerId, matchId, session);
       return internalJson({ session, serverNow: now });
     }
@@ -1312,17 +1335,24 @@ export class CupDO extends DurableObject<Env> {
         });
       }
 
+      const expectedRound = session.currentRound ?? 1;
+      if (!Number.isInteger(round) || round !== expectedRound) {
+        return internalJson({ error: `Expected round ${expectedRound}.` }, 409);
+      }
+
       const roundData =
         session.roundsData.find((r) => r.roundNumber === round) ?? session.roundsData[0]!;
       const now = Date.now();
+      if (!session.roundStartAt || session.roundStartAt <= 0 || now < session.roundStartAt) {
+        return internalJson({ error: 'Round has not started yet.' }, 409);
+      }
+
       const keyLog = Array.isArray(parsed.data.keyLog) ? parsed.data.keyLog : [];
       const falseStarted = Boolean(parsed.data.falseStarted);
       const timedOut = Boolean(parsed.data.timedOut);
+      const practiceGuideUsed = Boolean(parsed.data.practiceGuideUsed);
 
-      const startedAtMs =
-        session.roundStartAt && session.roundStartAt > 0 && session.roundStartAt <= now
-          ? session.roundStartAt
-          : Math.max(0, now - 60_000);
+      const startedAtMs = session.roundStartAt;
 
       const val = validateKeyLog({
         keyLog,
@@ -1332,16 +1362,21 @@ export class CupDO extends DurableObject<Env> {
         falseStarted,
         allowIncomplete: true,
         wallClockToleranceMs: 2500,
+        maxWallClockLagMs: Math.max(45_000, (session.limitMs || 30_000) + 15_000),
       });
 
       const playerTimeMs =
-        val.valid && val.completed && val.timeMs !== null && !val.flaggedUnverified
+        !practiceGuideUsed &&
+        val.valid &&
+        val.completed &&
+        val.timeMs !== null &&
+        !val.flaggedUnverified
           ? val.timeMs
           : null;
-      const reachedIndex = val.valid ? val.reachedIndex : 0;
-      const mistakes = val.valid ? val.mistakesInLog : keyLog.filter((k) => !k[2]).length;
-      const accuracyPct = val.valid ? val.accuracyPct : 100;
-      const offsetsMs = val.valid ? extractOffsetsFromKeyLog(keyLog) : [];
+      const reachedIndex = val.valid && !val.flaggedUnverified ? val.reachedIndex : 0;
+      const mistakes = val.valid ? val.mistakesInLog : 0;
+      const accuracyPct = val.valid ? val.accuracyPct : 0;
+      const offsetsMs = val.valid && !val.flaggedUnverified ? extractOffsetsFromKeyLog(keyLog) : [];
 
       this.maybeUpdateBestHumanMs(playerTimeMs);
 
@@ -1519,28 +1554,43 @@ export class CupDO extends DurableObject<Env> {
       const pIdx = bracket.playoffMatches.findIndex((m) => m.matchId === updatedMatch.matchId);
       if (pIdx >= 0) bracket.playoffMatches[pIdx] = updatedMatch;
 
-      this.saveContenderSitting(callerId, updatedMatch.roundKind, sittingRecord);
-      this.advancePlayerBracket(callerId, bracket);
-      this.saveBracket(callerId, bracket);
-      this.deleteSession(callerId, matchId);
-
       const entrantRow = this.sql
-        .exec<{ player_json: string; joined_at: number }>(
-          `SELECT player_json, joined_at FROM cup_entrants WHERE user_id = ?`,
+        .exec<{ player_json: string; joined_at: number; is_champ: number }>(
+          `SELECT player_json, joined_at, is_champ FROM cup_entrants WHERE user_id = ?`,
           callerId
         )
         .toArray()[0];
+      const wasAlreadyChamp = entrantRow?.is_champ === 1;
       const selfParticipant =
         session.role === 'p1' ? session.match.p1! : session.match.p2!;
-      this.upsertEntrantStats(
-        callerId,
-        entrantRow ? (JSON.parse(entrantRow.player_json) as CupParticipant) : selfParticipant,
-        entrantRow?.joined_at ?? bracket.joinedAt,
-        bracket,
-        matchBestSplitMs
-      );
+      const entrantPlayer = entrantRow
+        ? (JSON.parse(entrantRow.player_json) as CupParticipant)
+        : selfParticipant;
+
+      this.ctx.storage.transactionSync(() => {
+        this.saveContenderSitting(callerId, updatedMatch.roundKind, sittingRecord);
+        this.advancePlayerBracket(callerId, bracket);
+        this.saveBracket(callerId, bracket);
+        this.deleteSession(callerId, matchId);
+        this.upsertEntrantStats(
+          callerId,
+          entrantPlayer,
+          entrantRow?.joined_at ?? bracket.joinedAt,
+          bracket,
+          matchBestSplitMs
+        );
+      });
 
       const cupView = this.buildTournamentView(callerId);
+      const isNewChampion = !wasAlreadyChamp && cupView.champion?.userId === callerId;
+      if (isNewChampion && this.env.DB) {
+        await incrementCupWinD1(this.env.DB, {
+          userId: callerId,
+          username: entrantPlayer.username,
+          countryCode: entrantPlayer.countryCode,
+        }).catch(() => undefined);
+      }
+
       return internalJson({
         finished: true,
         session,
@@ -1560,8 +1610,65 @@ export class CupDO extends DurableObject<Env> {
       const parsed = await readBoundedJson<{ matchId?: string }>(request, 1024);
       if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);
       const matchId = parsed.data.matchId?.trim();
+      const session = matchId ? this.getSession(callerId, matchId) : null;
+      const hasStartedMatch = Boolean(
+        session &&
+          session.sessionStatus !== 'finished' &&
+          (session.sessionStatus === 'racing' ||
+            session.sessionStatus === 'countdown' ||
+            session.sessionStatus === 'round-break' ||
+            (session.completedRounds?.length ?? 0) > 0)
+      );
+
+      if (session && matchId && hasStartedMatch) {
+        const bracket = this.getBracket(callerId);
+        if (bracket) {
+          const needed = getCupWinsNeeded(session.seriesFormat);
+          const pScore = session.playerScore ?? 0;
+          const forfeitMatch: CupMatch = {
+            ...session.match,
+            status: 'finished',
+            winnerUserId: session.opponent.userId,
+            scores: {
+              [session.match.p1!.userId]: session.role === 'p1' ? pScore : needed,
+              [session.match.p2!.userId]: session.role === 'p2' ? pScore : needed,
+            },
+            playedBy: [callerId, session.opponent.userId],
+            rounds: session.match.rounds ?? [],
+            canWatch: false,
+          };
+          for (const grp of bracket.groups) {
+            const gIdx = grp.matches.findIndex((m) => m.matchId === matchId);
+            if (gIdx >= 0) grp.matches[gIdx] = forfeitMatch;
+          }
+          const pIdx = bracket.playoffMatches.findIndex((m) => m.matchId === matchId);
+          if (pIdx >= 0) bracket.playoffMatches[pIdx] = forfeitMatch;
+
+          const entrantRow = this.sql
+            .exec<{ player_json: string; joined_at: number }>(
+              `SELECT player_json, joined_at FROM cup_entrants WHERE user_id = ?`,
+              callerId
+            )
+            .toArray()[0];
+          const selfParticipant =
+            session.role === 'p1' ? session.match.p1! : session.match.p2!;
+          this.ctx.storage.transactionSync(() => {
+            this.advancePlayerBracket(callerId, bracket);
+            this.saveBracket(callerId, bracket);
+            this.deleteSession(callerId, matchId);
+            this.upsertEntrantStats(
+              callerId,
+              entrantRow ? (JSON.parse(entrantRow.player_json) as CupParticipant) : selfParticipant,
+              entrantRow?.joined_at ?? bracket.joinedAt,
+              bracket
+            );
+          });
+          return internalJson({ ok: true, forfeited: true, cup: this.buildTournamentView(callerId) });
+        }
+      }
+
       this.deleteSession(callerId, matchId || undefined);
-      return internalJson({ ok: true });
+      return internalJson({ ok: true, forfeited: false });
     }
 
     if (url.pathname === '/watch' && request.method === 'GET') {
@@ -1583,9 +1690,15 @@ export class CupDO extends DurableObject<Env> {
         }
       }
 
-      const fallbackRows = this.sql
-        .exec<{ bracket_json: string }>(`SELECT bracket_json FROM cup_brackets LIMIT 64`)
-        .toArray();
+      const safeNeedle = matchId.replace(/[%_\\]/g, '').slice(0, 64);
+      const fallbackRows = safeNeedle
+        ? this.sql
+            .exec<{ bracket_json: string }>(
+              `SELECT bracket_json FROM cup_brackets WHERE bracket_json LIKE ? LIMIT 16`,
+              `%"matchId":"${safeNeedle}"%`
+            )
+            .toArray()
+        : [];
       for (const row of fallbackRows) {
         try {
           const candidate = JSON.parse(row.bracket_json) as PlayerCupBracketState;

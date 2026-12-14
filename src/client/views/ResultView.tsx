@@ -905,6 +905,15 @@ export function ResultView({
     return () => cancelAnimationFrame(raf);
   }, [eloAfterPct, result.kind]);
 
+  const rematchDeadlineRef = useRef<number>(
+    result.kind === 'match' ? (result.match.rematchDeadlineAt ?? 0) : 0
+  );
+  useEffect(() => {
+    if (result.kind === 'match') {
+      rematchDeadlineRef.current = liveMatch?.rematchDeadlineAt ?? result.match.rematchDeadlineAt ?? 0;
+    }
+  }, [liveMatch?.rematchDeadlineAt, result]);
+
   // Post-match real-time WS + polling for Rematch votes, emotes & countdown timer
   useEffect(() => {
     if (result.kind !== 'match') return;
@@ -962,7 +971,7 @@ export function ResultView({
 
     const secTimer = window.setInterval(() => {
       if (!active) return;
-      const deadline = liveMatch?.rematchDeadlineAt ?? result.match.rematchDeadlineAt ?? 0;
+      const deadline = rematchDeadlineRef.current;
       if (deadline > 0) {
         const left = Math.max(0, Math.ceil((deadline - getServerNowMs()) / 1000));
         setRematchLeftSec(left);
@@ -977,7 +986,7 @@ export function ResultView({
       window.clearInterval(pollTimer);
       window.clearInterval(secTimer);
     };
-  }, [liveMatch?.rematchDeadlineAt, onRematchReady, result, showEmoteBubble]);
+  }, [onRematchReady, result, showEmoteBubble]);
 
   const soloAnalysis = useMemo(() => {
     if (result.kind !== 'solo' || !result.sequence?.length || !result.keyLog?.length) return null;
@@ -1218,7 +1227,7 @@ export function ResultView({
               {data.unverified && (
                 <div className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="h-3.5 w-3.5" />
-                  Sub-2.6s pace flagged as unverified for mod review
+                  Sub-2.6s pace flagged as unverified for anti-cheat review
                 </div>
               )}
             </div>

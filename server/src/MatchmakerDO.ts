@@ -36,10 +36,13 @@ function getAllowedEloGap(waitedMs: number): number {
   return allowed;
 }
 
+const MAX_WAITERS = 500;
+
 export class MatchmakerDO extends DurableObject<Env> {
   private loaded = false;
   private waiters = new Map<string, WaiterEntry>();
   private matched = new Map<string, MatchedRecord>();
+  private spawningUsers = new Set<string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -93,24 +96,38 @@ export class MatchmakerDO extends DurableObject<Env> {
     this.pruneStale(now);
     let changed = false;
     for (const [uid, waiter] of [...this.waiters.entries()]) {
+      // Skip if this waiter was already matched by an earlier iteration in this pass
+      if (!this.waiters.has(uid) || this.spawningUsers.has(uid)) continue;
       const opp = this.findCompatibleOpponent(waiter, now);
-      if (opp) {
+      if (opp && !this.spawningUsers.has(opp.userId)) {
+        this.spawningUsers.add(uid);
+        this.spawningUsers.add(opp.userId);
         this.waiters.delete(opp.userId);
         this.waiters.delete(uid);
-        await this.spawnHumanMatch(waiter, opp, waiter.queue);
-        changed = true;
+        try {
+          await this.spawnHumanMatch(waiter, opp, waiter.queue);
+          changed = true;
+        } finally {
+          this.spawningUsers.delete(uid);
+          this.spawningUsers.delete(opp.userId);
+        }
         continue;
       }
       if (now - waiter.joinedAt >= MATCHMAKING_CONFIG.botFallbackWaitMs) {
+        this.spawningUsers.add(uid);
         this.waiters.delete(uid);
-        const match = await this.spawnSmartBotMatch(waiter.participant, waiter.queue, Boolean(waiter.away));
-        this.matched.set(uid, {
-          matchId: match.matchId,
-          queue: waiter.queue,
-          joinedAt: waiter.joinedAt,
-          matchedAt: now,
-        });
-        changed = true;
+        try {
+          const match = await this.spawnSmartBotMatch(waiter.participant, waiter.queue, Boolean(waiter.away));
+          this.matched.set(uid, {
+            matchId: match.matchId,
+            queue: waiter.queue,
+            joinedAt: waiter.joinedAt,
+            matchedAt: now,
+          });
+          changed = true;
+        } finally {
+          this.spawningUsers.delete(uid);
+        }
       }
     }
     if (changed) {
@@ -214,6 +231,12 @@ export class MatchmakerDO extends DurableObject<Env> {
       if (queue !== 'ranked' && queue !== 'duel-daily') {
         return internalJson({ error: 'Invalid queue type.' }, 400);
       }
+      if (this.spawningUsers.has(participant.userId)) {
+        return internalJson({ status: 'queued', queue, waitedMs: 0 } satisfies QueueStatusResponse);
+      }
+      if (!this.waiters.has(participant.userId) && this.waiters.size >= MAX_WAITERS) {
+        return internalJson({ error: 'Matchmaking queue is temporarily full. Try again shortly.' }, 503);
+      }
 
       this.matched.delete(participant.userId);
       const existingWaiter = this.waiters.get(participant.userId);
@@ -229,19 +252,26 @@ export class MatchmakerDO extends DurableObject<Env> {
       };
 
       const opponent = this.findCompatibleOpponent(seeker, now);
-      if (opponent) {
+      if (opponent && !this.spawningUsers.has(opponent.userId)) {
+        this.spawningUsers.add(seeker.userId);
+        this.spawningUsers.add(opponent.userId);
         this.waiters.delete(opponent.userId);
         this.waiters.delete(seeker.userId);
-        const match = await this.spawnHumanMatch(opponent, seeker, queue);
-        await this.persist();
-        await this.scheduleNextBotAlarm();
-        const resp: QueueStatusResponse = {
-          status: 'matched',
-          queue,
-          waitedMs: Math.max(0, now - preservedJoinedAt),
-          match,
-        };
-        return internalJson(resp);
+        try {
+          const match = await this.spawnHumanMatch(opponent, seeker, queue);
+          await this.persist();
+          await this.scheduleNextBotAlarm();
+          const resp: QueueStatusResponse = {
+            status: 'matched',
+            queue,
+            waitedMs: Math.max(0, now - preservedJoinedAt),
+            match,
+          };
+          return internalJson(resp);
+        } finally {
+          this.spawningUsers.delete(seeker.userId);
+          this.spawningUsers.delete(opponent.userId);
+        }
       }
 
       this.waiters.set(seeker.userId, seeker);
@@ -294,43 +324,55 @@ export class MatchmakerDO extends DurableObject<Env> {
       const waitedMs = Math.max(0, now - waiter.joinedAt);
 
       const opponent = this.findCompatibleOpponent(waiter, now);
-      if (opponent) {
+      if (opponent && !this.spawningUsers.has(waiter.userId) && !this.spawningUsers.has(opponent.userId)) {
+        this.spawningUsers.add(waiter.userId);
+        this.spawningUsers.add(opponent.userId);
         this.waiters.delete(opponent.userId);
         this.waiters.delete(waiter.userId);
-        const match = await this.spawnHumanMatch(waiter, opponent, waiter.queue);
-        await this.persist();
-        await this.scheduleNextBotAlarm();
-        const resp: QueueStatusResponse = {
-          status: 'matched',
-          queue: waiter.queue,
-          waitedMs,
-          match,
-        };
-        return internalJson(resp);
+        try {
+          const match = await this.spawnHumanMatch(waiter, opponent, waiter.queue);
+          await this.persist();
+          await this.scheduleNextBotAlarm();
+          const resp: QueueStatusResponse = {
+            status: 'matched',
+            queue: waiter.queue,
+            waitedMs,
+            match,
+          };
+          return internalJson(resp);
+        } finally {
+          this.spawningUsers.delete(waiter.userId);
+          this.spawningUsers.delete(opponent.userId);
+        }
       }
 
-      if (waitedMs >= MATCHMAKING_CONFIG.botFallbackWaitMs) {
+      if (waitedMs >= MATCHMAKING_CONFIG.botFallbackWaitMs && !this.spawningUsers.has(waiter.userId)) {
+        this.spawningUsers.add(waiter.userId);
         this.waiters.delete(waiter.userId);
-        const match = await this.spawnSmartBotMatch(
-          waiter.participant,
-          waiter.queue,
-          Boolean(waiter.away)
-        );
-        this.matched.set(waiter.userId, {
-          matchId: match.matchId,
-          queue: waiter.queue,
-          joinedAt: waiter.joinedAt,
-          matchedAt: now,
-        });
-        await this.persist();
-        await this.scheduleNextBotAlarm();
-        const resp: QueueStatusResponse = {
-          status: 'matched',
-          queue: waiter.queue,
-          waitedMs,
-          match,
-        };
-        return internalJson(resp);
+        try {
+          const match = await this.spawnSmartBotMatch(
+            waiter.participant,
+            waiter.queue,
+            Boolean(waiter.away)
+          );
+          this.matched.set(waiter.userId, {
+            matchId: match.matchId,
+            queue: waiter.queue,
+            joinedAt: waiter.joinedAt,
+            matchedAt: now,
+          });
+          await this.persist();
+          await this.scheduleNextBotAlarm();
+          const resp: QueueStatusResponse = {
+            status: 'matched',
+            queue: waiter.queue,
+            waitedMs,
+            match,
+          };
+          return internalJson(resp);
+        } finally {
+          this.spawningUsers.delete(waiter.userId);
+        }
       }
 
       await this.persist();

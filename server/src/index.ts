@@ -1,19 +1,29 @@
-import { getUtcDayKey } from '../../src/shared/calendar';
-import { APP_VERSION, FRIEND_ROOM_CONFIG } from '../../src/shared/config';
+import { getUtcDayKey, isValidDayKey } from '../../src/shared/calendar';
+import { APP_VERSION, FRIEND_ROOM_CONFIG, GAME_CONFIG } from '../../src/shared/config';
 import {
   generateChallengeJoinCode,
   isValidChallengeJoinCode,
   normalizeChallengeJoinCode,
 } from '../../src/shared/shareLinks';
 import { sanitizeFriendTauntConfig } from '../../src/shared/taunts';
-import type { CupTournamentView, FriendRoomCreateRequest, QueueType } from '../../src/shared/types';
+import type {
+  CupTournamentView,
+  FriendRoomCreateRequest,
+  KeyLogEntry,
+  QueueType,
+  RaceInputMode,
+} from '../../src/shared/types';
+import { describeValidationRejection, validateKeyLog } from '../../src/shared/validation';
 import {
+  createRaceStartReceiptD1,
   fetchGlobalBoards,
   fetchLivePulseAndWeeklyLeagueD1,
   fetchMetricsSummaryD1,
+  getAuthoritativePlayerStats,
   getCustomChallengeD1,
   listCustomChallengesForUserD1,
   recordDailyMetricEventD1,
+  registerOrVerifyDeviceSession,
   restoreSyncProfileD1,
   saveCustomChallengeD1,
   saveSyncProfileD1,
@@ -28,28 +38,84 @@ import { MatchmakerDO } from './MatchmakerDO';
 import { RoomDO } from './RoomDO';
 import { playerClaimToParticipant } from './matchHelpers';
 import {
+  MAX_HTTP_BODY_BYTES,
   buildCorsHeaders,
+  checkIsolateRateLimit,
   extractBearerToken,
+  getClientIp,
   isOriginPermitted,
   issuePlayerToken,
   jsonResponse,
   readBoundedJson,
+  readBoundedText,
+  safeDecodeURIComponent,
   sanitizePlayerClaim,
+  sha256Hex,
+  timingSafeEqualStrings,
   verifyPlayerToken,
 } from './security';
-import type { Env, RoomInitPayload } from './types';
+import type { Env, PlayerClaim, RoomInitPayload } from './types';
 
 export { CupDO, MatchDO, MatchmakerDO, RoomDO };
 
+const VALID_SUBMIT_BOARDS = new Set<ScoreSubmitPayload['boardId']>([
+  'today-solo',
+  'today-1v1',
+  'today-twist',
+  'today-troll',
+  'sprint',
+]);
+
 function sanitizeDayKey(raw: string | null | undefined): string {
   const clean = typeof raw === 'string' ? raw.trim() : '';
-  return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : getUtcDayKey();
+  return isValidDayKey(clean) ? clean : getUtcDayKey(Date.now(), null);
 }
 
 function getPreviousDayKey(dayKey: string): string {
   const [y, m, d] = dayKey.split('-').map(Number);
-  if (!y || !m || !d) return getUtcDayKey(Date.now() - 86_400_000);
+  if (!y || !m || !d) return getUtcDayKey(Date.now() - 86_400_000, null);
   return new Date(Date.UTC(y, m - 1, d) - 86_400_000).toISOString().slice(0, 10);
+}
+
+function sanitizeCupDayKey(raw: string | null | undefined): string {
+  const today = getUtcDayKey(Date.now(), null);
+  const yesterday = getPreviousDayKey(today);
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  if (clean === today || clean === yesterday) return clean;
+  return today;
+}
+
+async function enrichClaimFromD1(env: Env, claim: PlayerClaim): Promise<PlayerClaim> {
+  if (!env.DB) {
+    return { ...claim, rating: GAME_CONFIG.defaultElo };
+  }
+  try {
+    const stats = await getAuthoritativePlayerStats(env.DB, claim.userId);
+    if (stats) {
+      return {
+        ...claim,
+        rating: stats.rating,
+      };
+    }
+  } catch {
+    // Fall back to default Elo on transient read failure
+  }
+  return { ...claim, rating: GAME_CONFIG.defaultElo };
+}
+
+function rateLimitResponse(
+  retryAfterSec: number,
+  request: Request,
+  env: Env
+): Response {
+  const res = jsonResponse(
+    { error: 'Too many requests. Please slow down and try again.' },
+    429,
+    request,
+    env
+  );
+  res.headers.set('Retry-After', String(retryAfterSec));
+  return res;
 }
 
 function sanitizeRoomCode(raw: string): string | null {
@@ -78,14 +144,24 @@ async function forwardJson(
 async function requireAuthUser(request: Request, env: Env): Promise<string | null> {
   const token = extractBearerToken(request);
   if (!token) return null;
-  const claims = await verifyPlayerToken(token, env);
+  const claims = await verifyPlayerToken(token, env, request.url);
   return claims?.userId ?? null;
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      return await handleRequest(request, env);
+    } catch {
+      return jsonResponse({ error: 'Internal server error.' }, 500, request, env);
+    }
+  },
+};
+
+async function handleRequest(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const isWs = request.headers.get('Upgrade') === 'websocket';
+    const clientIp = getClientIp(request);
 
     if (!isOriginPermitted(request, env, isWs)) {
       return jsonResponse({ error: 'Origin not allowed.' }, 403, request, env);
@@ -113,10 +189,12 @@ export default {
       );
     }
 
-    // D1 Global Profile Sync
+    // D1 Global Profile Sync (cosmetic fields only — never trusts rating/wins/cupWins/PB)
     if (url.pathname === '/api/profile/sync' && request.method === 'POST') {
       const userId = await requireAuthUser(request, env);
       if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+      const rl = checkIsolateRateLimit(`profile:${userId}`, 30, 60_000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
       if (!env.DB) return jsonResponse({ ok: false, skipped: true }, 200, request, env);
       const parsed = await readBoundedJson<Partial<PlayerSyncPayload>>(request, 4096);
       if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
@@ -124,29 +202,61 @@ export default {
         userId,
         username: parsed.data.username ?? 'Player',
         countryCode: parsed.data.countryCode,
-        rating: parsed.data.rating,
-        rankedWins: parsed.data.rankedWins,
-        rankedLosses: parsed.data.rankedLosses,
-        sprintPbMs: parsed.data.sprintPbMs,
-        cupWins: parsed.data.cupWins,
       });
       return jsonResponse(res, 200, request, env);
+    }
+
+    // D1 Server-Anchored Race Start Receipt
+    if (url.pathname === '/api/races/start' && request.method === 'POST') {
+      const userId = await requireAuthUser(request, env);
+      if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+      const rl = checkIsolateRateLimit(`race-start:${userId}`, 60, 60_000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
+      if (!env.DB) return jsonResponse({ ok: false, skipped: true }, 200, request, env);
+      const parsed = await readBoundedJson<{
+        raceId?: string;
+        boardId?: ScoreSubmitPayload['boardId'];
+        dayKey?: string;
+      }>(request, 2048);
+      if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
+      if (!parsed.data.boardId || !VALID_SUBMIT_BOARDS.has(parsed.data.boardId)) {
+        return jsonResponse({ error: 'Invalid boardId.' }, 400, request, env);
+      }
+      const receipt = await createRaceStartReceiptD1(env.DB, {
+        userId,
+        raceId: parsed.data.raceId,
+        boardId: parsed.data.boardId,
+        dayKey: parsed.data.dayKey,
+      });
+      return jsonResponse(receipt, 200, request, env);
     }
 
     // D1 Global Verified Score Submission
     if (url.pathname === '/api/scores/submit' && request.method === 'POST') {
       const userId = await requireAuthUser(request, env);
       if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+      const rl = checkIsolateRateLimit(`score:${userId}`, 30, 60_000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
       if (!env.DB) return jsonResponse({ ok: false, skipped: true }, 200, request, env);
       const parsed = await readBoundedJson<Partial<ScoreSubmitPayload>>(request, 16384);
       if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
       if (!parsed.data.raceId || !parsed.data.boardId) {
         return jsonResponse({ error: 'Missing raceId or boardId.' }, 400, request, env);
       }
+      if (!VALID_SUBMIT_BOARDS.has(parsed.data.boardId)) {
+        return jsonResponse({ error: 'Invalid boardId.' }, 400, request, env);
+      }
       const res = await submitGlobalScore(env.DB, {
-        ...(parsed.data as ScoreSubmitPayload),
         userId,
         username: parsed.data.username ?? 'Player',
+        countryCode: parsed.data.countryCode,
+        raceId: parsed.data.raceId,
+        boardId: parsed.data.boardId,
+        dayKey: parsed.data.dayKey ?? getUtcDayKey(Date.now(), null),
+        monthKey: parsed.data.monthKey ?? getUtcDayKey(Date.now(), null).slice(0, 7),
+        keyLog: parsed.data.keyLog,
+        inputMode: parsed.data.inputMode,
+        falseStarted: parsed.data.falseStarted,
       });
       return jsonResponse(res, res.ok ? 200 : 400, request, env);
     }
@@ -186,14 +296,22 @@ export default {
     if (url.pathname === '/api/sync/save' && request.method === 'POST') {
       const userId = await requireAuthUser(request, env);
       if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+      const rl = checkIsolateRateLimit(`sync-save:${userId}`, 10, 60_000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
       if (!env.DB) return jsonResponse({ error: 'Database unavailable.' }, 503, request, env);
       const parsed = await readBoundedJson<{
         profile?: Record<string, unknown>;
         settings?: Record<string, unknown>;
       }>(request, 32768);
       if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
-      if (!parsed.data.profile || typeof parsed.data.profile !== 'object') {
+      if (!parsed.data.profile || typeof parsed.data.profile !== 'object' || Array.isArray(parsed.data.profile)) {
         return jsonResponse({ error: 'Missing profile payload.' }, 400, request, env);
+      }
+      if (
+        parsed.data.settings !== undefined &&
+        (!parsed.data.settings || typeof parsed.data.settings !== 'object' || Array.isArray(parsed.data.settings))
+      ) {
+        return jsonResponse({ error: 'Invalid settings payload.' }, 400, request, env);
       }
       const res = await saveSyncProfileD1(env.DB, userId, {
         profile: parsed.data.profile,
@@ -204,6 +322,8 @@ export default {
     }
 
     if (url.pathname === '/api/sync/restore' && request.method === 'POST') {
+      const rl = checkIsolateRateLimit(`sync-restore:${clientIp}`, 10, 60_000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
       if (!env.DB) return jsonResponse({ error: 'Database unavailable.' }, 503, request, env);
       const parsed = await readBoundedJson<{ syncCode?: string }>(request, 1024);
       if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
@@ -216,6 +336,8 @@ export default {
 
     // Privacy-first Anonymous Funnel Metrics
     if (url.pathname === '/api/metrics/event' && request.method === 'POST') {
+      const rl = checkIsolateRateLimit(`metrics:${clientIp}`, 60, 60_000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
       if (!env.DB) return jsonResponse({ ok: false }, 200, request, env);
       const parsed = await readBoundedJson<{ event?: string }>(request, 512);
       if (!parsed.ok || !parsed.data.event) {
@@ -226,6 +348,15 @@ export default {
     }
 
     if (url.pathname === '/api/metrics/summary' && request.method === 'GET') {
+      const expectedAdmin = env.ADMIN_SECRET?.trim() ?? '';
+      const providedAdmin = request.headers.get('X-Admin-Secret')?.trim() ?? '';
+      if (
+        expectedAdmin.length < 16 ||
+        !providedAdmin ||
+        !timingSafeEqualStrings(expectedAdmin, providedAdmin)
+      ) {
+        return jsonResponse({ error: 'Route not found.' }, 404, request, env);
+      }
       if (!env.DB) return jsonResponse({ days: [] }, 200, request, env);
       const daysParam = Number(url.searchParams.get('days') ?? '7');
       const days = Number.isFinite(daysParam) ? Math.max(1, Math.min(30, Math.round(daysParam))) : 7;
@@ -237,6 +368,8 @@ export default {
     if (url.pathname === '/api/challenges' && request.method === 'POST') {
       const userId = await requireAuthUser(request, env);
       if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+      const rl = checkIsolateRateLimit(`challenges:${userId}`, 20, 60_000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
       if (!env.DB) return jsonResponse({ error: 'Database unavailable.' }, 503, request, env);
       const parsed = await readBoundedJson<{ challenge?: import('../../src/shared/types').CustomChallenge }>(
         request,
@@ -247,8 +380,11 @@ export default {
       if (!ch || !ch.id || !ch.joinCode || ch.hostUserId !== userId) {
         return jsonResponse({ error: 'Invalid challenge payload.' }, 400, request, env);
       }
-      const saved = await saveCustomChallengeD1(env.DB, ch);
-      return jsonResponse({ challenge: saved }, 201, request, env);
+      const saved = await saveCustomChallengeD1(env.DB, ch, userId);
+      if (!saved.ok) {
+        return jsonResponse({ error: saved.error }, saved.status, request, env);
+      }
+      return jsonResponse({ challenge: saved.challenge }, 201, request, env);
     }
 
     if (url.pathname === '/api/challenges/mine' && request.method === 'GET') {
@@ -262,7 +398,9 @@ export default {
     const challengeRoute = /^\/api\/challenges\/([^/]+)(\/attempt)?$/.exec(url.pathname);
     if (challengeRoute) {
       if (!env.DB) return jsonResponse({ error: 'Database unavailable.' }, 503, request, env);
-      const key = decodeURIComponent(challengeRoute[1]!).trim();
+      const decodedKey = safeDecodeURIComponent(challengeRoute[1]!);
+      if (!decodedKey) return jsonResponse({ error: 'Invalid challenge key.' }, 400, request, env);
+      const key = decodedKey.trim();
       const sub = challengeRoute[2] ?? '';
 
       if (!sub && request.method === 'GET') {
@@ -274,64 +412,174 @@ export default {
       if (sub === '/attempt' && request.method === 'POST') {
         const userId = await requireAuthUser(request, env);
         if (!userId) return jsonResponse({ error: 'Bearer token required.' }, 401, request, env);
+        const rl = checkIsolateRateLimit(`challenge-attempt:${userId}`, 30, 60_000);
+        if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
         const existing = await getCustomChallengeD1(env.DB, key);
         if (!existing) return jsonResponse({ error: 'Challenge not found.' }, 404, request, env);
         const parsed = await readBoundedJson<{
           entry?: import('../../src/shared/types').CustomChallengeEntry;
           participant?: import('../../src/shared/types').CustomChallengeParticipant;
-          challengeUpdate?: Partial<import('../../src/shared/types').CustomChallenge>;
+          keyLog?: KeyLogEntry[];
+          inputMode?: RaceInputMode;
+          falseStarted?: boolean;
         }>(request, 32768);
         if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
 
-        let updated: import('../../src/shared/types').CustomChallenge = { ...existing };
-        if (parsed.data.challengeUpdate && existing.hostUserId === userId) {
-          updated = {
-            ...updated,
-            ...parsed.data.challengeUpdate,
-            id: existing.id,
-            joinCode: existing.joinCode,
-            hostUserId: existing.hostUserId,
-          };
-        }
-        if (parsed.data.participant && parsed.data.participant.userId === userId) {
-          updated.participants = {
-            ...(updated.participants ?? {}),
-            [userId]: parsed.data.participant,
-          };
-        }
+        const updated: import('../../src/shared/types').CustomChallenge = { ...existing };
+        const now = Date.now();
+        let validatedMs: number | null = null;
+        let validatedAccuracy = 100;
+
         if (parsed.data.entry) {
           const ent = parsed.data.entry;
           if (ent.userId !== userId) {
             return jsonResponse({ error: 'Entry user does not match token.' }, 403, request, env);
           }
+          if (ent.bestTimeMs !== null) {
+            const effectiveKeyLog =
+              Array.isArray(parsed.data.keyLog) && parsed.data.keyLog.length > 0
+                ? parsed.data.keyLog
+                : Array.isArray(ent.keyLog) && ent.keyLog.length > 0
+                  ? ent.keyLog
+                  : null;
+            if (!effectiveKeyLog) {
+              return jsonResponse(
+                { error: 'Verified keystroke log is required for completed challenge attempts.' },
+                400,
+                request,
+                env
+              );
+            }
+            const lastT = effectiveKeyLog[effectiveKeyLog.length - 1]?.[1] ?? 0;
+            const firstT = effectiveKeyLog[0]?.[1] ?? 0;
+            const check = validateKeyLog({
+              keyLog: effectiveKeyLog,
+              expectedLength: existing.sequence.length,
+              startedAtMs: Math.max(0, now - Math.max(lastT, firstT)),
+              serverNowMs: now,
+              falseStarted: Boolean(parsed.data.falseStarted),
+              clickOnly: Boolean(existing.clickOnly || existing.mirrored),
+              ...(parsed.data.inputMode ? { inputMode: parsed.data.inputMode } : {}),
+            });
+            if (!check.valid) {
+              return jsonResponse(
+                { error: describeValidationRejection(check.reason) },
+                400,
+                request,
+                env
+              );
+            }
+            if (check.flaggedUnverified) {
+              return jsonResponse(
+                { error: 'Attempt flagged for anti-cheat review and not posted.' },
+                400,
+                request,
+                env
+              );
+            }
+            if (existing.suddenDeath && check.mistakesInLog > 0) {
+              return jsonResponse(
+                { error: 'Sudden Death challenge requires zero mistakes.' },
+                400,
+                request,
+                env
+              );
+            }
+            if (check.timeMs === null || check.timeMs > existing.limitMs + 1500) {
+              return jsonResponse(
+                { error: 'Attempt exceeded the challenge time limit.' },
+                400,
+                request,
+                env
+              );
+            }
+            validatedMs = check.timeMs;
+            validatedAccuracy = check.accuracyPct;
+          }
+
+          const cleanEntry: import('../../src/shared/types').CustomChallengeEntry = {
+            ...ent,
+            userId,
+            avatarUrl: null,
+            bestTimeMs: validatedMs,
+            completed: validatedMs !== null,
+            beatHost: Boolean(
+              validatedMs !== null &&
+                existing.hostTimeMs !== null &&
+                validatedMs < existing.hostTimeMs
+            ),
+            accuracyPct: validatedMs !== null ? validatedAccuracy : ent.accuracyPct,
+            updatedAt: now,
+          };
+
           const prevList = updated.entries ?? [];
           const others = prevList.filter((e) => e.userId !== userId);
           const prevMine = prevList.find((e) => e.userId === userId);
           const bestMine =
             prevMine &&
             prevMine.bestTimeMs !== null &&
-            (ent.bestTimeMs === null || prevMine.bestTimeMs <= ent.bestTimeMs)
-              ? { ...prevMine, updatedAt: Date.now() }
-              : ent;
-          updated.entries = [...others, bestMine];
+            (cleanEntry.bestTimeMs === null || prevMine.bestTimeMs <= cleanEntry.bestTimeMs)
+              ? {
+                  ...prevMine,
+                  updatedAt: now,
+                }
+              : cleanEntry;
+          updated.entries = [...others, bestMine].slice(-200);
           if (existing.hostUserId === userId && bestMine.bestTimeMs !== null) {
             if (updated.hostTimeMs === null || bestMine.bestTimeMs < updated.hostTimeMs) {
               updated.hostTimeMs = bestMine.bestTimeMs;
             }
           }
         }
-        const saved = await saveCustomChallengeD1(env.DB, updated);
-        return jsonResponse({ challenge: saved }, 200, request, env);
+
+        if (parsed.data.participant && parsed.data.participant.userId === userId) {
+          updated.participants = {
+            ...(updated.participants ?? {}),
+            [userId]: {
+              ...parsed.data.participant,
+              userId,
+              avatarUrl: null,
+            },
+          };
+        }
+
+        const saved = await saveCustomChallengeD1(env.DB, updated, existing.hostUserId);
+        if (!saved.ok) {
+          return jsonResponse({ error: saved.error }, saved.status, request, env);
+        }
+        return jsonResponse({ challenge: saved.challenge }, 200, request, env);
       }
     }
 
-    // Session token minting (no accounts/passwords; binds caller's client userId via HMAC)
+    // Session token minting (device-secret bound via D1 so existing userIds cannot be hijacked)
     if (url.pathname === '/api/session' && request.method === 'POST') {
-      const parsed = await readBoundedJson<{ player?: unknown }>(request, 4096);
+      const rl = checkIsolateRateLimit(`session:${clientIp}`, 20, 60_000);
+      if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec, request, env);
+      const parsed = await readBoundedJson<{ player?: unknown; deviceSecret?: unknown }>(request, 4096);
       if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
       const claim = sanitizePlayerClaim(parsed.data.player ?? parsed.data);
       if (!claim) return jsonResponse({ error: 'Invalid player claim.' }, 400, request, env);
-      const token = await issuePlayerToken(claim.userId, env);
+
+      const rawSecret =
+        typeof parsed.data.deviceSecret === 'string' ? parsed.data.deviceSecret.trim() : '';
+      if (rawSecret.length < 16 || rawSecret.length > 128) {
+        return jsonResponse({ error: 'Valid deviceSecret is required.' }, 400, request, env);
+      }
+
+      if (env.DB) {
+        const secretHash = await sha256Hex(`${claim.userId}:${rawSecret}`);
+        const reg = await registerOrVerifyDeviceSession(env.DB, {
+          userId: claim.userId,
+          username: claim.username,
+          countryCode: claim.countryCode,
+          deviceSecretHash: secretHash,
+        });
+        if (!reg.ok) {
+          return jsonResponse({ error: reg.error }, reg.status, request, env);
+        }
+      }
+
+      const token = await issuePlayerToken(claim.userId, env, request.url);
       return jsonResponse({ token, userId: claim.userId, serverNow: Date.now() }, 200, request, env);
     }
 
@@ -348,12 +596,13 @@ export default {
         if (!claim || claim.userId !== userId) {
           return jsonResponse({ error: 'Player claim does not match token.' }, 403, request, env);
         }
+        const authClaim = await enrichClaimFromD1(env, claim);
         const doRes = await stub.fetch('http://do/join', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             queue: parsed.data.queue,
-            participant: playerClaimToParticipant(claim),
+            participant: playerClaimToParticipant(authClaim),
             ...(typeof parsed.data.away === 'boolean' ? { away: parsed.data.away } : {}),
           }),
         });
@@ -377,6 +626,7 @@ export default {
         if (claim && claim.userId !== userId) {
           return jsonResponse({ error: 'Player claim does not match token.' }, 403, request, env);
         }
+        const authClaim = claim ? await enrichClaimFromD1(env, claim) : null;
         const doRes = await stub.fetch('http://do/accept-bot', {
           method: 'POST',
           headers: {
@@ -385,7 +635,7 @@ export default {
           },
           body: JSON.stringify({
             queue: parsed.data.queue,
-            ...(claim ? { participant: playerClaimToParticipant(claim) } : {}),
+            ...(authClaim ? { participant: playerClaimToParticipant(authClaim) } : {}),
           }),
         });
         return forwardJson(doRes, request, env);
@@ -411,6 +661,7 @@ export default {
       if (!claim || claim.userId !== userId) {
         return jsonResponse({ error: 'Player claim does not match token.' }, 403, request, env);
       }
+      const authClaim = await enrichClaimFromD1(env, claim);
 
       const sequenceMode =
         parsed.data.sequenceMode === 'reverse' || parsed.data.sequenceMode === 'shuffled'
@@ -428,7 +679,7 @@ export default {
         if (!isValidChallengeJoinCode(fullCode)) continue;
         const payload: RoomInitPayload = {
           code,
-          host: playerClaimToParticipant(claim),
+          host: playerClaimToParticipant(authClaim),
           sequenceMode,
           seriesFormat,
           taunts: tauntRes.value,
@@ -449,7 +700,8 @@ export default {
     // Room sub-routes: /api/rooms/:code(/join|/leave|/ghost|/ws)
     const roomMatch = /^\/api\/rooms\/([^/]+)(\/join|\/leave|\/ghost|\/ws)?$/.exec(url.pathname);
     if (roomMatch) {
-      const code = sanitizeRoomCode(decodeURIComponent(roomMatch[1]!));
+      const decodedRoom = safeDecodeURIComponent(roomMatch[1]!);
+      const code = decodedRoom ? sanitizeRoomCode(decodedRoom) : null;
       if (!code) return jsonResponse({ error: 'Invalid room code.' }, 400, request, env);
       const sub = roomMatch[2] ?? '';
       const stub = env.ROOM.get(env.ROOM.idFromName(code));
@@ -459,7 +711,10 @@ export default {
       }
 
       if (!sub && request.method === 'GET') {
-        const doRes = await stub.fetch('http://do/status');
+        const authedViewer = await requireAuthUser(request, env);
+        const headers: Record<string, string> = {};
+        if (authedViewer) headers['X-Verified-User'] = authedViewer;
+        const doRes = await stub.fetch('http://do/status', { headers });
         return forwardJson(doRes, request, env);
       }
 
@@ -475,14 +730,15 @@ export default {
       }
 
       if (sub === '/ghost' && request.method === 'POST') {
-        const bodyText = await request.text();
+        const bodyRes = await readBoundedText(request, MAX_HTTP_BODY_BYTES);
+        if (!bodyRes.ok) return jsonResponse({ error: bodyRes.error }, bodyRes.status, request, env);
         const doRes = await stub.fetch('http://do/ghost', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'X-Verified-User': userId,
           },
-          body: bodyText || '{}',
+          body: bodyRes.text || '{}',
         });
         return forwardJson(doRes, request, env);
       }
@@ -494,10 +750,11 @@ export default {
         if (!claim || claim.userId !== userId) {
           return jsonResponse({ error: 'Player claim does not match token.' }, 403, request, env);
         }
+        const authClaim = await enrichClaimFromD1(env, claim);
         const doRes = await stub.fetch('http://do/join', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ guest: playerClaimToParticipant(claim) }),
+          body: JSON.stringify({ guest: playerClaimToParticipant(authClaim) }),
         });
         return forwardJson(doRes, request, env);
       }
@@ -506,7 +763,8 @@ export default {
     // Match sub-routes: /api/matches/:matchId(/*)
     const matchRoute = /^\/api\/matches\/([^/]+)(\/[a-z-]+)?$/.exec(url.pathname);
     if (matchRoute) {
-      const matchId = sanitizeMatchId(decodeURIComponent(matchRoute[1]!));
+      const decodedMatch = safeDecodeURIComponent(matchRoute[1]!);
+      const matchId = decodedMatch ? sanitizeMatchId(decodedMatch) : null;
       if (!matchId) return jsonResponse({ error: 'Invalid match ID.' }, 400, request, env);
       const action = matchRoute[2] ?? '';
       const stub = env.MATCH.get(env.MATCH.idFromName(matchId));
@@ -536,14 +794,15 @@ export default {
         '/rematch',
       ]);
       if (allowedActions.has(action) && request.method === 'POST') {
-        const bodyText = await request.text();
+        const bodyRes = await readBoundedText(request, MAX_HTTP_BODY_BYTES);
+        if (!bodyRes.ok) return jsonResponse({ error: bodyRes.error }, bodyRes.status, request, env);
         const doRes = await stub.fetch(`http://do${action}`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'X-Verified-User': userId,
           },
-          body: bodyText || '{}',
+          body: bodyRes.text || '{}',
         });
         return forwardJson(doRes, request, env);
       }
@@ -552,7 +811,7 @@ export default {
     // Daily Cup routes (/api/cup/*) backed by SQLite Durable Object per dayKey
     if (url.pathname.startsWith('/api/cup/')) {
       const authToken = extractBearerToken(request);
-      const claims = authToken ? await verifyPlayerToken(authToken, env) : null;
+      const claims = authToken ? await verifyPlayerToken(authToken, env, request.url) : null;
       const verifiedUserId = claims?.userId ?? null;
 
       const attachYesterdayChamp = async (
@@ -578,7 +837,7 @@ export default {
       };
 
       if (url.pathname === '/api/cup/state' && request.method === 'GET') {
-        const dk = sanitizeDayKey(url.searchParams.get('dayKey'));
+        const dk = sanitizeCupDayKey(url.searchParams.get('dayKey'));
         const stub = env.CUP.get(env.CUP.idFromName(dk));
         const headers: Record<string, string> = {};
         if (verifiedUserId) headers['X-Verified-User'] = verifiedUserId;
@@ -603,11 +862,12 @@ export default {
       if (url.pathname === '/api/cup/join' && request.method === 'POST') {
         const parsed = await readBoundedJson<{ dayKey?: string; player?: unknown }>(request, 4096);
         if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
-        const dk = sanitizeDayKey(parsed.data.dayKey);
+        const dk = sanitizeCupDayKey(parsed.data.dayKey);
         const claim = sanitizePlayerClaim(parsed.data.player);
         if (!claim || claim.userId !== verifiedUserId) {
           return jsonResponse({ error: 'Player claim does not match token.' }, 403, request, env);
         }
+        const authClaim = await enrichClaimFromD1(env, claim);
         const stub = env.CUP.get(env.CUP.idFromName(dk));
         const doRes = await stub.fetch(`http://do/join?dayKey=${encodeURIComponent(dk)}`, {
           method: 'POST',
@@ -615,7 +875,7 @@ export default {
             'Content-Type': 'application/json',
             'X-Verified-User': verifiedUserId,
           },
-          body: JSON.stringify({ player: claim }),
+          body: JSON.stringify({ player: authClaim }),
         });
         const data = (await doRes.json().catch(() => null)) as {
           cup?: CupTournamentView;
@@ -631,7 +891,7 @@ export default {
       if (url.pathname === '/api/cup/match/start' && request.method === 'POST') {
         const parsed = await readBoundedJson<{ dayKey?: string; matchId?: string }>(request, 1024);
         if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
-        const dk = sanitizeDayKey(parsed.data.dayKey);
+        const dk = sanitizeCupDayKey(parsed.data.dayKey);
         const stub = env.CUP.get(env.CUP.idFromName(dk));
         const doRes = await stub.fetch(`http://do/match/start?dayKey=${encodeURIComponent(dk)}`, {
           method: 'POST',
@@ -645,7 +905,7 @@ export default {
       }
 
       if (url.pathname === '/api/cup/match/state' && request.method === 'GET') {
-        const dk = sanitizeDayKey(url.searchParams.get('dayKey'));
+        const dk = sanitizeCupDayKey(url.searchParams.get('dayKey'));
         const matchId = url.searchParams.get('matchId') ?? '';
         const stub = env.CUP.get(env.CUP.idFromName(dk));
         const doRes = await stub.fetch(
@@ -664,7 +924,7 @@ export default {
       ) {
         const parsed = await readBoundedJson<Record<string, unknown>>(request, 32768);
         if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
-        const dk = sanitizeDayKey(parsed.data.dayKey as string | undefined);
+        const dk = sanitizeCupDayKey(parsed.data.dayKey as string | undefined);
         const subAction = url.pathname.replace('/api/cup', '');
         const stub = env.CUP.get(env.CUP.idFromName(dk));
         const doRes = await stub.fetch(`http://do${subAction}?dayKey=${encodeURIComponent(dk)}`, {
@@ -688,7 +948,7 @@ export default {
       }
 
       if (url.pathname === '/api/cup/watch' && request.method === 'GET') {
-        const dk = sanitizeDayKey(url.searchParams.get('dayKey'));
+        const dk = sanitizeCupDayKey(url.searchParams.get('dayKey'));
         const matchId = url.searchParams.get('matchId') ?? '';
         const stub = env.CUP.get(env.CUP.idFromName(dk));
         const doRes = await stub.fetch(
@@ -700,5 +960,4 @@ export default {
     }
 
     return jsonResponse({ error: 'Route not found.' }, 404, request, env);
-  },
-};
+}

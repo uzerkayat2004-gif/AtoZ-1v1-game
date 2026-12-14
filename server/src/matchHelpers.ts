@@ -269,11 +269,22 @@ export function validateMatchRoundSubmission(params: {
   inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
   nowMs: number;
 }): RoundSubmission {
-  const startedAtMs =
-    params.match.roundStartAt > 0 && params.match.roundStartAt <= params.nowMs
-      ? params.match.roundStartAt
-      : Math.max(0, params.nowMs - 60_000);
+  if (!params.match.roundStartAt || params.match.roundStartAt <= 0 || params.nowMs < params.match.roundStartAt) {
+    console.warn('[MatchDO] rejected submission: submitted before round started');
+    return {
+      userId: params.userId,
+      finished: true,
+      validTimeMs: null,
+      cursor: 0,
+      mistakes: 0,
+      accuracyPct: 0,
+      forfeited: false,
+      unverified: true,
+      submittedAtMs: params.nowMs,
+    };
+  }
 
+  const startedAtMs = params.match.roundStartAt;
   const clickOnly = Boolean(
     params.match.clickOnly || params.match.mirrored || params.match.duelKind === 'mirror-duel'
   );
@@ -287,17 +298,27 @@ export function validateMatchRoundSubmission(params: {
     inputMode: params.inputMode,
     allowIncomplete: params.timedOut || Boolean(params.match.suddenDeath),
     wallClockToleranceMs: 1200,
+    maxWallClockLagMs: Math.max(15_000, params.match.roundLimitMs + 15_000),
     mistakeStunMs: undefined,
   };
 
   const val = validateKeyLog(input);
   if (val.valid) {
+    const failedSuddenDeath = Boolean(params.match.suddenDeath && val.mistakesInLog > 0);
+    const exceededLimit =
+      val.timeMs !== null &&
+      params.match.roundLimitMs > 0 &&
+      val.timeMs > params.match.roundLimitMs + 1500;
+    const validCompletedTime =
+      val.completed && !val.flaggedUnverified && !failedSuddenDeath && !exceededLimit
+        ? val.timeMs
+        : null;
     return {
       userId: params.userId,
       finished: true,
-      validTimeMs: val.completed ? val.timeMs : null,
-      cursor: val.reachedIndex,
-      mistakes: params.mistakes ?? val.mistakesInLog,
+      validTimeMs: validCompletedTime,
+      cursor: val.flaggedUnverified ? 0 : val.reachedIndex,
+      mistakes: val.mistakesInLog,
       accuracyPct: val.accuracyPct,
       forfeited: false,
       unverified: val.flaggedUnverified,
@@ -305,18 +326,15 @@ export function validateMatchRoundSubmission(params: {
     };
   }
 
-  const hits = Array.isArray(params.keyLog) ? params.keyLog.filter((e) => Array.isArray(e) && e[2]).length : 0;
-  const total = Array.isArray(params.keyLog) ? params.keyLog.length : 0;
-  const accuracyPct = total > 0 ? Math.round((hits / total) * 1000) / 10 : 100;
   console.warn('[MatchDO] rejected submission:', describeValidationRejection(val.reason));
 
   return {
     userId: params.userId,
     finished: true,
     validTimeMs: null,
-    cursor: hits,
-    mistakes: params.mistakes ?? Math.max(0, total - hits),
-    accuracyPct,
+    cursor: 0,
+    mistakes: 0,
+    accuracyPct: 0,
     forfeited: false,
     unverified: true,
     submittedAtMs: params.nowMs,

@@ -402,7 +402,7 @@ export function MyChallengesView({
             {editingView.title}
           </h1>
           <p className="text-xs font-medium text-ink-2">
-            Your link, 6-letter code and challenge post stay the same. Editing does not use your
+            Your link, 6-letter code and challenge page stay the same. Editing does not use your
             daily limit.
           </p>
         </div>

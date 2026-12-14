@@ -1196,6 +1196,10 @@ export type InitPayload = {
 export type RaceStartRequest = {
   mode: 'solo-daily' | 'sprint';
   dayKey?: string | undefined;
+  customSequence?: string[] | undefined;
+  isBeatChallenge?: boolean | undefined;
+  challengeName?: string | undefined;
+  ghosts?: GhostRun[] | undefined;
 };
 
 export type RaceStartResponse = {
