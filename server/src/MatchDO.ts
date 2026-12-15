@@ -440,6 +440,7 @@ export class MatchDO extends DurableObject<Env> {
       match.status = 'racing';
       await this.saveMatch(match);
       await this.scheduleNextAlarm(match);
+      this.broadcast({ type: 'match', match, serverNow: now });
       return true;
     }
 
@@ -569,6 +570,13 @@ export class MatchDO extends DurableObject<Env> {
 
     if (parsed.type === 'ping') {
       ws.serializeAttachment(meta);
+      if (meta.userId) {
+        const current = await this.loadMatch();
+        if (current && current.playerIds.includes(meta.userId)) {
+          current.lastHeartbeatAt[meta.userId] = now;
+          await this.advanceTimersIfDue(current);
+        }
+      }
       ws.send(JSON.stringify({ type: 'pong', serverNow: now } satisfies WsServerMsg));
       return;
     }

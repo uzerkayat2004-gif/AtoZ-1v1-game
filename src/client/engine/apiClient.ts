@@ -968,6 +968,14 @@ export const apiClient = {
     return isRemoteMatchId(matchId) && Boolean(cachedRemote?.isMatchSocketConnected(matchId));
   },
 
+  isRoomRealtimeConnected(code: string): boolean {
+    return isLiveMultiplayerActive() && Boolean(cachedRemote?.isRoomSocketConnected(code));
+  },
+
+  trySendMatchWsPing(matchId: string): boolean {
+    return isRemoteMatchId(matchId) && Boolean(cachedRemote?.trySendWsPing(matchId));
+  },
+
   subscribeRoom(code: string, handlers: RoomSubscriptionHandlers): () => void {
     if (!isLiveMultiplayerActive()) return () => undefined;
     const claim = localStore.getLocalPlayerClaim();

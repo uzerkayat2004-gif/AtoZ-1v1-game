@@ -245,6 +245,8 @@ describe('Pre-Release Security & Hardening Suite', () => {
     expect(headers).toContain('X-Frame-Options: DENY');
     expect(headers).toContain('Strict-Transport-Security:');
     expect(headers).toContain('Content-Security-Policy:');
+    expect(headers).toContain('https://static.cloudflareinsights.com/beacon.min.js');
+    expect(headers).toContain('https://cloudflareinsights.com');
 
     const wrangler = fs.readFileSync(path.resolve(__dirname, '../server/wrangler.toml'), 'utf8');
     expect(wrangler).not.toContain('localhost:5173');

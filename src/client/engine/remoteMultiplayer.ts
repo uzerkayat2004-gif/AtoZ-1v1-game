@@ -40,9 +40,9 @@ export type MatchSubscriptionHandlers = {
   onRematch?: ((rematchMatch: MatchState, parentMatch: MatchState, serverNow: number) => void) | undefined;
 };
 
-const META_ENV =
-  typeof import.meta !== 'undefined'
-    ? (import.meta as { env?: Record<string, unknown> }).env
+const META_ENV: Record<string, unknown> | undefined =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? (import.meta.env as Record<string, unknown>)
     : undefined;
 
 const RAW_ENV_URL =
@@ -82,10 +82,18 @@ export function resolveMultiplayerServerUrl(
 }
 
 export function getMultiplayerServerUrl(): string {
+  const liveEnv: Record<string, unknown> | undefined =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env as Record<string, unknown>)
+      : META_ENV;
+  const rawEnvUrl =
+    typeof liveEnv?.VITE_MULTIPLAYER_URL === 'string' && liveEnv.VITE_MULTIPLAYER_URL
+      ? liveEnv.VITE_MULTIPLAYER_URL
+      : RAW_ENV_URL;
   return resolveMultiplayerServerUrl({
-    rawEnvUrl: RAW_ENV_URL,
-    isProd: Boolean(META_ENV?.PROD),
-    isVitest: Boolean(META_ENV?.VITEST),
+    rawEnvUrl,
+    isProd: Boolean(liveEnv?.PROD ?? META_ENV?.PROD),
+    isVitest: Boolean(liveEnv?.VITEST ?? META_ENV?.VITEST),
     locationOrigin: typeof window !== 'undefined' ? window.location.origin : '',
   });
 }
@@ -295,9 +303,31 @@ const activeMatchSockets = new Map<
   { ws: WebSocket; authed: boolean }
 >();
 
+const activeRoomSockets = new Map<
+  string,
+  { ws: WebSocket; authed: boolean }
+>();
+
 export function isMatchSocketConnected(matchId: string): boolean {
   const rec = activeMatchSockets.get(matchId);
   return Boolean(rec && rec.authed && rec.ws.readyState === WebSocket.OPEN);
+}
+
+export function isRoomSocketConnected(code: string): boolean {
+  const clean = normalizeChallengeJoinCode(code);
+  const rec = activeRoomSockets.get(clean);
+  return Boolean(rec && rec.authed && rec.ws.readyState === WebSocket.OPEN);
+}
+
+export function trySendWsPing(matchId: string): boolean {
+  const rec = activeMatchSockets.get(matchId);
+  if (!rec || !rec.authed || rec.ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    rec.ws.send(JSON.stringify({ type: 'ping' }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function trySendWsProgress(matchId: string, index: number): boolean {
@@ -360,6 +390,9 @@ export function subscribeRemoteRoom(
       return;
     }
 
+    const entry = { ws, authed: false };
+    activeRoomSockets.set(clean, entry);
+
     ws.onopen = () => {
       attempt = 0;
       ws?.send(JSON.stringify({ type: 'auth', token }));
@@ -372,6 +405,10 @@ export function subscribeRemoteRoom(
           match?: MatchState;
           serverNow?: number;
         };
+        if (msg.type === 'authed') {
+          entry.authed = true;
+          return;
+        }
         if (msg.type === 'matched' && msg.match) {
           handlers.onMatched(msg.match, msg.serverNow ?? Date.now());
         }
@@ -381,6 +418,9 @@ export function subscribeRemoteRoom(
     };
 
     ws.onclose = (ev) => {
+      if (activeRoomSockets.get(clean)?.ws === ws) {
+        activeRoomSockets.delete(clean);
+      }
       ws = null;
       if (ev.code === 1008) {
         cachedSession = null;
@@ -394,6 +434,9 @@ export function subscribeRemoteRoom(
   return () => {
     closed = true;
     if (retryTimer !== null) clearTimeout(retryTimer);
+    if (activeRoomSockets.get(clean)?.ws === ws) {
+      activeRoomSockets.delete(clean);
+    }
     try {
       ws?.close();
     } catch {

@@ -1876,8 +1876,26 @@ function ArenaRoundRunner({
       },
     });
 
+    // Use lightweight WebSocket keep-alive pings (0 Worker HTTP requests, 20:1 DO hibernation)
+    // while the match socket is open, falling back immediately to 2s HTTP heartbeats if WS drops
+    // or for local offline bot matches. Every 30s (15th tick) runs a safety HTTP sync.
+    let hbTick = 0;
     const hbTimer = window.setInterval(() => {
       if (!active) return;
+      hbTick += 1;
+      if (apiClient.isMatchRealtimeConnected(matchId)) {
+        if (hbTick % 15 !== 0) {
+          if (hbTick % 3 === 0) {
+            if (!apiClient.trySendMatchWsPing(matchId)) {
+              void apiClient
+                .sendHeartbeat(matchId)
+                .then((res) => applyRemoteMatch(res.match))
+                .catch(() => undefined);
+            }
+          }
+          return;
+        }
+      }
       void apiClient
         .sendHeartbeat(matchId)
         .then((res) => applyRemoteMatch(res.match))

@@ -476,7 +476,16 @@ function FriendDuelDialogBody({
         .catch(() => undefined);
     };
 
-    const poll = window.setInterval(checkRoomNow, 1500);
+    let roomPollTick = 0;
+    const poll = window.setInterval(() => {
+      roomPollTick += 1;
+      // When the room WebSocket is open & authenticated, matches arrive instantly over WS;
+      // only run an HTTP safety sync every 12s (8th tick) instead of every 1.5s.
+      if (apiClient.isRoomRealtimeConnected(room.code) && roomPollTick % 8 !== 0) {
+        return;
+      }
+      checkRoomNow();
+    }, 1500);
     const onVisibility = () => {
       if (!active || matchedDoneRef.current) return;
       if (!isTabHidden()) {
