@@ -1417,7 +1417,8 @@ export function HomeView({
                             <p className="whitespace-normal break-words text-xs font-medium leading-snug text-ink-2">
                               {trollStatus.chaosVariant?.tagline ??
                                 `${trollStatus.pranks.length} secret pranks seeded for everyone today — beat The Gremlin for Gremlin Slayer.`}{' '}
-                              ({trollStatus.pranks.length} pranks · Mouse / tap only)
+                              ({trollStatus.pranks.length} pranks ·{' '}
+                              {trollStatus.clickOnly ? 'On-screen keys only' : 'Keyboard & tap'})
                             </p>
                             <div className="pt-0.5 font-mono text-[11px] font-bold text-ink-3">
                               {trollStatus.completed && trollStatus.officialTimeMs !== null ? (
