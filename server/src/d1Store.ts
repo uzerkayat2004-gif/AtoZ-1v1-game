@@ -10,7 +10,12 @@ import { getContinentNameFromCode, isValidCountryCode } from '../../src/shared/c
 import { formatMs } from '../../src/shared/formatTime';
 import { formatChallengeScore } from '../../src/shared/scoring';
 import { normalizeChallengeJoinCode } from '../../src/shared/shareLinks';
-import { TROLL_LIMIT_MS } from '../../src/shared/troll';
+import {
+  TROLL_LIMIT_MS,
+  getDailyTrollPranks,
+  getDailyTrollVariant,
+  validateTrollKeyLog,
+} from '../../src/shared/troll';
 import { getTwistForDay } from '../../src/shared/twists';
 import type {
   BoardTabId,
@@ -384,10 +389,11 @@ export function resolveServerBoardRules(
     };
   }
   if (boardId === 'today-troll') {
+    const trollVariant = getDailyTrollVariant(dayKey);
     return {
       ruleId: 'troll:gremlin',
       expectedLength: GAME_CONFIG.alphabetLength,
-      clickOnly: true,
+      clickOnly: trollVariant.clickOnly,
       suddenDeath: false,
       typoTaxMs: 0,
       countdownSprint: false,
@@ -517,44 +523,74 @@ export async function submitGlobalScore(
   const rules = resolveServerBoardRules(payload.boardId, dayKey);
   const isCountBoard = rules.countdownSprint;
 
-  const check = validateKeyLog({
-    keyLog: payload.keyLog,
-    expectedLength: rules.expectedLength,
-    startedAtMs: startRow.started_at,
-    serverNowMs: now,
-    falseStarted: Boolean(payload.falseStarted),
-    allowIncomplete: isCountBoard,
-    countdownSprint: isCountBoard,
-    maxWallClockLagMs: isCountBoard ? undefined : 60_000,
-    ...(isCountBoard && rules.limitMs ? { maxKeyTimestampMs: rules.limitMs + 1500 } : {}),
-    ...(rules.clickOnly ? { clickOnly: true } : {}),
-    ...(payload.inputMode ? { inputMode: payload.inputMode } : {}),
-    ...(typeof rules.mistakeStunMs === 'number' ? { mistakeStunMs: rules.mistakeStunMs } : {}),
-  });
-
-  if (!check.valid) {
-    return { ok: false, error: describeValidationRejection(check.reason) };
-  }
-  if (check.flaggedUnverified) {
-    return { ok: false, error: 'Run flagged for anti-cheat review and not posted.' };
-  }
-  if (rules.suddenDeath && check.mistakesInLog > 0) {
-    return { ok: false, error: 'Sudden Death run failed: zero mistakes required.' };
-  }
-
   let verifiedScore: number | null = null;
-  if (isCountBoard) {
-    verifiedScore = check.reachedIndex >= 1 ? check.reachedIndex : null;
-  } else if (check.timeMs !== null) {
-    verifiedScore = check.timeMs + check.mistakesInLog * rules.typoTaxMs;
-    if (rules.limitMs > 0 && verifiedScore > rules.limitMs + 1500) {
+  let verifiedAccuracy = 100;
+
+  if (payload.boardId === 'today-troll') {
+    if (rules.clickOnly && payload.inputMode !== 'pointer') {
+      return { ok: false, error: describeValidationRejection('keyboard-not-allowed') };
+    }
+    const trollPranks = getDailyTrollPranks(dayKey);
+    const trollCheck = validateTrollKeyLog({
+      pranks: trollPranks,
+      keyLog: payload.keyLog,
+      startedAtMs: startRow.started_at,
+      serverNowMs: now,
+      maxWallClockLagMs: 60_000,
+    });
+    if (!trollCheck.valid) {
+      return { ok: false, error: describeValidationRejection(trollCheck.reason ?? 'invalid-log-shape') };
+    }
+    if (trollCheck.flaggedUnverified) {
+      return { ok: false, error: 'Run flagged for anti-cheat review and not posted.' };
+    }
+    if (!trollCheck.completed || trollCheck.totalTimeMs === null) {
+      return { ok: false, error: 'Incomplete score cannot be submitted.' };
+    }
+    if (rules.limitMs > 0 && trollCheck.totalTimeMs > rules.limitMs + 1500) {
       return { ok: false, error: 'Run exceeded the challenge time limit.' };
     }
+    verifiedScore = trollCheck.totalTimeMs;
+    verifiedAccuracy = trollCheck.accuracyPct;
+  } else {
+    const check = validateKeyLog({
+      keyLog: payload.keyLog,
+      expectedLength: rules.expectedLength,
+      startedAtMs: startRow.started_at,
+      serverNowMs: now,
+      falseStarted: Boolean(payload.falseStarted),
+      allowIncomplete: isCountBoard,
+      countdownSprint: isCountBoard,
+      maxWallClockLagMs: isCountBoard ? undefined : 60_000,
+      ...(isCountBoard && rules.limitMs ? { maxKeyTimestampMs: rules.limitMs + 1500 } : {}),
+      ...(rules.clickOnly ? { clickOnly: true } : {}),
+      ...(payload.inputMode ? { inputMode: payload.inputMode } : {}),
+      ...(typeof rules.mistakeStunMs === 'number' ? { mistakeStunMs: rules.mistakeStunMs } : {}),
+    });
+
+    if (!check.valid) {
+      return { ok: false, error: describeValidationRejection(check.reason) };
+    }
+    if (check.flaggedUnverified) {
+      return { ok: false, error: 'Run flagged for anti-cheat review and not posted.' };
+    }
+    if (rules.suddenDeath && check.mistakesInLog > 0) {
+      return { ok: false, error: 'Sudden Death run failed: zero mistakes required.' };
+    }
+
+    if (isCountBoard) {
+      verifiedScore = check.reachedIndex >= 1 ? check.reachedIndex : null;
+    } else if (check.timeMs !== null) {
+      verifiedScore = check.timeMs + check.mistakesInLog * rules.typoTaxMs;
+      if (rules.limitMs > 0 && verifiedScore > rules.limitMs + 1500) {
+        return { ok: false, error: 'Run exceeded the challenge time limit.' };
+      }
+    }
+    if (verifiedScore === null) {
+      return { ok: false, error: 'Incomplete score cannot be submitted.' };
+    }
+    verifiedAccuracy = check.accuracyPct;
   }
-  if (verifiedScore === null) {
-    return { ok: false, error: 'Incomplete score cannot be submitted.' };
-  }
-  const verifiedAccuracy = check.accuracyPct;
 
   // Atomic idempotency guard: claim race_receipts FIRST before mutating any score/PB
   const receiptRes = await db

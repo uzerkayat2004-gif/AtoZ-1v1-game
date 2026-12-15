@@ -98,9 +98,11 @@ describe('AtoZ v0.0.15 — 8-character voice pack, no-repeat, music toggle & tim
 
     // Every active challenge rule maps to an available explainer
     expect(resolveSoloExplainerCategory('beat-the-clock')).toBe('explain_solo_beat_the_clock');
+    expect(resolveSoloExplainerCategory('first-half-sprint')).toBe('explain_solo_first_half_sprint');
     expect(resolveDuelExplainerCategory('relay')).toBe('explain_duel_relay');
     expect(resolveDuelExplainerCategory('tug-of-war')).toBe('explain_duel_tug_of_war');
-    expect(resolveTwistExplainerCategory('sudden-death')).toBe('explain_twist_sudden_death');
+    expect(resolveDuelExplainerCategory('half-blitz')).toBe('explain_duel_half_blitz');
+    expect(resolveTwistExplainerCategory('first-half')).toBe('explain_twist_first_half');
   });
 
   it('never repeats any of the last 5 lines a player heard', async () => {

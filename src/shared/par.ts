@@ -2,22 +2,22 @@ import type { SequenceMode, TwistId } from './types';
 
 /**
  * Baseline realistic human par times (ms) tuned to each mode's input method.
- * Click/tap-only twists (Blackout, Mirror) are intentionally much slower than keyboard runs.
+ * Click/tap-only Mirror mode is intentionally much slower than keyboard runs.
  * No Boss target or bot target in any mode may go faster than its par.
  */
 export const PAR_MS = {
   classic: 11_000,
-  reverse: 14_000,
-  shuffled: 16_000,
-  skip: 8_000,
-  'vowel-free': 12_000,
-  'sudden-death': 12_000,
-  blackout: 28_000,
-  mirror: 30_000,
-  'double-vowels': 14_000,
-  'blind-5': 26_000,
-  'shuffled-sprint': 16_000,
-  'half-reverse': 15_000,
+  'first-half': 8_500,
+  reverse: 15_000,
+  shuffled: 17_000,
+  skip: 9_000,
+  'skip-two': 8_500,
+  'vowel-free': 13_000,
+  mirror: 32_000,
+  'double-vowels': 15_000,
+  'shuffled-sprint': 17_000,
+  'half-reverse': 16_000,
+  'alphabet-sandwich': 18_000,
 } as const;
 
 export function getModeParMs(params: {
@@ -30,7 +30,7 @@ export function getModeParMs(params: {
     return PAR_MS[params.twistId];
   }
   if (params.clickOnly) {
-    return PAR_MS.blackout;
+    return PAR_MS.mirror;
   }
   const base26 =
     params.sequenceMode === 'reverse'

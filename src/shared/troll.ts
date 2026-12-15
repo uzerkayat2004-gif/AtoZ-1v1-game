@@ -14,7 +14,7 @@ import type {
   TrollVoiceCategory,
 } from './types';
 
-export const TROLL_LIMIT_MS = 45_000;
+export const TROLL_LIMIT_MS = 50_000;
 export const TROLL_FAKE_GO_PENALTY_MS = 1_000;
 export const TROLL_FAKE_GO_HOLD_MS = 1_450;
 export const TROLL_FREEZE_MS = 1_000;
@@ -36,62 +36,59 @@ export const TROLL_DRUNK_TILT_MS = 2_800;
 
 export const GREMLIN_LINES = {
   intro: [
-    'Welcome to Gremlin Territory. Mouse/tap only — try not to rage quit!',
-    'Hope you brought fast thumbs. No physical keyboard saving you today!',
-    'Keyboard? Scrambled. Brain? Fried. Let the meme chaos begin!',
+    'Welcome to Gremlin Territory! Watch out for sneaky pranks and beat my time!',
+    'Hope you brought quick reflexes — The Gremlin cooked up fresh traps today!',
+    'A to Z sounds easy... until my pranks crash the party. Good luck!',
   ],
-  win: 'Wait WHAT?! You actually survived the brainrot chaos! Gremlin Slain.',
-  lose: 'Skill issue!! The Gremlin farmed clips off your misclicks today!',
+  win: 'Wait WHAT?! You actually survived the Gremlin chaos! Gremlin Slain.',
+  lose: 'Hehehe! Gotcha! The Gremlin keeps the crown — hit play again!',
 } as const;
 
 export const TROLL_CHAOS_VARIANTS: readonly TrollChaosVariantSpec[] = [
   {
-    id: 'abcd-soup',
-    badge: '🔠 ABCD SOUP',
-    name: 'ABCD Flipped Board',
-    tagline: 'QWERTY deleted! Keys rearranged A-B-C-D…Z + chaotic pranks.',
-    abcdLayout: true,
-    clickOnly: true,
-  },
-  {
-    id: 'brainrot-caps',
-    badge: '🗣️ BRAINROT KEYS',
-    name: 'Meme Word Keycaps',
-    tagline: 'Keys scream BRUH / NOPE / OHIO + crooked key angles!',
-    memeKeycaps: true,
-    upsideDownTilt: true,
-    clickOnly: true,
-  },
-  {
-    id: 'upside-down-floor',
-    badge: '🙃 CEILING FLOOR',
-    name: 'Row-Flipped Upside Down',
-    tagline: 'Bottom row on top, top row on bottom, plus sneaky ambushes.',
-    flipRowsVertical: true,
-    upsideDownTilt: true,
-    clickOnly: true,
-  },
-  {
-    id: 'musical-chairs',
-    badge: '🔀 SWITCH ON CLICK',
-    name: 'Musical Chairs',
-    tagline: 'Click ANY letter and the entire keyboard immediately switches spots!',
-    scrambleEveryTap: true,
-    clickOnly: true,
+    id: 'gremlin-classic',
+    badge: '👹 GREMLIN AMBUSH',
+    name: 'Classic Chaos Run',
+    tagline: 'Play with keyboard or tap! Race A–Z while dodging funny Gremlin pranks.',
+    clickOnly: false,
   },
   {
     id: 'moonwalk-reverse',
     badge: '⏪ MOONWALK Z→A',
     name: 'Backwards Meme Rush',
-    tagline: 'Click Z down to A while dodging flips, traps, and decoys.',
+    tagline: 'Play with keyboard or tap! Sprint Z down to A while dodging playful traps.',
     reverseSequence: true,
+    clickOnly: false,
+  },
+  {
+    id: 'brainrot-caps',
+    badge: '🗣️ MEME KEYCAPS',
+    name: 'Meme Word Keycaps',
+    tagline: 'Other keys yell BRUH / NOPE / GG while your next letters stay crystal clear!',
+    memeKeycaps: true,
+    clickOnly: false,
+  },
+  {
+    id: 'gremlin-remix',
+    badge: '🎲 GREMLIN REMIX',
+    name: 'Spicy Prank Mix',
+    tagline: 'Keyboard or tap A–Z with surprise decoys, swaps, and Fake Finish!',
+    clickOnly: false,
+  },
+  {
+    id: 'abcd-soup',
+    badge: '🔠 ABCD BOARD',
+    name: 'ABCD Alphabet Board',
+    tagline: 'On-screen keys only! QWERTY rearranged to A-B-C-D…Z + playful pranks.',
+    abcdLayout: true,
     clickOnly: true,
   },
   {
-    id: 'gremlin-classic',
-    badge: '👹 GREMLIN AMBUSH',
-    name: 'Classic Chaos Run',
-    tagline: 'Mouse/tap A–Z with wild random meme pranks ambushing mid-run.',
+    id: 'row-flip-board',
+    badge: '🔀 FLIPPED ROWS',
+    name: 'Row Flip Board',
+    tagline: 'On-screen keys only! Bottom row moved to the top (big clear letters!).',
+    flipRowsVertical: true,
     clickOnly: true,
   },
 ] as const;
@@ -166,36 +163,15 @@ export const PRANK_CATALOG: readonly PrankTemplate[] = [
     kind: 'shuffle',
     label: 'Chaos Shuffle',
     voiceCategory: 'gremlin_shuffle',
-    defaultTaunt: 'Earthquake! Good luck finding your keys now!',
+    defaultTaunt: 'Earthquake! Keys shuffled briefly — stay sharp!',
     overheadMs: 950,
-  },
-  {
-    kind: 'upside-down',
-    label: 'Upside Down',
-    voiceCategory: 'gremlin_upside_down',
-    defaultTaunt: 'World flipped! Read upside down, nerd!',
-    overheadMs: 900,
-  },
-  {
-    kind: 'ghost-key',
-    label: 'Ghost Key',
-    voiceCategory: 'gremlin_ghost_key',
-    defaultTaunt: 'Boo! Your next key turned invisible—trust muscle memory!',
-    overheadMs: 650,
   },
   {
     kind: 'mirror',
     label: 'Mirror Board',
     voiceCategory: 'gremlin_mirror',
-    defaultTaunt: 'Mirror dimension! Left is right now, genius!',
+    defaultTaunt: 'Mirror dimension! Left is right for a moment!',
     overheadMs: 900,
-  },
-  {
-    kind: 'blackout-blink',
-    label: 'Blackout Blink',
-    voiceCategory: 'gremlin_blackout_blink',
-    defaultTaunt: 'Lights out for 0.6 seconds! Keep typing in the dark!',
-    overheadMs: 650,
   },
   {
     kind: 'key-swap',
@@ -210,13 +186,6 @@ export const PRANK_CATALOG: readonly PrankTemplate[] = [
     voiceCategory: 'gremlin_double_tap',
     defaultTaunt: 'Double tap! Hit that letter TWICE or it does not count!',
     overheadMs: 550,
-  },
-  {
-    kind: 'invisible-letter',
-    label: 'Invisible Letter',
-    voiceCategory: 'gremlin_invisible',
-    defaultTaunt: 'Target letter vanished! Hope you know your ABCs!',
-    overheadMs: 650,
   },
   {
     kind: 'decoy',
@@ -240,13 +209,6 @@ export const PRANK_CATALOG: readonly PrankTemplate[] = [
     overheadMs: 550,
   },
   {
-    kind: 'tiny-text',
-    label: 'Micro Letters',
-    voiceCategory: 'gremlin_tiny_text',
-    defaultTaunt: 'Squint harder! Hope you brought reading glasses!',
-    overheadMs: 600,
-  },
-  {
     kind: 'color-lie',
     label: 'Color Lie',
     voiceCategory: 'gremlin_color_lie',
@@ -254,32 +216,18 @@ export const PRANK_CATALOG: readonly PrankTemplate[] = [
     overheadMs: 500,
   },
   {
-    kind: 'slow-motion',
-    label: 'Sludge Keys',
-    voiceCategory: 'gremlin_slow_motion',
-    defaultTaunt: 'Dial-up brain! Every key moves in slow motion now!',
-    overheadMs: 600,
-  },
-  {
-    kind: 'tap-scramble',
-    label: 'Switch on Click!',
-    voiceCategory: 'gremlin_shuffle',
-    defaultTaunt: 'Musical chairs! Click one key and EVERY letter jumps seats!',
-    overheadMs: 1_150,
-  },
-  {
     kind: 'abcd-flip',
     label: 'ABCD Alphabet Soup',
     voiceCategory: 'gremlin_mirror',
-    defaultTaunt: 'QWERTY revoked! Enjoy hunting A-B-C-D like an iPad kid!',
+    defaultTaunt: 'QWERTY paused! Enjoy A-B-C-D order for a second!',
     overheadMs: 950,
   },
   {
     kind: 'meme-wording',
-    label: 'Brainrot Keycaps',
+    label: 'Meme Keycaps',
     voiceCategory: 'gremlin_decoy',
-    defaultTaunt: 'Keycaps caught brainrot! Ignore BRUH & NOPE and lock in!',
-    overheadMs: 900,
+    defaultTaunt: 'Keycaps caught meme fever! Ignore BRUH & NOPE and lock in!',
+    overheadMs: 750,
   },
   {
     kind: 'row-flip',
@@ -287,13 +235,6 @@ export const PRANK_CATALOG: readonly PrankTemplate[] = [
     voiceCategory: 'gremlin_upside_down',
     defaultTaunt: 'Bottom row moved upstairs! Upside-down floor activated!',
     overheadMs: 950,
-  },
-  {
-    kind: 'drunk-tilt',
-    label: 'Ohio Spin',
-    voiceCategory: 'gremlin_shake',
-    defaultTaunt: 'Keyboard caught the Ohio spin! Steady that cursor, champ!',
-    overheadMs: 800,
   },
   {
     kind: 'meme-roast',
@@ -432,20 +373,20 @@ export function buildTrollMistakeRoast(mistakeCount: number, seed = ''): string 
 
 export type TrollWeekdayDifficulty = {
   dayOfWeek: number; // 0=Sun..6=Sat
-  tier: number; // 1 (Mon Easy) -> 7 (Sun Brutal)
+  tier: number; // 1 (Mon Easy) -> 7 (Sun Wild)
   label: string;
-  prankCount: 4 | 5;
+  prankCount: 3 | 4;
   parBufferMs: number;
 };
 
 const WEEKDAY_CURVE: Record<number, Omit<TrollWeekdayDifficulty, 'dayOfWeek'>> = {
-  1: { tier: 1, label: 'Easy · Mon', prankCount: 4, parBufferMs: 2_600 },
-  2: { tier: 2, label: 'Warm · Tue', prankCount: 4, parBufferMs: 2_200 },
-  3: { tier: 3, label: 'Tricky · Wed', prankCount: 4, parBufferMs: 1_800 },
-  4: { tier: 4, label: 'Spicy · Thu', prankCount: 4, parBufferMs: 1_400 },
-  5: { tier: 5, label: 'Chaotic · Fri', prankCount: 5, parBufferMs: 1_000 },
-  6: { tier: 6, label: 'Unhinged · Sat', prankCount: 5, parBufferMs: 600 },
-  0: { tier: 7, label: 'Brutal · Sun', prankCount: 5, parBufferMs: 200 },
+  1: { tier: 1, label: 'Chill · Mon', prankCount: 3, parBufferMs: 3_400 },
+  2: { tier: 2, label: 'Playful · Tue', prankCount: 3, parBufferMs: 3_000 },
+  3: { tier: 3, label: 'Sneaky · Wed', prankCount: 3, parBufferMs: 2_600 },
+  4: { tier: 4, label: 'Tricky · Thu', prankCount: 3, parBufferMs: 2_200 },
+  5: { tier: 5, label: 'Spicy · Fri', prankCount: 4, parBufferMs: 1_800 },
+  6: { tier: 6, label: 'Chaotic · Sat', prankCount: 4, parBufferMs: 1_400 },
+  0: { tier: 7, label: 'Wild · Sun', prankCount: 4, parBufferMs: 1_000 },
 };
 
 export function getTrollWeekdayDifficulty(dayKey: string): TrollWeekdayDifficulty {

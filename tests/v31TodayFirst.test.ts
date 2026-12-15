@@ -57,18 +57,25 @@ describe('v0.0.31 Part 3 — changesTyping & 1-round (Bo1) 1v1 daily rules', () 
     }
     expect(getRuleById('duel:relay')?.changesTyping).toBe(true);
     expect(getRuleById('solo:reverse')?.changesTyping).toBe(true);
-    expect(getRuleById('duel:mirror-duel')?.changesTyping).toBe(true);
+    expect(getRuleById('duel:every-other')?.changesTyping).toBe(true);
     expect(getRuleById('solo:every-other')?.changesTyping).toBe(true);
     expect(getRuleById('solo:typo-tax')?.changesTyping).toBe(false);
     expect(getRuleById('solo:classic-sprint')?.changesTyping).toBe(false);
     expect(getRuleById('solo:beat-the-clock')?.changesTyping).toBe(false);
-    expect(getRuleById('duel:sudden-death')?.changesTyping).toBe(false);
+    expect(getRuleById('duel:tug-of-war')?.changesTyping).toBe(false);
     expect(getRuleById('duel:handicap')?.changesTyping).toBe(false);
     expect(getRuleById('duel:ranked')?.changesTyping).toBe(false);
   });
 
   it('relay day = 1 round (Bo1)', () => {
-    const relayDay = getDailyMetadata('2026-12-03'); // solo:typo-tax + duel:relay
+    const relayDay = getDailyMetadataFromLockedSchedule('2026-12-03', {
+      dayKey: '2026-12-03',
+      soloRuleId: 'solo:typo-tax',
+      duelRuleId: 'duel:relay',
+      twistRuleId: 'twist:first-half',
+      trollRuleId: 'troll:gremlin',
+      lockedAtMs: Date.now(),
+    });
     expect(relayDay.solo.ruleId).toBe('solo:typo-tax');
     expect(relayDay.duel.ruleId).toBe('duel:relay');
     expect(relayDay.duel.seriesFormat).toBe(1);
@@ -84,7 +91,7 @@ describe('v0.0.31 Part 3 — changesTyping & 1-round (Bo1) 1v1 daily rules', () 
       dayKey: '2026-12-06',
       soloRuleId: 'solo:classic-sprint',
       duelRuleId: 'duel:handicap',
-      twistRuleId: 'twist:sudden-death',
+      twistRuleId: 'twist:first-half',
       trollRuleId: 'troll:gremlin',
       lockedAtMs: Date.now(),
     });
@@ -97,8 +104,8 @@ describe('v0.0.31 Part 3 — changesTyping & 1-round (Bo1) 1v1 daily rules', () 
     const typoTaxOnly = getDailyMetadataFromLockedSchedule('2026-12-11', {
       dayKey: '2026-12-11',
       soloRuleId: 'solo:typo-tax',
-      duelRuleId: 'duel:sudden-death',
-      twistRuleId: 'twist:sudden-death',
+      duelRuleId: 'duel:tug-of-war',
+      twistRuleId: 'twist:first-half',
       trollRuleId: 'troll:gremlin',
       lockedAtMs: Date.now(),
     });
@@ -360,8 +367,15 @@ describe('v0.0.31 Part 6 — Countdown "GO!" audio cutoff fix & sprite padding',
 });
 
 describe('v0.0.31 Parts 4 & 5 — Richer feed card helpers & round/match result clips', () => {
-  it('builds Today Challenge presentation for Relay + Typo Tax day (2026-12-03)', () => {
-    const daily = getDailyMetadata('2026-12-03');
+  it('builds Today Challenge presentation for Relay + Typo Tax day', () => {
+    const daily = getDailyMetadataFromLockedSchedule('2026-12-03', {
+      dayKey: '2026-12-03',
+      soloRuleId: 'solo:typo-tax',
+      duelRuleId: 'duel:relay',
+      twistRuleId: 'twist:first-half',
+      trollRuleId: 'troll:gremlin',
+      lockedAtMs: Date.now(),
+    });
     const hero = buildSplashChallengePresentation(daily);
     expect(hero.title).toBe('Typo Tax + Relay 52');
     expect(hero.ruleLine).toBe('Type A to Z, then Z back to A. Every typo adds +0.5s.');

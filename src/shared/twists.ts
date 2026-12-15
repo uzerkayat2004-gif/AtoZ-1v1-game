@@ -56,11 +56,17 @@ export function getTwistForDay(dayKey: string): TwistSpec {
 }
 
 export function getTwistSequence(twistId: TwistId, dayKey?: string): string[] {
+  if (twistId === 'first-half') {
+    return ALPHABET.slice(0, 13);
+  }
   if (twistId === 'reverse') {
     return [...ALPHABET].reverse();
   }
   if (twistId === 'skip') {
     return ALPHABET.filter((_, idx) => idx % 2 === 0);
+  }
+  if (twistId === 'skip-two') {
+    return ALPHABET.filter((_, idx) => idx % 3 === 0);
   }
   if (twistId === 'vowel-free') {
     return ALPHABET.filter((ch) => !VOWEL_SET.has(ch));
@@ -83,6 +89,14 @@ export function getTwistSequence(twistId: TwistId, dayKey?: string): string[] {
     const firstHalf = ALPHABET.slice(0, 13); // A..M
     const secondHalf = ALPHABET.slice(13).reverse(); // Z..N
     return [...firstHalf, ...secondHalf];
+  }
+  if (twistId === 'alphabet-sandwich') {
+    const out: string[] = [];
+    for (let i = 0; i < 13; i++) {
+      out.push(ALPHABET[i]!);
+      out.push(ALPHABET[25 - i]!);
+    }
+    return out;
   }
   return [...ALPHABET];
 }

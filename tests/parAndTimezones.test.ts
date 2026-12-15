@@ -19,31 +19,33 @@ import type { SequenceMode } from '../src/shared/types';
 describe('Fair mode pars across bots and bosses', () => {
   it('defines exact par targets for all modes and twists', () => {
     expect(PAR_MS.classic).toBe(11_000);
-    expect(PAR_MS.reverse).toBe(14_000);
-    expect(PAR_MS.skip).toBe(8_000);
-    expect(PAR_MS['vowel-free']).toBe(12_000);
-    expect(PAR_MS['sudden-death']).toBe(12_000);
-    expect(PAR_MS.blackout).toBe(28_000);
-    expect(PAR_MS.mirror).toBe(30_000);
+    expect(PAR_MS['first-half']).toBe(8_500);
+    expect(PAR_MS.reverse).toBe(15_000);
+    expect(PAR_MS.skip).toBe(9_000);
+    expect(PAR_MS['skip-two']).toBe(8_500);
+    expect(PAR_MS['vowel-free']).toBe(13_000);
+    expect(PAR_MS['alphabet-sandwich']).toBe(18_000);
+    expect(PAR_MS.mirror).toBe(32_000);
 
-    expect(getTwistSpecById('reverse').defaultBossMs).toBe(14_000);
-    expect(getTwistSpecById('skip').defaultBossMs).toBe(8_000);
-    expect(getTwistSpecById('vowel-free').defaultBossMs).toBe(12_000);
-    expect(getTwistSpecById('sudden-death').defaultBossMs).toBe(12_000);
-    expect(getTwistSpecById('blackout').defaultBossMs).toBe(28_000);
-    expect(getTwistSpecById('mirror').defaultBossMs).toBe(30_000);
+    expect(getTwistSpecById('first-half').defaultBossMs).toBe(8_500);
+    expect(getTwistSpecById('reverse').defaultBossMs).toBe(15_000);
+    expect(getTwistSpecById('skip').defaultBossMs).toBe(9_000);
+    expect(getTwistSpecById('skip-two').defaultBossMs).toBe(8_500);
+    expect(getTwistSpecById('vowel-free').defaultBossMs).toBe(13_000);
+    expect(getTwistSpecById('alphabet-sandwich').defaultBossMs).toBe(18_000);
+    expect(getTwistSpecById('mirror').defaultBossMs).toBe(32_000);
   });
 
   it('holds Twist boss at par until 5+ humans play, then uses 60th-percentile time clamped >= par', () => {
-    const blackout = getTwistSpecById('blackout');
-    // Fewer than 5 humans -> always stays at par (28s)
-    expect(computeTwistBossTargetMs(blackout, [])).toBe(28_000);
-    expect(computeTwistBossTargetMs(blackout, [25_750, 26_100, 29_000, 31_000])).toBe(28_000);
+    const mirror = getTwistSpecById('mirror');
+    // Fewer than 5 humans -> always stays at par (32s)
+    expect(computeTwistBossTargetMs(mirror, [])).toBe(32_000);
+    expect(computeTwistBossTargetMs(mirror, [29_750, 30_100, 33_000, 35_000])).toBe(32_000);
 
     // 5+ humans slower than par -> adopts 60th-percentile pace (~34s)
     expect(
-      computeTwistBossTargetMs(blackout, [25_750, 31_000, 34_000, 36_500, 41_000])
-    ).toBe(31_000);
+      computeTwistBossTargetMs(mirror, [30_000, 34_000, 36_000, 38_500, 41_000])
+    ).toBe(34_000);
 
     // Even if 5+ fast humans beat par, boss target is never faster than par
     for (const twist of TWIST_CATALOG) {

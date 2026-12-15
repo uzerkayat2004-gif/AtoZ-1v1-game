@@ -570,7 +570,7 @@ function ArenaRoundRunner({
   const isPressureMode =
     session.kind === 'live-match' &&
     Boolean(liveMatch?.pressureShrink ?? liveMatch?.duelKind === 'pressure');
-  const isBo7Mixed = session.kind === 'live-match' && liveMatch?.duelKind === 'bo7-mixed';
+  const isBo7Mixed = session.kind === 'live-match' && Boolean(liveMatch?.mixedBo7);
   const isHandicapMode =
     session.kind === 'live-match' &&
     Boolean(liveMatch?.handicapEnabled || liveMatch?.duelKind === 'handicap');
@@ -2920,7 +2920,7 @@ function ArenaRoundRunner({
       if (outcome.type === 'miss') {
         const isSuddenDeathMode =
           (session.kind === 'solo' && Boolean(session.race.suddenDeath)) ||
-          (session.kind === 'live-match' && liveMatch?.duelKind === 'sudden-death') ||
+          (session.kind === 'live-match' && Boolean(liveMatch?.suddenDeath)) ||
           (session.kind === 'twist' && session.twistSession.twist.suddenDeath) ||
           (session.kind === 'custom-challenge' && session.customSession.suddenDeath);
         if (isSuddenDeathMode) {
@@ -3310,11 +3310,7 @@ function ArenaRoundRunner({
     (session.kind === 'solo' &&
       Boolean(session.race.clickOnly || session.race.mirrored)) ||
     (session.kind === 'live-match' &&
-      Boolean(
-        liveMatch?.clickOnly ||
-          liveMatch?.mirrored ||
-          liveMatch?.duelKind === 'mirror-duel'
-      )) ||
+      Boolean(liveMatch?.clickOnly || liveMatch?.mirrored)) ||
     (session.kind === 'twist' &&
       (isTwistDesktopKeyboardDisabled(session.twistSession.twist) ||
         session.twistSession.twist.mirrored)) ||
@@ -3429,12 +3425,23 @@ function ArenaRoundRunner({
         const shuffleOn = keyTs < trollShuffleUntilPerfRef.current;
         const swapPair = trollKeySwapPairRef.current;
         const mirrorOn = keyTs < trollMirrorUntilPerfRef.current;
-        if (shuffleOn || swapPair || mirrorOn) {
-          const displayedRows = resolveEffectiveQwertyRows({
-            shuffledRows: shuffleOn ? trollShuffledRows : null,
+        const abcdOn = keyTs < trollAbcdUntilPerfRef.current || Boolean(trollVariant?.abcdLayout);
+        const rowFlipOn =
+          keyTs < trollRowFlipUntilPerfRef.current || Boolean(trollVariant?.flipRowsVertical);
+        if (shuffleOn || swapPair || mirrorOn || abcdOn || rowFlipOn) {
+          const baseShuffled = shuffleOn
+            ? trollShuffledRows
+            : abcdOn
+              ? getAbcdQwertyRows()
+              : null;
+          let displayedRows = resolveEffectiveQwertyRows({
+            shuffledRows: baseShuffled,
             keySwapPair: swapPair,
             mirrored: mirrorOn,
           });
+          if (rowFlipOn) {
+            displayedRows = flipRowsTopBottom(displayedRows);
+          }
           effectiveLetter = remapPhysicalKeyForDisplayedRows(letter, displayedRows);
         }
       }
@@ -3485,6 +3492,8 @@ function ArenaRoundRunner({
     triggerBreakOrReady,
     triggerStartGo,
     trollShuffledRows,
+    trollVariant?.abcdLayout,
+    trollVariant?.flipRowsVertical,
     viewerUserId,
   ]);
 
@@ -3655,8 +3664,7 @@ function ArenaRoundRunner({
   const twistMirrored =
     (session.kind === 'solo' && Boolean(session.race.mirrored)) ||
     (session.kind === 'twist' && session.twistSession.twist.mirrored) ||
-    (session.kind === 'live-match' &&
-      Boolean(liveMatch?.mirrored || liveMatch?.duelKind === 'mirror-duel')) ||
+    (session.kind === 'live-match' && Boolean(liveMatch?.mirrored)) ||
     (session.kind === 'custom-challenge' && session.customSession.mirrored) ||
     trollMirror;
   const blindAfterIndex =
@@ -3848,10 +3856,9 @@ function ArenaRoundRunner({
         oppReady: oppPlayer ? Boolean(liveMatch.readyBy?.[oppPlayer.userId]) : false,
         oppIsInstantBot: Boolean(oppPlayer?.isBot),
         pending: readyActionPending,
-        nextRoundLabel:
-          liveMatch.duelKind === 'bo7-mixed'
-            ? (liveMatch.nextRoundRuleLabel ?? liveMatch.sequenceMode)
-            : undefined,
+        nextRoundLabel: liveMatch.mixedBo7
+          ? (liveMatch.nextRoundRuleLabel ?? liveMatch.sequenceMode)
+          : undefined,
       };
     } else if (
       session.kind === 'cup-match' &&

@@ -11,7 +11,7 @@ Race `A → Z` across daily rules, live head-to-head Best-of-N duels, Boss Twist
 - **Backend (`server/`):** Dedicated **Cloudflare Worker** (`atoz-1v1`) with:
   - **SQLite Durable Objects** (`MatchmakerDO`, `RoomDO`, `MatchDO`, `CupDO`) for real-time 1v1 WebSocket duels, matchmaking, Friend rooms, and 24-hour Daily Cups.
   - **Cloudflare D1** (`atoz-web-db`) for device-bound sessions, server-anchored race receipts, global Daily leaderboards, World/Continent/Country Elo rankings, Records, Cross-Device Sync Codes, and shareable Custom Challenges.
-- **Audio & Voices:** 7-actor male & female voice cast (`270` lines), `14` SFX, `3` result stings, and `2` featured music loops powered by **ElevenLabs** (commercial license) + 4 additional CC0 1.0 background tracks.
+- **Audio & Voices:** 7-actor male & female voice cast (`270` lines + 10 rotating countdown voices), `14` SFX, `3` result stings, and `2` featured music loops powered by **ElevenLabs** (commercial license) + 4 additional CC0 1.0 background tracks.
 
 ---
 

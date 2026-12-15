@@ -138,9 +138,18 @@ export function getCustomChallengeRule(ruleId: CustomChallengeRuleId): CustomCha
 }
 
 export function getCustomChallengeSequence(ruleId: CustomChallengeRuleId): string[] {
+  if (ruleId === 'first-half') return ALPHABET.slice(0, 13);
   if (ruleId === 'reverse') return [...ALPHABET].reverse();
   if (ruleId === 'skip') return ALPHABET.filter((_, idx) => idx % 2 === 0);
   if (ruleId === 'vowel-free') return ALPHABET.filter((ch) => !'AEIOU'.includes(ch));
+  if (ruleId === 'double-vowels') {
+    const out: string[] = [];
+    for (const ch of ALPHABET) {
+      out.push(ch);
+      if ('AEIOU'.includes(ch)) out.push(ch);
+    }
+    return out;
+  }
   return [...ALPHABET];
 }
 

@@ -48,14 +48,14 @@ describe('v0.0.32+ Typo Tax stun validation, Bo7 Mixed, & live board refresh', (
     expect(describeValidationRejection('too-fast')).toContain('1.5s');
   });
 
-  it('keeps duel:bo7-mixed as changesTyping=false so it stays Best of 7', () => {
-    const bo7Rule = getRuleById('duel:bo7-mixed');
-    expect(bo7Rule).toBeDefined();
-    expect(bo7Rule!.changesTyping).toBe(false);
-    expect(bo7Rule!.seriesFormat).toBe(7);
+  it('keeps duel:half-blitz as changesTyping=false so it stays Best of 3', () => {
+    const halfBlitzRule = getRuleById('duel:half-blitz');
+    expect(halfBlitzRule).toBeDefined();
+    expect(halfBlitzRule!.changesTyping).toBe(false);
+    expect(halfBlitzRule!.seriesFormat).toBe(3);
 
-    const duelSpec = getDuelChallengeByRuleId('duel:bo7-mixed');
-    expect(duelSpec.seriesFormat).toBe(7);
+    const duelSpec = getDuelChallengeByRuleId('duel:half-blitz');
+    expect(duelSpec.seriesFormat).toBe(3);
   });
 
   it('verifies in-game client refreshes live on submit, visibilitychange, focus, and 30s timer', () => {

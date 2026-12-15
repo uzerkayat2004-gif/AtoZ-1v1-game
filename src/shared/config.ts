@@ -19,87 +19,84 @@ export const GAME_CONFIG = {
 } as const;
 
 export const SOLO_DAILY_CONFIG = {
-  beatTheClock: {
-    name: 'Beat the Clock',
-    description: 'Type Classic A to Z under today’s target clock.',
-    targetsMs: [12000, 10000, 9000] as const,
-    runs: 1,
-  },
   classicSprint: {
     name: 'Classic Sprint',
     description: 'Pure A to Z speedrun. No gimmicks, just raw speed.',
-    limitMs: 20000,
+    limitMs: 25000,
+    runs: 1,
+  },
+  beatTheClock: {
+    name: 'Beat the Clock',
+    description: 'Type Classic A to Z under today’s target clock.',
+    targetsMs: [16000, 14000, 12000] as const,
+    runs: 1,
+  },
+  firstHalfSprint: {
+    name: 'First Half Blitz',
+    description: 'Sprint A to M only — 13 fast letters of pure opening speed.',
+    limitMs: 16000,
+    runs: 1,
+  },
+  secondHalfSprint: {
+    name: 'Finish Line Sprint',
+    description: 'Start at N and dash straight to Z — 13 letters to the finish line.',
+    limitMs: 16000,
     runs: 1,
   },
   reverse: {
     name: 'Reverse',
     description: 'Type Z to A backward under the limit.',
-    limitMs: 20000,
+    limitMs: 25000,
     runs: 1,
   },
   everyOther: {
     name: 'Every Other',
     description: 'Skip every second letter (A C E G ... Y) in a 13-letter sprint.',
-    limitMs: 15000,
+    limitMs: 18000,
+    runs: 1,
+  },
+  consonantCruise: {
+    name: 'No Vowels',
+    description: 'Skip A, E, I, O, and U — race through all 21 consonants.',
+    limitMs: 25000,
     runs: 1,
   },
   doubleVowels: {
     name: 'Double Vowels',
     description: 'Type A to Z, hitting every vowel (A E I O U) twice.',
-    limitMs: 24000,
-    runs: 1,
-  },
-  noMistakes: {
-    name: 'No Mistakes',
-    description: 'Classic A to Z — one wrong key ends your run instantly.',
-    limitMs: 22000,
-    runs: 1,
-  },
-  blindAfter5: {
-    name: 'Blind After 5',
-    description: 'Key labels disappear after E — finish F to Z from memory.',
-    limitMs: 30000,
+    limitMs: 28000,
     runs: 1,
   },
   randomLetters: {
     name: 'Random Letters',
     description: 'Type today’s seeded 26-letter shuffle under the limit.',
-    limitMs: 25000,
+    limitMs: 28000,
     runs: 1,
   },
   speedLadder: {
     name: 'Speed Ladder',
     description: 'Sprint A to M, then immediately run full A to Z (39 letters).',
-    limitMs: 26000,
+    limitMs: 32000,
     runs: 1,
   },
-  tripleRun: {
-    name: 'Triple Run',
-    description: 'Type A to Z three times straight (78 letters) with zero pauses.',
-    limitMs: 30000,
-    runs: 3,
+  doubleRun: {
+    name: 'Double Sprint',
+    description: 'Type A to Z twice in a row (52 letters) for pure rhythm and flow.',
+    limitMs: 40000,
+    runs: 2,
+  },
+  halfReverse: {
+    name: 'Boomerang Half',
+    description: 'Type A to M forward, then flip around and race Z down to N.',
+    limitMs: 28000,
+    runs: 1,
   },
 } as const;
 
 export const DUEL_DAILY_CONFIG = {
-  randomLetters: {
-    name: 'Random Letters',
-    description: 'One-round showdown with the same shared seeded letter shuffle.',
-    seriesFormat: 1 as const,
-    roundLimitMs: 30000,
-    runs: 1,
-  },
-  mirrorDuel: {
-    name: 'Mirror Duel',
-    description:
-      "One-round showdown with a flipped left-to-right keyboard. Mouse only. Your real keyboard won't work in this one.",
-    seriesFormat: 1 as const,
-    roundLimitMs: 45000,
-    runs: 1,
-  },
-  suddenDeath: {
-    name: 'Sudden Death',
-    description: 'Best of 3 Classic A to Z — one mistake costs the round.',
+  tugOfWar: {
+    name: 'Tug of War',
+    description: 'Best of 3 — every correct letter pushes the tug bar toward victory.',
     seriesFormat: 3 as const,
     roundLimitMs: 30000,
     runs: 1,
@@ -111,18 +108,46 @@ export const DUEL_DAILY_CONFIG = {
     roundLimitMs: 30000,
     runs: 1,
   },
-  relay: {
-    name: 'Relay 52',
-    description: 'One-round 52-letter marathon: A to Z forward, then Z to A right back.',
-    seriesFormat: 1 as const,
-    roundLimitMs: 55000,
-    runs: 2,
-  },
   firstTo3: {
     name: 'First to 3',
     description: 'Best of 5 Classic A to Z showdown. First to 3 wins takes it.',
     seriesFormat: 5 as const,
     roundLimitMs: 30000,
+    runs: 1,
+  },
+  halfBlitz: {
+    name: 'Half Blitz A–M',
+    description: 'Best of 3 turbo sprint — first half A to M only (13 letters per round).',
+    seriesFormat: 3 as const,
+    roundLimitMs: 20000,
+    runs: 1,
+  },
+  randomLetters: {
+    name: 'Random Letters',
+    description: 'One-round showdown with the same shared seeded letter shuffle.',
+    seriesFormat: 1 as const,
+    roundLimitMs: 32000,
+    runs: 1,
+  },
+  relay: {
+    name: 'Relay 52',
+    description: 'One-round 52-letter relay: A to Z forward, then straight back Z to A.',
+    seriesFormat: 1 as const,
+    roundLimitMs: 60000,
+    runs: 2,
+  },
+  everyOther: {
+    name: 'Every Other 1v1',
+    description: 'One-round showdown: skip every second letter (A C E G to Y).',
+    seriesFormat: 1 as const,
+    roundLimitMs: 22000,
+    runs: 1,
+  },
+  doubleVowels: {
+    name: 'Double Vowels 1v1',
+    description: 'One-round showdown: type A to Z and hit every vowel (A E I O U) twice.',
+    seriesFormat: 1 as const,
+    roundLimitMs: 35000,
     runs: 1,
   },
   doubleAtoZ: {

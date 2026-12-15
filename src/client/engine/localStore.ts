@@ -801,12 +801,12 @@ function awardDailyGrandSlam(state: LocalPersistedState, dayKey: string): void {
 
 const CUSTOM_PB_ALIAS_KEYS: Record<string, readonly string[]> = {
   'custom:classic': ['custom:classic', 'solo:classic-sprint', 'solo:beat-the-clock'],
+  'custom:first-half': ['custom:first-half', 'solo:first-half-sprint', 'twist:first-half'],
   'custom:reverse': ['custom:reverse', 'solo:reverse', 'twist:reverse'],
   'custom:skip': ['custom:skip', 'solo:every-other', 'twist:skip'],
-  'custom:vowel-free': ['custom:vowel-free', 'twist:vowel-free'],
-  'custom:blackout': ['custom:blackout', 'twist:blackout'],
+  'custom:vowel-free': ['custom:vowel-free', 'solo:consonant-cruise', 'twist:vowel-free'],
+  'custom:double-vowels': ['custom:double-vowels', 'solo:double-vowels', 'twist:double-vowels'],
   'custom:mirror': ['custom:mirror', 'twist:mirror'],
-  'custom:sudden-death': ['custom:sudden-death', 'solo:no-mistakes', 'twist:sudden-death'],
 };
 
 function resolveBestPbGhostForRule(
@@ -2290,9 +2290,7 @@ export const localStore = {
     const val = evaluateRunKeyLog({
       expectedLength: match.sequence.length,
       keyLog: body.keyLog,
-      clickOnly: Boolean(
-        match.clickOnly || match.mirrored || match.duelKind === 'mirror-duel'
-      ),
+      clickOnly: Boolean(match.clickOnly || match.mirrored),
       inputMode: body.inputMode,
       suddenDeath: Boolean(match.suddenDeath),
       falseStarted: body.falseStarted,

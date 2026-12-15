@@ -202,13 +202,16 @@ describe('Regression & Verification Suite: Bug 1, Bug 2 & Bug 3', () => {
   });
 
   it('Bug 2: every mirrored mode/rule enforces clickOnly, rejects keyboard input on client & server, and applies identical anti-cheat to clicks', async () => {
-    const mirrorDuelRule = getRuleById('duel:mirror-duel');
-    expect(mirrorDuelRule?.mirrored).toBe(true);
-    expect(mirrorDuelRule?.clickOnly).toBe(true);
+    const mirrorTwistRule = getRuleById('twist:mirror');
+    expect(mirrorTwistRule?.mirrored).toBe(true);
+    expect(mirrorTwistRule?.clickOnly).toBe(true);
 
-    const duelSpec = getDuelChallengeByRuleId('duel:mirror-duel');
-    expect(duelSpec.mirrored).toBe(true);
-    expect(duelSpec.clickOnly).toBe(true);
+    const mirrorCustomRule = getRuleById('custom:mirror');
+    expect(mirrorCustomRule?.mirrored).toBe(true);
+    expect(mirrorCustomRule?.clickOnly).toBe(true);
+
+    // Verify Daily 1v1 has zero forced clickOnly/mirrored rules
+    expect(getDuelChallengeByRuleId('duel:tug-of-war').clickOnly).toBeUndefined();
 
     for (const twist of TWIST_CATALOG.filter((t) => t.mirrored)) {
       expect(twist.clickOnly).toBe(true);

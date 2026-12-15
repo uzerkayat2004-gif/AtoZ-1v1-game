@@ -118,23 +118,23 @@ describe('AtoZ v0.0.16 — Troll Mode (18 pranks, weekday curve, no repeat of ye
     expect(new Set(PRANK_CATALOG.map((p) => p.kind)).size).toBe(PRANK_CATALOG.length);
   });
 
-  it('seeds 4 pranks Mon–Thu and 5 pranks Fri–Sun with tighter weekday par buffer', () => {
+  it('seeds 3 pranks Mon–Thu and 4 pranks Fri–Sun with tighter weekday par buffer', () => {
     // 2026-11-30 is Monday, 2026-12-06 is Sunday
     const mon = '2026-11-30';
     const thu = '2026-12-03';
     const fri = '2026-12-04';
     const sun = '2026-12-06';
 
-    expect(getTrollWeekdayDifficulty(mon).prankCount).toBe(4);
-    expect(getTrollWeekdayDifficulty(thu).prankCount).toBe(4);
-    expect(getTrollWeekdayDifficulty(fri).prankCount).toBe(5);
-    expect(getTrollWeekdayDifficulty(sun).prankCount).toBe(5);
+    expect(getTrollWeekdayDifficulty(mon).prankCount).toBe(3);
+    expect(getTrollWeekdayDifficulty(thu).prankCount).toBe(3);
+    expect(getTrollWeekdayDifficulty(fri).prankCount).toBe(4);
+    expect(getTrollWeekdayDifficulty(sun).prankCount).toBe(4);
     expect(getTrollWeekdayDifficulty(mon).parBufferMs).toBeGreaterThan(
       getTrollWeekdayDifficulty(sun).parBufferMs
     );
 
-    expect(getDailyTrollPranks(mon)).toHaveLength(4);
-    expect(getDailyTrollPranks(sun)).toHaveLength(5);
+    expect(getDailyTrollPranks(mon)).toHaveLength(3);
+    expect(getDailyTrollPranks(sun)).toHaveLength(4);
   });
 
   it('never repeats the exact same prank set on consecutive days across 30 days', () => {

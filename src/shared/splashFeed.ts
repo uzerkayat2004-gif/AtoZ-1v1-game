@@ -267,7 +267,19 @@ function pickSplashPatternTiles(daily?: DailyMetadata | null): string[] {
   if (soloKind === 'speed-ladder') {
     return ['A', 'B', 'C', '…', 'M', '→', 'A', 'B', 'C', '…', 'X', 'Y', 'Z'];
   }
-  if (soloKind === 'random-letters' || soloKind === 'memory-flash' || duelKind === 'random-letters') {
+  if (soloKind === 'first-half-sprint' || duelKind === 'half-blitz') {
+    return ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];
+  }
+  if (soloKind === 'second-half-sprint') {
+    return ['N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'];
+  }
+  if (soloKind === 'consonant-cruise') {
+    return ['B', 'C', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'P', '…', 'Z'];
+  }
+  if (soloKind === 'half-reverse') {
+    return ['A', 'B', 'C', '…', 'M', '→', 'Z', 'Y', 'X', '…', 'P', 'O', 'N'];
+  }
+  if (soloKind === 'random-letters' || duelKind === 'random-letters') {
     return ['Q', 'M', 'A', 'Z', 'R', 'K', 'T', 'B', 'X', 'L', 'E', 'V', 'P'];
   }
   return ['A', 'B', 'C', 'D', 'E', 'F', 'G', '…', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'];
@@ -308,8 +320,14 @@ function buildPlainRuleLine(daily?: DailyMetadata | null): string {
   if (solo.kind === 'typo-tax') {
     return 'Type A to Z fast. Every typo adds +0.5s.';
   }
-  if (solo.kind === 'no-mistakes' || duel.kind === 'sudden-death') {
-    return 'Type A to Z clean. One wrong key ends the run.';
+  if (solo.kind === 'first-half-sprint') {
+    return 'Sprint A to M only — 13 fast letters of pure opening speed.';
+  }
+  if (solo.kind === 'second-half-sprint') {
+    return 'Start at N and dash straight to Z — 13 fast letters.';
+  }
+  if (solo.kind === 'consonant-cruise') {
+    return 'Skip A, E, I, O, and U — race through all 21 consonants.';
   }
   if (solo.kind === 'every-other') {
     return 'Skip every second letter: A, C, E, G to Y.';
@@ -323,8 +341,8 @@ function buildPlainRuleLine(daily?: DailyMetadata | null): string {
   if (solo.kind === 'alphabet-sandwich') {
     return 'Alternate outside-in: A, Z, B, Y, C, X to M, N.';
   }
-  if (solo.kind === 'capitals-only') {
-    return 'Hold Shift or Caps for every letter from A to Z.';
+  if (solo.kind === 'half-reverse') {
+    return 'Type A to M forward, then flip around and race Z down to N.';
   }
   return solo.description;
 }

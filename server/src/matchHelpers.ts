@@ -286,7 +286,7 @@ export function validateMatchRoundSubmission(params: {
 
   const startedAtMs = params.match.roundStartAt;
   const clickOnly = Boolean(
-    params.match.clickOnly || params.match.mirrored || params.match.duelKind === 'mirror-duel'
+    params.match.clickOnly || params.match.mirrored
   );
   const input: KeyLogValidationInput = {
     keyLog: params.keyLog,

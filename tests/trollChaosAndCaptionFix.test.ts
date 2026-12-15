@@ -42,18 +42,31 @@ describe('Daily Troll meme overhaul, variants, click-only PC rule, and non-block
     expect(stageIdx).toBeGreaterThan(capIdx);
   });
 
-  it('enforces mouse/tap-only clickOnly parity on PC & in validation for Daily Troll', async () => {
-    expect(getRuleById('troll:gremlin')?.clickOnly).toBe(true);
+  it('allows keyboard on standard Troll variants and enforces clickOnly on layout-board variants (ABCD / Row Flip)', async () => {
+    expect(getRuleById('troll:gremlin')?.clickOnly).toBe(false);
 
     const arenaSrc = readFileSync(resolve(ROOT, 'src/client/views/ArenaView.tsx'), 'utf8');
     expect(arenaSrc).toContain("session.kind === 'troll' && session.trollSession.clickOnly !== false");
 
-    const troll = await localStore.startTroll('2026-12-11', 'gremlin-classic');
-    expect(troll.clickOnly).toBe(true);
+    // Keyboard-friendly Classic Chaos Run accepts physical keyboard
+    const classicTroll = await localStore.startTroll('2026-12-15', 'gremlin-classic');
+    expect(classicTroll.clickOnly).toBe(false);
+    const kbRes = await localStore.finishTroll({
+      raceId: classicTroll.raceId,
+      keyLog: makeValidSequentialLog(classicTroll.sequence.length),
+      mistakes: 0,
+      falseStarted: false,
+      inputMode: 'keyboard',
+    });
+    expect(kbRes.accepted).toBe(true);
+    expect(kbRes.completed).toBe(true);
 
+    // On-screen ABCD Board rejects physical keyboard and accepts pointer
+    const abcdTroll = await localStore.startTroll('2026-12-15', 'abcd-soup');
+    expect(abcdTroll.clickOnly).toBe(true);
     const blockedRes = await localStore.finishTroll({
-      raceId: troll.raceId,
-      keyLog: makeValidSequentialLog(troll.sequence.length),
+      raceId: abcdTroll.raceId,
+      keyLog: makeValidSequentialLog(abcdTroll.sequence.length),
       mistakes: 0,
       falseStarted: false,
       inputMode: 'keyboard',
@@ -62,8 +75,8 @@ describe('Daily Troll meme overhaul, variants, click-only PC rule, and non-block
     expect(blockedRes.completed).toBe(false);
 
     const pointerRes = await localStore.finishTroll({
-      raceId: troll.raceId,
-      keyLog: makeValidSequentialLog(troll.sequence.length),
+      raceId: abcdTroll.raceId,
+      keyLog: makeValidSequentialLog(abcdTroll.sequence.length),
       mistakes: 0,
       falseStarted: false,
       inputMode: 'pointer',
@@ -72,22 +85,20 @@ describe('Daily Troll meme overhaul, variants, click-only PC rule, and non-block
     expect(pointerRes.completed).toBe(true);
   });
 
-  it('provides 24 unique meme pranks and 6 distinct Chaos Variants (ABCD, Brainrot, Ceiling Flip, Musical Chairs, Moonwalk Z->A, Classic)', () => {
-    expect(PRANK_CATALOG).toHaveLength(24);
-    expect(new Set(PRANK_CATALOG.map((p) => p.kind)).size).toBe(24);
-    for (const kind of [
-      'tap-scramble',
-      'abcd-flip',
-      'meme-wording',
-      'row-flip',
-      'drunk-tilt',
-      'meme-roast',
-    ]) {
+  it('provides 16 readable fun meme pranks and 6 balanced Chaos Variants (4 keyboard/tap + 2 on-screen layout boards)', () => {
+    expect(PRANK_CATALOG).toHaveLength(16);
+    expect(new Set(PRANK_CATALOG.map((p) => p.kind)).size).toBe(16);
+    for (const kind of ['abcd-flip', 'meme-wording', 'row-flip', 'meme-roast', 'fake-finish', 'decoy']) {
       expect(PRANK_CATALOG.some((p) => p.kind === kind)).toBe(true);
+    }
+    for (const removed of ['tap-scramble', 'tiny-text', 'blackout-blink', 'drunk-tilt', 'slow-motion']) {
+      expect(PRANK_CATALOG.some((p) => p.kind === removed)).toBe(false);
     }
 
     expect(TROLL_CHAOS_VARIANTS).toHaveLength(6);
     expect(new Set(TROLL_CHAOS_VARIANTS.map((v) => v.id)).size).toBe(6);
+    expect(TROLL_CHAOS_VARIANTS.filter((v) => !v.clickOnly)).toHaveLength(4);
+    expect(TROLL_CHAOS_VARIANTS.filter((v) => v.clickOnly)).toHaveLength(2);
 
     const abcd = getAbcdQwertyRows();
     expect(abcd.flat().join('')).toBe(ALPHABET.join(''));

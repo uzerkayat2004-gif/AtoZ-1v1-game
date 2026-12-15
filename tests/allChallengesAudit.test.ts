@@ -201,14 +201,16 @@ describe('All Challenges & Voiceover Audit Suite (Phase 1 Red-Capable)', () => {
     expect(init.profile.sprintPbMs).toBeGreaterThan(2500);
   });
 
-  it('Best of 7 Mixed switches alphabet rule across rounds 2..7 in localStore & matchHelpers without lying on Round 6/7 voice', async () => {
-    const bo7Day = findDayForRule('duel', 'duel:bo7-mixed', '2026-12-01');
+  it('Half Blitz A–M 1v1 runs 13-letter Best of 3 rounds cleanly in localStore & matchHelpers without lying on Round 6/7 voice', async () => {
+    const blitzDay = findDayForRule('duel', 'duel:half-blitz', '2026-12-01');
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(`${bo7Day}T12:00:00Z`));
+    vi.setSystemTime(new Date(`${blitzDay}T12:00:00Z`));
     await localStore.joinQueue('duel-daily');
     const { match: start } = await localStore.acceptBotMatch();
-    expect(start.seriesFormat).toBe(7);
-    expect(start.sequence).toHaveLength(26);
+    expect(start.seriesFormat).toBe(3);
+    expect(start.sequence).toHaveLength(13);
+    expect(start.sequence[0]).toBe('A');
+    expect(start.sequence[12]).toBe('M');
 
     // Win Round 1 fast cleanly -> advance to Round 2
     const r2 = await localStore.finishMatchRound({
@@ -219,12 +221,12 @@ describe('All Challenges & Voiceover Audit Suite (Phase 1 Red-Capable)', () => {
       falseStarted: false,
     });
     expect(r2.match.currentRound).toBe(2);
-    // Round 2 of bo7-mixed MUST be Reverse (Z -> A), NOT Classic (A -> Z)!
-    expect(r2.match.sequence.slice(0, 4)).toEqual(['Z', 'Y', 'X', 'W']);
+    expect(r2.match.sequence).toHaveLength(13);
 
-    // Server matchHelpers also reports round 2+ rule labels cleanly
+    // Server matchHelpers also builds the exact 13-letter A->M round 2 sequence
     const serverR2 = generateSequenceForMatchRound(start, 2);
-    expect(serverR2.sequence.slice(0, 4)).toEqual(['Z', 'Y', 'X', 'W']);
+    expect(serverR2.sequence).toHaveLength(13);
+    expect(serverR2.sequence.slice(0, 4)).toEqual(['A', 'B', 'C', 'D']);
 
     // Voice category for rounds 6 and 7 must NEVER claim "Round five"
     expect(resolveRoundResultVoiceCategory(6, 'win')).not.toBe('round_5_win');

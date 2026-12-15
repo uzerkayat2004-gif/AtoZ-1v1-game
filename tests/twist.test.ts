@@ -39,22 +39,21 @@ describe('Daily Twist & Boss mechanics', () => {
     expect(noVowels[20]).toBe('Z');
   });
 
-  it('triggers Sudden Death on the very first mistake and reports DEAD at {letter}', () => {
-    const twist = getTwistSpecById('sudden-death');
-    const seq = getTwistSequence('sudden-death');
+  it('evaluates Twist keyLogs cleanly for suddenDeath flag and standard forgiving Twist modes', () => {
+    const seq = getTwistSequence('reverse');
     const keyLog: KeyLogEntry[] = [];
     for (let i = 0; i < 12; i++) {
       keyLog.push([i, (i + 1) * 140, true]);
     }
-    // Wrong key while expecting M (index 12)
+    // Wrong key while expecting index 12 ('N' in reverse Z->A)
     keyLog.push([12, 1850, false]);
 
-    const res = evaluateTwistKeyLog({ twist, sequence: seq, keyLog });
+    const res = evaluateTwistKeyLog({ twist: { suddenDeath: true }, sequence: seq, keyLog });
     expect(res.suddenDeathDied).toBe(true);
-    expect(res.deadAtLetter).toBe('M');
+    expect(res.deadAtLetter).toBe(seq[12]);
     expect(res.reachedIndex).toBe(12);
 
-    // Non-sudden-death mode continues cleanly after a miss
+    // Standard Twist mode continues cleanly after a miss
     const reverseTwist = getTwistSpecById('reverse');
     const resNonSd = evaluateTwistKeyLog({
       twist: reverseTwist,
@@ -70,13 +69,14 @@ describe('Daily Twist & Boss mechanics', () => {
     expect(resNonSd.reachedIndex).toBe(2);
   });
 
-  it('disables desktop physical keyboard strictly on click-only twists (Blackout and Mirror)', () => {
-    expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('blackout'))).toBe(true);
+  it('disables desktop physical keyboard strictly on Mirror Twist while keeping the other 9 Twists keyboard-friendly', () => {
     expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('mirror'))).toBe(true);
+    expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('first-half'))).toBe(false);
     expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('reverse'))).toBe(false);
     expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('skip'))).toBe(false);
-    expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('sudden-death'))).toBe(false);
+    expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('skip-two'))).toBe(false);
     expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('vowel-free'))).toBe(false);
+    expect(isTwistDesktopKeyboardDisabled(getTwistSpecById('alphabet-sandwich'))).toBe(false);
   });
 
   it('reverses each QWERTY row horizontally when mirrored is enabled', () => {

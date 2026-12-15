@@ -391,7 +391,7 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
                   Type the target letter sequence (<strong className="text-ink">A → Z</strong> or daily rule) on your physical keyboard or tap the on-screen QWERTY keyboard.
                 </li>
                 <li>
-                  <strong className="text-ink">Mirror &amp; Blackout modes:</strong> On-screen keys only — tap or click the keys on screen (physical keyboard disabled).
+                  <strong className="text-ink">Mirror &amp; layout-board modes:</strong> On-screen keys only — tap or click the keys on screen (physical keyboard disabled).
                 </li>
                 <li>
                   Press <kbd className="rounded border border-line px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">Enter</kbd> or <kbd className="rounded border border-line px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">Space</kbd> (or tap Start) to begin the countdown once you enter an arena.
@@ -445,7 +445,7 @@ export function HowToPlayModal({ open, onClose, daily, twist }: HowToPlayModalPr
               </div>
               <ul className="space-y-1 text-xs leading-relaxed text-ink-2">
                 <li>
-                  <strong className="text-ink">Daily Twist &amp; Troll:</strong> Face rotating modifiers (Mirror, Reverse, Sudden Death) or outrun The Gremlin&apos;s pranks.
+                  <strong className="text-ink">Daily Twist &amp; Troll:</strong> Face rotating Boss modifiers (First Half Blitz, Reverse, Double Vowels, Mirror) or outrun The Gremlin&apos;s pranks.
                 </li>
                 <li>
                   <strong className="text-ink">Daily Cup:</strong> Daily tournament bracket with Bo3 groups and Bo5 Grand Final.

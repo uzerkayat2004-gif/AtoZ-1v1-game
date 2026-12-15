@@ -128,7 +128,7 @@ describe('Desktop Standalone Store, Voice Catalog Filtering & Anti-Cheat', () =>
     expect(twistDone.accepted).toBe(true);
 
     const troll = await localStore.startTroll();
-    expect(troll.pranks.length).toBeGreaterThanOrEqual(4);
+    expect(troll.pranks.length).toBeGreaterThanOrEqual(3);
 
     const dojoStart = await localStore.startDojo({
       botId: 'bot-bronze',

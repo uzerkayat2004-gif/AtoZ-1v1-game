@@ -6,6 +6,8 @@ export type RuleMode = 'solo' | '1v1' | '1v1-ranked' | 'twist' | 'troll' | 'cup'
 
 export type RuleSequenceKind =
   | 'classic'
+  | 'first-half'
+  | 'second-half'
   | 'reverse'
   | 'shuffled'
   | 'every-other'
@@ -135,6 +137,12 @@ export function generateSequenceForKind(
   if (sequenceKind === 'classic') {
     return generateSequence('classic', { runs });
   }
+  if (sequenceKind === 'first-half') {
+    return ALPHABET.slice(0, 13);
+  }
+  if (sequenceKind === 'second-half') {
+    return ALPHABET.slice(13);
+  }
   if (sequenceKind === 'reverse') {
     return generateSequence('reverse', { runs });
   }
@@ -210,7 +218,7 @@ function buildNoRepeatBlock(
   prevBlock?: RuleDefinition[]
 ): RuleDefinition[] {
   const n = pool.length;
-  const rng = mulberry32(hash32(`rule-rot-v17:${poolKey}:${blockIndex}`));
+  const rng = mulberry32(hash32(`rule-rot-v20:${poolKey}:${blockIndex}`));
   const shuffled = [...pool];
   for (let i = n - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -295,6 +303,7 @@ export function getCoreChallengeMechanic(rule: RuleDefinition): string {
   if (rule.tugOfWar) return 'tug-of-war';
   if (rule.stealOnMistake) return 'steal';
   if (rule.pressureShrink) return 'pressure';
+  if (rule.handicapEnabled) return 'handicap';
   if (rule.mixedBo7) return 'bo7-mixed';
   if (rule.sequenceKind === 'classic' && rule.runs > 1) return `classic-runs-${rule.runs}`;
   if (rule.sequenceKind === 'shuffled') return 'shuffled';
@@ -307,10 +316,21 @@ export type ResolvedDailyRules = {
   twist: RuleDefinition;
 };
 
-// Fixed UTC anchor (2026-12-05) so historical posts stay intact while every day forward never clashes across modes.
+// Launch Day (2026-12-15) guarantees the iconic Classic A->Z Sprint for Daily Solo
+// paired with approachable keyboard-friendly 1v1 and Twist picks while keeping strict
+// 7-day no-repeat windows and zero cross-mode clashes across all 365+ days.
+export const LAUNCH_DAY_NUMBER = Math.floor(Date.UTC(2026, 11, 15) / 86_400_000);
+const LAUNCH_DAY_PINNED_SOLO_ID = 'solo:classic-sprint';
+const LAUNCH_DAY_PINNED_DUEL_ID = 'duel:tug-of-war';
+const LAUNCH_DAY_PINNED_TWIST_ID = 'twist:first-half';
+
+// Fixed UTC anchor (2026-12-05) so every day forward never clashes across modes.
 const DAILY_SCHEDULE_ANCHOR_DAY = Math.floor(Date.UTC(2026, 11, 5) / 86_400_000);
 const resolvedDailyCache = new Map<number, ResolvedDailyRules>();
 let highestComputedDay = DAILY_SCHEDULE_ANCHOR_DAY - 1;
+const soloDeckQueue: RuleDefinition[] = [];
+let soloNextBlockIdx = 0;
+const soloRecentIds: string[] = [];
 const duelDeckQueue: RuleDefinition[] = [];
 let duelNextBlockIdx = 0;
 const duelRecentIds: string[] = [];
@@ -339,15 +359,38 @@ function takeNextAllowedRule(
   forbiddenMechanics: ReadonlySet<string>,
   poolKey: string,
   pool: readonly RuleDefinition[],
-  nextBlockIdx: number
+  nextBlockIdx: number,
+  opts?: {
+    preferredRuleId?: string | undefined;
+    avoidRuleId?: string | undefined;
+  }
 ): { picked: RuleDefinition; nextBlockIdx: number } {
   const updatedBlockIdx = topUpModeQueue(queue, poolKey, pool, nextBlockIdx);
   const lookback = Math.min(6, Math.max(0, pool.length - 2));
   const recentSet = new Set(recentIds.slice(-lookback));
 
-  let pickIdx = queue.findIndex(
-    (cand) => !recentSet.has(cand.ruleId) && !forbiddenMechanics.has(getCoreChallengeMechanic(cand))
-  );
+  let pickIdx = -1;
+  if (opts?.preferredRuleId) {
+    pickIdx = queue.findIndex(
+      (cand) =>
+        cand.ruleId === opts.preferredRuleId &&
+        !recentSet.has(cand.ruleId) &&
+        !forbiddenMechanics.has(getCoreChallengeMechanic(cand))
+    );
+  }
+  if (pickIdx < 0) {
+    pickIdx = queue.findIndex(
+      (cand) =>
+        cand.ruleId !== opts?.avoidRuleId &&
+        !recentSet.has(cand.ruleId) &&
+        !forbiddenMechanics.has(getCoreChallengeMechanic(cand))
+    );
+  }
+  if (pickIdx < 0) {
+    pickIdx = queue.findIndex(
+      (cand) => !recentSet.has(cand.ruleId) && !forbiddenMechanics.has(getCoreChallengeMechanic(cand))
+    );
+  }
   if (pickIdx < 0) {
     pickIdx = queue.findIndex((cand) => !recentSet.has(cand.ruleId));
   }
@@ -369,18 +412,36 @@ function advanceResolvedScheduleThrough(targetDay: number): void {
   }
   if (
     highestComputedDay === DAILY_SCHEDULE_ANCHOR_DAY - 1 &&
+    soloRecentIds.length === 0 &&
     duelRecentIds.length === 0 &&
     twistRecentIds.length === 0
   ) {
     // Seed the 6-day lookback window with the pre-anchor historical picks so the
     // 2026-12-04 -> 2026-12-05 boundary preserves the strict 7-day no-repeat window.
     for (let histDay = DAILY_SCHEDULE_ANCHOR_DAY - 6; histDay < DAILY_SCHEDULE_ANCHOR_DAY; histDay++) {
+      soloRecentIds.push(pickNoRepeatRuleForDayNumber('solo', SOLO_RULES, histDay).ruleId);
       duelRecentIds.push(pickNoRepeatRuleForDayNumber('1v1', DUEL_RULES, histDay).ruleId);
       twistRecentIds.push(pickNoRepeatRuleForDayNumber('twist', TWIST_RULES, histDay).ruleId);
     }
   }
   for (let d = highestComputedDay + 1; d <= targetDay; d++) {
-    const solo = pickNoRepeatRuleForDayNumber('solo', SOLO_RULES, d);
+    const isLaunchDay = d === LAUNCH_DAY_NUMBER;
+    const isLaunchLeadIn = d >= LAUNCH_DAY_NUMBER - 6 && d < LAUNCH_DAY_NUMBER;
+
+    const soloRes = takeNextAllowedRule(
+      soloDeckQueue,
+      soloRecentIds,
+      new Set<string>(),
+      'solo-seq',
+      SOLO_RULES,
+      soloNextBlockIdx,
+      {
+        preferredRuleId: isLaunchDay ? LAUNCH_DAY_PINNED_SOLO_ID : undefined,
+        avoidRuleId: isLaunchLeadIn ? LAUNCH_DAY_PINNED_SOLO_ID : undefined,
+      }
+    );
+    soloNextBlockIdx = soloRes.nextBlockIdx;
+    const solo = soloRes.picked;
     const usedMechanics = new Set<string>([getCoreChallengeMechanic(solo)]);
 
     const duelRes = takeNextAllowedRule(
@@ -389,7 +450,11 @@ function advanceResolvedScheduleThrough(targetDay: number): void {
       usedMechanics,
       '1v1-seq',
       DUEL_RULES,
-      duelNextBlockIdx
+      duelNextBlockIdx,
+      {
+        preferredRuleId: isLaunchDay ? LAUNCH_DAY_PINNED_DUEL_ID : undefined,
+        avoidRuleId: isLaunchLeadIn ? LAUNCH_DAY_PINNED_DUEL_ID : undefined,
+      }
     );
     duelNextBlockIdx = duelRes.nextBlockIdx;
     usedMechanics.add(getCoreChallengeMechanic(duelRes.picked));
@@ -400,7 +465,11 @@ function advanceResolvedScheduleThrough(targetDay: number): void {
       usedMechanics,
       'twist-seq',
       TWIST_RULES,
-      twistNextBlockIdx
+      twistNextBlockIdx,
+      {
+        preferredRuleId: isLaunchDay ? LAUNCH_DAY_PINNED_TWIST_ID : undefined,
+        avoidRuleId: isLaunchLeadIn ? LAUNCH_DAY_PINNED_TWIST_ID : undefined,
+      }
     );
     twistNextBlockIdx = twistRes.nextBlockIdx;
 

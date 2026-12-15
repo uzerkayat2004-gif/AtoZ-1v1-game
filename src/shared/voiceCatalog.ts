@@ -32,10 +32,6 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
     "text": "Double Vowels. Type A to Z, hitting every vowel A E I O U twice."
   },
   {
-    "id": "announcer:explain_solo_blind_after_5:1",
-    "text": "Blind After 5. Key labels disappear after E, finish F to Z from memory."
-  },
-  {
     "id": "announcer:explain_solo_speed_ladder:1",
     "text": "Speed Ladder. Sprint A to M, then immediately run full A to Z, 39 letters."
   },
@@ -44,20 +40,8 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
     "text": "Alphabet Sandwich. Alternate outside-in: A, Z, B, Y, C, X all the way to M and N."
   },
   {
-    "id": "announcer:explain_solo_capitals_only:1",
-    "text": "Capitals Only. Hold Shift or Caps for every single letter from A to Z."
-  },
-  {
-    "id": "announcer:explain_solo_memory_flash:1",
-    "text": "Memory Flash. Today's shuffled order shows for 3 seconds, then hides."
-  },
-  {
     "id": "announcer:explain_duel_random_letters:1",
     "text": "Random Letters. One-round showdown with the same shared seeded letter shuffle."
-  },
-  {
-    "id": "announcer:explain_duel_sudden_death:1",
-    "text": "Sudden Death. Best of 3 Classic A to Z, one mistake costs the round."
   },
   {
     "id": "announcer:explain_duel_relay:1",
@@ -86,10 +70,6 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
   {
     "id": "announcer:explain_twist_mirror:1",
     "text": "Mirror Twist. Click or tap only, keyboard flipped left to right."
-  },
-  {
-    "id": "announcer:explain_twist_blind_5:1",
-    "text": "Blind After 5 Twist. Key labels vanish after E, finish F to Z from memory."
   },
   {
     "id": "announcer:explain_twist_half_reverse:1",
@@ -248,16 +228,8 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
     "text": "Every Other. Skip every second letter, A C E G to Y, in a 13-letter sprint."
   },
   {
-    "id": "cohost:explain_solo_no_mistakes:1",
-    "text": "No Mistakes. Classic A to Z, one wrong key ends your run instantly."
-  },
-  {
     "id": "cohost:explain_solo_random_letters:1",
     "text": "Random Letters. Type today's seeded 26-letter shuffle under the limit."
-  },
-  {
-    "id": "cohost:explain_solo_triple_run:1",
-    "text": "Triple Run. Type A to Z three times straight, 78 letters, with zero pauses."
   },
   {
     "id": "cohost:explain_solo_skip_two:1",
@@ -272,10 +244,6 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
     "text": "Countdown Sprint. 10-second blitz: type as many A to Z letters as possible before time expires."
   },
   {
-    "id": "cohost:explain_duel_mirror:1",
-    "text": "Mirror Duel. One-round showdown with a flipped left-to-right keyboard. Click or tap only."
-  },
-  {
     "id": "cohost:explain_duel_handicap:1",
     "text": "Handicap Duel. Best of 3 Classic A to Z with Elo-balanced matchup pacing."
   },
@@ -288,20 +256,8 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
     "text": "Steal. Best of 3 Classic A to Z: every mistake gifts your opponent a free letter."
   },
   {
-    "id": "cohost:explain_duel_bo7_mixed:1",
-    "text": "Best of 7 Mixed. First to 4 wins, and every round switches to a different alphabet rule."
-  },
-  {
     "id": "cohost:explain_twist_reverse:1",
     "text": "Reverse Twist. Type Z to A backward and outpace today's Boss."
-  },
-  {
-    "id": "cohost:explain_twist_sudden_death:1",
-    "text": "Sudden Death Twist. Classic A to Z, one wrong key ends the run."
-  },
-  {
-    "id": "cohost:explain_twist_blackout:1",
-    "text": "Blackout Twist. Click or tap only, key letters fade out after 3 seconds."
   },
   {
     "id": "cohost:explain_twist_double_vowels:1",
@@ -318,14 +274,6 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
   {
     "id": "cohost:explain_custom_skip:1",
     "text": "Custom Challenge Skip. Every second letter, A C E G to Y."
-  },
-  {
-    "id": "cohost:explain_custom_blackout:1",
-    "text": "Custom Challenge No letters visible. Click or tap only, blank keycaps from memory."
-  },
-  {
-    "id": "cohost:explain_custom_sudden_death:1",
-    "text": "Custom Challenge Sudden Death. Classic A to Z, one wrong key ends the run."
   },
   {
     "id": "cohost:explain_feature_invite:1",
@@ -1098,5 +1046,57 @@ export const VOICE_LINES: readonly VoiceLineEntry[] = [
   {
     "id": "coach:rank_down:5",
     "text": "Every great comeback starts with a tough loss. Take a breath and go again."
+  },
+  {
+    "id": "cohost:explain_solo_first_half_sprint:1",
+    "text": "First Half Blitz. Sprint A to M only, 13 fast letters of pure opening speed."
+  },
+  {
+    "id": "announcer:explain_solo_second_half_sprint:1",
+    "text": "Finish Line Sprint. Start at N and dash straight to Z, 13 letters to the finish line."
+  },
+  {
+    "id": "cohost:explain_solo_consonant_cruise:1",
+    "text": "No Vowels. Skip A E I O U, and race through all 21 consonants."
+  },
+  {
+    "id": "announcer:explain_solo_double_run:1",
+    "text": "Double Sprint. Type A to Z twice in a row, 52 letters, for pure rhythm and flow."
+  },
+  {
+    "id": "cohost:explain_solo_half_reverse:1",
+    "text": "Boomerang Half. Type A to M forward, then flip around and race Z down to N."
+  },
+  {
+    "id": "cohost:explain_duel_half_blitz:1",
+    "text": "Half Blitz A to M. Best of 3 turbo sprint, first half A to M only, 13 letters per round."
+  },
+  {
+    "id": "announcer:explain_duel_every_other:1",
+    "text": "Every Other 1v1. One-round showdown: skip every second letter, A C E G to Y."
+  },
+  {
+    "id": "cohost:explain_duel_double_vowels:1",
+    "text": "Double Vowels 1v1. One-round showdown: type A to Z and hit every vowel A E I O U twice."
+  },
+  {
+    "id": "cohost:explain_twist_first_half:1",
+    "text": "First Half Blitz Twist. Type A to M only, 13 fast letters to outpace today's Boss."
+  },
+  {
+    "id": "announcer:explain_twist_skip_two:1",
+    "text": "Skip Two Twist. Every third letter only, A D G J M P S V Y, nine sharp hits against the Boss."
+  },
+  {
+    "id": "cohost:explain_twist_alphabet_sandwich:1",
+    "text": "Alphabet Sandwich Twist. Alternate outside-in from A and Z to M and N against today's Boss."
+  },
+  {
+    "id": "cohost:explain_custom_first_half:1",
+    "text": "Custom Challenge A to M Blitz. Sprint the first 13 letters from A to M."
+  },
+  {
+    "id": "announcer:explain_custom_double_vowels:1",
+    "text": "Custom Challenge Double Vowels. Type A to Z and hit every vowel A E I O U twice."
   }
 ];

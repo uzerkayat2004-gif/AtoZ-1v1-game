@@ -101,27 +101,27 @@ describe('AtoZ v0.0.28 Inter-round 30s break & Ready gate', () => {
     expect(res.winnerUserId).toBe('u1');
   });
 
-  it('solo continuous modes (Triple Run 78 letters & Countdown Sprint 104 letters) remain single continuous runs with zero inter-round break', () => {
-    const tripleSeq = generateSequence('classic', { seed: 'seed-triple', runs: 3 });
-    expect(tripleSeq).toHaveLength(78);
+  it('solo continuous modes (Double Sprint 52 letters & Countdown Sprint 260 letters) remain single continuous runs with zero inter-round break', () => {
+    const doubleSeq = generateSequence('classic', { seed: 'seed-double', runs: 2 });
+    expect(doubleSeq).toHaveLength(52);
 
-    const tripleLog = makeCleanLog(78, 120, 100);
-    const validTriple = validateKeyLog({
-      keyLog: tripleLog,
-      expectedLength: 78,
+    const doubleLog = makeCleanLog(52, 120, 100);
+    const validDouble = validateKeyLog({
+      keyLog: doubleLog,
+      expectedLength: 52,
       startedAtMs: 100_000,
-      serverNowMs: 109_600,
+      serverNowMs: 106_400,
       falseStarted: false,
     });
-    expect(validTriple.valid).toBe(true);
-    if (validTriple.valid) {
-      expect(validTriple.timeMs).toBe(9340);
+    expect(validDouble.valid).toBe(true);
+    if (validDouble.valid) {
+      expect(validDouble.timeMs).toBe(6220);
     }
 
-    const tripleSpec = getSoloChallengeByRuleId('solo:triple-run', '2026-12-02');
-    expect(tripleSpec.kind).toBe('triple-run');
-    expect(tripleSpec.runs).toBe(3);
-    expect(generateSequence(tripleSpec.sequenceMode, { seed: 'seed-triple', runs: tripleSpec.runs })).toHaveLength(78);
+    const doubleSpec = getSoloChallengeByRuleId('solo:double-run', '2026-12-02');
+    expect(doubleSpec.kind).toBe('double-run');
+    expect(doubleSpec.runs).toBe(2);
+    expect(generateSequence(doubleSpec.sequenceMode, { seed: 'seed-double', runs: doubleSpec.runs })).toHaveLength(52);
 
     const countdownSpec = getSoloChallengeByRuleId('solo:countdown-sprint', '2026-12-02');
     expect(countdownSpec.kind).toBe('countdown-sprint');

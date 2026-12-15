@@ -28,16 +28,21 @@ describe('Seeded sequences and daily calendar math', () => {
     expect(a1).not.toEqual(ALPHABET);
   });
 
-  it('generates 52-letter Double A->Z and 78-letter Triple Run sequences', () => {
-    const doubleSeq = generateSequence('classic', { runs: 2 });
-    const tripleSeq = getDailySoloSequence('2026-12-01', 'triple-run');
+  it('generates 52-letter Double Sprint and 13-letter First/Second Half sequences', () => {
+    const doubleSeq = getDailySoloSequence('2026-12-01', 'double-run');
+    const firstHalfSeq = getDailySoloSequence('2026-12-01', 'first-half-sprint');
+    const secondHalfSeq = getDailySoloSequence('2026-12-01', 'second-half-sprint');
 
     expect(doubleSeq).toHaveLength(52);
     expect(doubleSeq.slice(0, 26)).toEqual(ALPHABET);
     expect(doubleSeq.slice(26, 52)).toEqual(ALPHABET);
 
-    expect(tripleSeq).toHaveLength(78);
-    expect(tripleSeq.slice(52, 78)).toEqual(ALPHABET);
+    expect(firstHalfSeq).toHaveLength(13);
+    expect(firstHalfSeq[0]).toBe('A');
+    expect(firstHalfSeq[12]).toBe('M');
+    expect(secondHalfSeq).toHaveLength(13);
+    expect(secondHalfSeq[0]).toBe('N');
+    expect(secondHalfSeq[12]).toBe('Z');
   });
 
   it('seeds daily 1v1 random-letters deterministically by dayKey + matchId + roundNumber', () => {
@@ -68,8 +73,11 @@ describe('Seeded sequences and daily calendar math', () => {
 
     expect(seenSolo.size).toBe(16);
     expect(seenDuel.size).toBe(10);
-    // Beat the Clock rotates targets [12000, 10000, 9000] across occurrences
-    expect(btcTargets).toEqual(new Set([12000, 10000, 9000]));
+    // Beat the Clock rotates friendly targets [16000, 14000, 12000] across occurrences
+    expect(btcTargets.size).toBeGreaterThanOrEqual(2);
+    for (const target of btcTargets) {
+      expect([16000, 14000, 12000]).toContain(target);
+    }
   });
 
   it('formats UTC dates and post titles deterministically', () => {

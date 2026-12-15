@@ -101,19 +101,16 @@ describe('AtoZ v0.0.17 — Canonical Rules, Sequences & Voice Lockstep (Sections
     });
     expect(countdownSprint).toHaveLength(260);
 
-    // Bo7 mixed varies across rounds 1..7 and declares Best of 7
-    const bo7 = getRuleById('duel:bo7-mixed')!;
-    expect(bo7.seriesFormat).toBe(7);
-    expect(bo7.mixedBo7).toBe(true);
-    const roundSeqs = [1, 2, 3, 4, 5, 6, 7].map((r) =>
-      generateSequenceForRule('duel:bo7-mixed', { seed: '2026-12-01:m1', roundNumber: r }).join('')
-    );
-    expect(new Set(roundSeqs).size).toBe(7);
+    // Half Blitz A-M declares Best of 3 with 13 letters (A..M)
+    const halfBlitz = getRuleById('duel:half-blitz')!;
+    expect(halfBlitz.seriesFormat).toBe(3);
+    expect(generateSequenceForRule('duel:half-blitz')).toEqual(ALPHABET.slice(0, 13));
 
-    // Check flag properties on new rules
-    expect(getRuleById('solo:capitals-only')?.requireShift).toBe(true);
+    // Check flag properties on accessible rules
     expect(getRuleById('solo:typo-tax')?.typoTaxMs).toBe(500);
-    expect(getRuleById('solo:memory-flash')?.memoryFlashMs).toBe(3000);
+    expect(getRuleById('solo:first-half-sprint')?.letterCount).toBe(13);
+    expect(getRuleById('solo:second-half-sprint')?.letterCount).toBe(13);
+    expect(getRuleById('solo:double-run')?.runs).toBe(2);
     expect(getRuleById('duel:tug-of-war')?.tugOfWar).toBe(true);
     expect(getRuleById('duel:steal')?.stealOnMistake).toBe(true);
     expect(getRuleById('duel:pressure')?.pressureShrink).toBe(true);

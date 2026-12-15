@@ -239,8 +239,8 @@ const RULE_LABELS: Record<SuggestedChallengeRule, { name: string; sequenceMode: 
   classic: { name: 'Community Classic', sequenceMode: 'classic', runs: 1, soloKind: 'beat-the-clock' },
   reverse: { name: 'Community Reverse', sequenceMode: 'reverse', runs: 1, soloKind: 'reverse' },
   shuffled: { name: 'Community Shuffle', sequenceMode: 'shuffled', runs: 1, soloKind: 'random-letters' },
-  double: { name: 'Community Double A→Z', sequenceMode: 'classic', runs: 2, soloKind: 'triple-run' },
-  triple: { name: 'Community Triple Run', sequenceMode: 'classic', runs: 3, soloKind: 'triple-run' },
+  double: { name: 'Community Double A→Z', sequenceMode: 'classic', runs: 2, soloKind: 'double-run' },
+  triple: { name: 'Community Double Sprint', sequenceMode: 'classic', runs: 2, soloKind: 'double-run' },
 };
 
 export function formatChallengeSuggestionComment(input: {

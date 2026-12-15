@@ -26,12 +26,12 @@ import {
 import type { CustomChallenge, KeyLogEntry } from '../src/shared/types';
 
 describe('Daily Troll ("The Gremlin") v0.0.14', () => {
-  it('picks 4–5 seeded pranks per day anchored to identical letters', () => {
+  it('picks 3–4 seeded pranks per day anchored to identical letters', () => {
     const day1A = getDailyTrollPranks('2026-12-01');
     const day1B = getDailyTrollPranks('2026-12-01');
     expect(day1A).toEqual(day1B);
-    expect(day1A.length).toBeGreaterThanOrEqual(4);
-    expect(day1A.length).toBeLessThanOrEqual(5);
+    expect(day1A.length).toBeGreaterThanOrEqual(3);
+    expect(day1A.length).toBeLessThanOrEqual(4);
 
     const kinds = new Set(day1A.map((p) => p.kind));
     expect(kinds.size).toBe(day1A.length);
@@ -41,8 +41,8 @@ describe('Daily Troll ("The Gremlin") v0.0.14', () => {
     for (let d = 1; d <= 30; d++) {
       const dayKey = `2026-12-${String(d).padStart(2, '0')}`;
       const pranks = getDailyTrollPranks(dayKey);
-      expect(pranks.length).toBeGreaterThanOrEqual(4);
-      expect(pranks.length).toBeLessThanOrEqual(5);
+      expect(pranks.length).toBeGreaterThanOrEqual(3);
+      expect(pranks.length).toBeLessThanOrEqual(4);
       for (const p of pranks) {
         seenKinds.add(p.kind);
         if (p.kind === 'fake-go') {
@@ -57,7 +57,7 @@ describe('Daily Troll ("The Gremlin") v0.0.14', () => {
         }
       }
     }
-    expect(seenKinds.size).toBeGreaterThanOrEqual(16);
+    expect(seenKinds.size).toBeGreaterThanOrEqual(14);
   });
 
   it('keeps Gremlin target fair at or above par + prank overhead', () => {
@@ -174,11 +174,12 @@ describe('Custom Challenge rules, limits, approval, and views v0.0.14', () => {
     expect(CUSTOM_CHALLENGE_DURATION_OPTIONS).toEqual([1, 6, 24]);
     expect(CUSTOM_CHALLENGE_RULES).toHaveLength(7);
 
-    expect(getCustomChallengeRule('blackout').blackoutImmediate).toBe(true);
-    expect(getCustomChallengeRule('blackout').clickOnly).toBe(true);
+    expect(getCustomChallengeRule('first-half').clickOnly).toBe(false);
+    expect(getCustomChallengeSequence('first-half')).toHaveLength(13);
+    expect(getCustomChallengeRule('double-vowels').clickOnly).toBe(false);
+    expect(getCustomChallengeSequence('double-vowels')).toHaveLength(31);
     expect(getCustomChallengeRule('mirror').mirrored).toBe(true);
     expect(getCustomChallengeRule('mirror').clickOnly).toBe(true);
-    expect(getCustomChallengeRule('sudden-death').suddenDeath).toBe(true);
     expect(getCustomChallengeSequence('skip')).toHaveLength(13);
     expect(getCustomChallengeSequence('vowel-free')).toHaveLength(21);
     expect(getCustomChallengeSequence('reverse')[0]).toBe('Z');
