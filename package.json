@@ -2,7 +2,27 @@
   "private": true,
   "name": "atoz-1v1-web",
   "version": "1.0.0",
-  "description": "Race the alphabet. Competitive solo & live 1v1 alphabet speed-racing web game.",
+  "description": "AtoZ 1v1 — Free competitive alphabet speed-racing web game for desktop keyboards and mobile touchscreens.",
+  "homepage": "https://atoz-1v1.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/uzerkayat2004-gif/AtoZ-1v1-game.git"
+  },
+  "keywords": [
+    "typing-game",
+    "speed-typing",
+    "alphabet-game",
+    "multiplayer-game",
+    "1v1",
+    "browser-game",
+    "pwa",
+    "react",
+    "typescript",
+    "cloudflare-workers",
+    "durable-objects",
+    "elevenlabs"
+  ],
+  "author": "Uzair Kayat",
   "license": "BSD-3-Clause",
   "type": "module",
   "scripts": {
