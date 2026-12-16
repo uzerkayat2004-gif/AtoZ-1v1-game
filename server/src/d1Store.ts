@@ -20,12 +20,17 @@ import { getTwistForDay } from '../../src/shared/twists';
 import type {
   BoardTabId,
   CustomChallenge,
+  InputIntegrityTelemetry,
   KeyLogEntry,
   LeaderboardResponse,
   LeaderboardRow,
   RaceInputMode,
 } from '../../src/shared/types';
-import { describeValidationRejection, validateKeyLog } from '../../src/shared/validation';
+import {
+  describeValidationRejection,
+  sanitizeInputIntegrity,
+  validateKeyLog,
+} from '../../src/shared/validation';
 import { timingSafeEqualStrings } from './security';
 
 export type BoardScope = LeaderboardResponse['scope'];
@@ -57,6 +62,7 @@ export type ScoreSubmitPayload = {
   monthKey: string;
   keyLog?: KeyLogEntry[] | undefined;
   inputMode?: RaceInputMode | undefined;
+  inputIntegrity?: InputIntegrityTelemetry | undefined;
   falseStarted?: boolean | undefined;
 };
 
@@ -531,12 +537,15 @@ export async function submitGlobalScore(
       return { ok: false, error: describeValidationRejection('keyboard-not-allowed') };
     }
     const trollPranks = getDailyTrollPranks(dayKey);
+    const cleanIntegrity = sanitizeInputIntegrity(payload.inputIntegrity);
     const trollCheck = validateTrollKeyLog({
       pranks: trollPranks,
       keyLog: payload.keyLog,
       startedAtMs: startRow.started_at,
       serverNowMs: now,
       maxWallClockLagMs: 60_000,
+      ...(cleanIntegrity ? { inputIntegrity: cleanIntegrity } : {}),
+      strictBotHeuristics: true,
     });
     if (!trollCheck.valid) {
       return { ok: false, error: describeValidationRejection(trollCheck.reason ?? 'invalid-log-shape') };
@@ -553,6 +562,7 @@ export async function submitGlobalScore(
     verifiedScore = trollCheck.totalTimeMs;
     verifiedAccuracy = trollCheck.accuracyPct;
   } else {
+    const cleanIntegrity = sanitizeInputIntegrity(payload.inputIntegrity);
     const check = validateKeyLog({
       keyLog: payload.keyLog,
       expectedLength: rules.expectedLength,
@@ -566,6 +576,8 @@ export async function submitGlobalScore(
       ...(rules.clickOnly ? { clickOnly: true } : {}),
       ...(payload.inputMode ? { inputMode: payload.inputMode } : {}),
       ...(typeof rules.mistakeStunMs === 'number' ? { mistakeStunMs: rules.mistakeStunMs } : {}),
+      ...(cleanIntegrity ? { inputIntegrity: cleanIntegrity } : {}),
+      strictBotHeuristics: true,
     });
 
     if (!check.valid) {

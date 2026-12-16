@@ -94,6 +94,7 @@ import type {
   FriendTauntConfig,
   GameSettings,
   GhostRun,
+  InputIntegrityTelemetry,
   KeyLogEntry,
   MatchEmote,
   MatchState,
@@ -120,6 +121,7 @@ import { TopAudioControls } from '../components/TopAudioControls';
 import { apiClient, getServerNowMs } from '../engine/apiClient';
 import { soundEngine, type ExplainerPlaybackState } from '../engine/soundEngine';
 import { triggerHaptic } from '../utils/haptics';
+import type { KeyboardPointerMeta } from '../utils/keyboardHitTest';
 import {
   isTabHidden,
   startMatchFoundTitleFlash,
@@ -496,6 +498,50 @@ function ArenaRoundRunner({
   const clickOnlyVoiceCooldownRef = useRef<number>(0);
   const usedPointerInputRef = useRef(false);
   const usedKeyboardInputRef = useRef(false);
+  const usedTouchPointerRef = useRef(false);
+  const usedMousePointerRef = useRef(false);
+  const untrustedEventsCountRef = useRef(0);
+  const activeKeyDownPerfRef = useRef<Map<string, number>>(new Map());
+  const keyHoldDurationsMsRef = useRef<number[]>([]);
+  const activePointerDownPerfRef = useRef<Map<number, number>>(new Map());
+  const pointerHoldDurationsMsRef = useRef<number[]>([]);
+  const pointerCenterOffsetsRef = useRef<number[]>([]);
+
+  const buildInputIntegrityTelemetry = useCallback((): InputIntegrityTelemetry => {
+    const webdriverDetected =
+      typeof navigator !== 'undefined' &&
+      Boolean((navigator as { webdriver?: boolean }).webdriver);
+    const hasKb = usedKeyboardInputRef.current;
+    const hasTouch = usedTouchPointerRef.current;
+    const hasMouse = usedMousePointerRef.current;
+    const modalityCount = (hasKb ? 1 : 0) + (hasTouch ? 1 : 0) + (hasMouse ? 1 : 0);
+    const pointerTypeSummary: InputIntegrityTelemetry['pointerTypeSummary'] =
+      modalityCount > 1
+        ? 'mixed'
+        : hasKb
+          ? 'keyboard'
+          : hasTouch
+            ? 'touch'
+            : hasMouse
+              ? 'mouse'
+              : undefined;
+    return {
+      ...(webdriverDetected ? { webdriverDetected: true } : {}),
+      ...(untrustedEventsCountRef.current > 0
+        ? { untrustedEvents: untrustedEventsCountRef.current }
+        : {}),
+      ...(keyHoldDurationsMsRef.current.length > 0
+        ? { keyHoldDurationsMs: [...keyHoldDurationsMsRef.current] }
+        : {}),
+      ...(pointerHoldDurationsMsRef.current.length > 0
+        ? { pointerHoldDurationsMs: [...pointerHoldDurationsMsRef.current] }
+        : {}),
+      ...(pointerCenterOffsetsRef.current.length > 0
+        ? { pointerCenterOffsets: [...pointerCenterOffsetsRef.current] }
+        : {}),
+      ...(pointerTypeSummary ? { pointerTypeSummary } : {}),
+    };
+  }, []);
   const [submittedTimeMs, setSubmittedTimeMs] = useState<number | null>(null);
   const [tooEarlyFlash, setTooEarlyFlash] = useState(false);
   const tooEarlyTimerRef = useRef<number | null>(null);
@@ -1162,6 +1208,7 @@ function ArenaRoundRunner({
             timedOut,
             practiceGuideUsed: showKeyGuide,
             inputMode,
+            inputIntegrity: buildInputIntegrityTelemetry(),
           });
           if (res.timeMs !== null) {
             setSubmittedTimeMs(res.timeMs);
@@ -1185,7 +1232,7 @@ function ArenaRoundRunner({
       pendingRetryRef.current = exec;
       await exec();
     },
-    [audioProfile, onDismissHint, onSoloComplete, session, showKeyGuide]
+    [audioProfile, buildInputIntegrityTelemetry, onDismissHint, onSoloComplete, session, showKeyGuide]
   );
 
   const submitTwistAttempt = useCallback(
@@ -1215,6 +1262,7 @@ function ArenaRoundRunner({
             deadAtLetter: deadAtLetter ?? null,
             practiceGuideUsed: showKeyGuide,
             inputMode,
+            inputIntegrity: buildInputIntegrityTelemetry(),
           });
           soundEngine.playFinish(audioProfile);
         triggerHaptic('finish', hapticsEnabledRef.current);
@@ -1235,7 +1283,7 @@ function ArenaRoundRunner({
       pendingRetryRef.current = exec;
       await exec();
     },
-    [audioProfile, onDismissHint, onTwistComplete, session, showKeyGuide]
+    [audioProfile, buildInputIntegrityTelemetry, onDismissHint, onTwistComplete, session, showKeyGuide]
   );
 
   const submitLiveMatchRound = useCallback(
@@ -1261,6 +1309,7 @@ function ArenaRoundRunner({
             falseStarted: stateSnapshot.falseStarted,
             timedOut,
             inputMode,
+            inputIntegrity: buildInputIntegrityTelemetry(),
           });
           setLiveMatch(res.match);
           const opp = res.match.players.find((p) => p.userId !== viewerUserId);
@@ -1301,7 +1350,14 @@ function ArenaRoundRunner({
       pendingRetryRef.current = exec;
       await exec();
     },
-    [handleTerminalLiveMatch, liveMatch, session.kind, setLiveMatch, viewerUserId]
+    [
+      buildInputIntegrityTelemetry,
+      handleTerminalLiveMatch,
+      liveMatch,
+      session.kind,
+      setLiveMatch,
+      viewerUserId,
+    ]
   );
 
   const submitCupRoundAttempt = useCallback(
@@ -1314,6 +1370,12 @@ function ArenaRoundRunner({
         setSubmitting(true);
         setSubmitError(null);
         try {
+          const inputMode: RaceInputMode =
+            usedKeyboardInputRef.current && usedPointerInputRef.current
+              ? 'mixed'
+              : usedKeyboardInputRef.current
+                ? 'keyboard'
+                : 'pointer';
           const res = await apiClient.finishCupRound({
             dayKey: activeCup.cupDayKey,
             matchId: activeCup.match.matchId,
@@ -1322,6 +1384,8 @@ function ArenaRoundRunner({
             falseStarted: stateSnapshot.falseStarted,
             timedOut,
             practiceGuideUsed: showKeyGuide,
+            inputMode,
+            inputIntegrity: buildInputIntegrityTelemetry(),
           });
           if (res.finished && res.finishResponse) {
             soundEngine.playFinish(audioProfile);
@@ -1368,6 +1432,7 @@ function ArenaRoundRunner({
     [
       activeCup,
       audioProfile,
+      buildInputIntegrityTelemetry,
       cupRound,
       onCupComplete,
       onDismissHint,
@@ -1488,6 +1553,7 @@ function ArenaRoundRunner({
             fakeGoPenaltyMs: fakeGoPenaltyRef.current,
             practiceGuideUsed: showKeyGuide,
             inputMode,
+            inputIntegrity: buildInputIntegrityTelemetry(),
           });
           soundEngine.playFinish(audioProfile);
         triggerHaptic('finish', hapticsEnabledRef.current);
@@ -1508,7 +1574,7 @@ function ArenaRoundRunner({
       pendingRetryRef.current = exec;
       await exec();
     },
-    [audioProfile, onDismissHint, onTrollComplete, session, showKeyGuide]
+    [audioProfile, buildInputIntegrityTelemetry, onDismissHint, onTrollComplete, session, showKeyGuide]
   );
 
   const submitCustomAttempt = useCallback(
@@ -1528,6 +1594,7 @@ function ArenaRoundRunner({
               : usedKeyboardInputRef.current
                 ? 'keyboard'
                 : 'pointer';
+          const inputIntegrity = buildInputIntegrityTelemetry();
           const res: CustomChallengeFinishPayload = session.customSession.isDraftSetup
             ? await apiClient.finishDraftGhostRun({
                 raceId: session.customSession.raceId,
@@ -1536,6 +1603,7 @@ function ArenaRoundRunner({
                 falseStarted: stateSnapshot.falseStarted,
                 timedOut,
                 inputMode,
+                inputIntegrity,
               })
             : await apiClient.finishCustomChallenge({
                 raceId: session.customSession.raceId,
@@ -1544,6 +1612,7 @@ function ArenaRoundRunner({
                 falseStarted: stateSnapshot.falseStarted,
                 timedOut,
                 inputMode,
+                inputIntegrity,
                 deferHostLock: session.customSession.isHostSetup,
               });
           soundEngine.playFinish(audioProfile);
@@ -1565,7 +1634,7 @@ function ArenaRoundRunner({
       pendingRetryRef.current = exec;
       await exec();
     },
-    [audioProfile, onCustomComplete, onDismissHint, session]
+    [audioProfile, buildInputIntegrityTelemetry, onCustomComplete, onDismissHint, session]
   );
 
   const submitFriendGhostAttempt = useCallback(
@@ -2819,6 +2888,7 @@ function ArenaRoundRunner({
       opts?: {
         shiftSatisfied?: boolean | undefined;
         inputMethod?: 'keyboard' | 'pointer' | undefined;
+        pointerMeta?: KeyboardPointerMeta | undefined;
       }
     ) => {
       const keyTs = keyDownTsPerf ?? performance.now();
@@ -2845,8 +2915,26 @@ function ArenaRoundRunner({
       // Schedule sound FIRST before any state mutation so key -> audio latency stays < 15ms
       const cleaned = extractLetter(rawKey);
       if (current.phase === 'racing' && cleaned !== null) {
-        if (opts?.inputMethod === 'keyboard') usedKeyboardInputRef.current = true;
-        else if (opts?.inputMethod === 'pointer') usedPointerInputRef.current = true;
+        if (opts?.inputMethod === 'keyboard') {
+          usedKeyboardInputRef.current = true;
+        } else if (opts?.inputMethod === 'pointer') {
+          usedPointerInputRef.current = true;
+          const pType = opts.pointerMeta?.pointerType;
+          if (pType === 'touch' || pType === 'pen') {
+            usedTouchPointerRef.current = true;
+          } else if (pType === 'mouse' || pType === 'click') {
+            usedMousePointerRef.current = true;
+          }
+          if (typeof opts.pointerMeta?.pointerId === 'number') {
+            activePointerDownPerfRef.current.set(opts.pointerMeta.pointerId, keyTs);
+          }
+          if (
+            typeof opts.pointerMeta?.centerOffsetNorm === 'number' &&
+            pointerCenterOffsetsRef.current.length < 64
+          ) {
+            pointerCenterOffsetsRef.current.push(opts.pointerMeta.centerOffsetNorm);
+          }
+        }
       }
       const shiftSatisfied =
         !requireShift || Boolean(opts?.shiftSatisfied || shiftLockedRef.current);
@@ -3349,6 +3437,35 @@ function ArenaRoundRunner({
     }, 1800);
   }, []);
 
+  const showHardwareKeyboardRequiredWarning = useCallback(() => {
+    if (typingRef.current.phase !== 'countdown' && typingRef.current.phase !== 'racing') {
+      return;
+    }
+    setClickOnlyBlockedBanner('Hardware keyboard required. Type on your physical keyboard.');
+    if (clickOnlyBannerTimerRef.current !== null) {
+      window.clearTimeout(clickOnlyBannerTimerRef.current);
+    }
+    clickOnlyBannerTimerRef.current = window.setTimeout(() => {
+      clickOnlyBannerTimerRef.current = null;
+      setClickOnlyBlockedBanner(null);
+    }, 2000);
+  }, []);
+
+  const handleUntrustedInputEvent = useCallback(() => {
+    if (typingRef.current.phase === 'countdown' || typingRef.current.phase === 'racing') {
+      untrustedEventsCountRef.current += 1;
+    }
+  }, []);
+
+  const handlePointerRelease = useCallback((pointerId: number, tsPerf: number) => {
+    const downTs = activePointerDownPerfRef.current.get(pointerId);
+    if (downTs === undefined) return;
+    activePointerDownPerfRef.current.delete(pointerId);
+    if (pointerHoldDurationsMsRef.current.length < 64) {
+      pointerHoldDurationsMsRef.current.push(Math.max(0, Math.round(tsPerf - downTs)));
+    }
+  }, []);
+
   const isLiveReadyCheck = session.kind === 'live-match' && liveMatch?.status === 'ready-check';
   const isLiveRoundBreak = session.kind === 'live-match' && liveMatch?.status === 'round-over';
   const isCupRoundBreak = session.kind === 'cup-match' && activeCup?.sessionStatus === 'round-break';
@@ -3360,7 +3477,13 @@ function ArenaRoundRunner({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!e.isTrusted || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) {
+      if (!e.isTrusted) {
+        if (typingRef.current.phase === 'countdown' || typingRef.current.phase === 'racing') {
+          untrustedEventsCountRef.current += 1;
+        }
+        return;
+      }
+      if (e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) {
         return;
       }
 
@@ -3460,6 +3583,9 @@ function ArenaRoundRunner({
           effectiveLetter = remapPhysicalKeyForDisplayedRows(letter, displayedRows);
         }
       }
+      if (typingRef.current.phase === 'racing' || typingRef.current.phase === 'countdown') {
+        activeKeyDownPerfRef.current.set(e.code || letter, keyTs);
+      }
       handleLetterInput(effectiveLetter, keyTs, {
         shiftSatisfied: e.shiftKey || e.getModifierState('CapsLock'),
         inputMethod: 'keyboard',
@@ -3467,10 +3593,23 @@ function ArenaRoundRunner({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (!e.isTrusted || e.isComposing || !settings.keyUpSound || isClickOnlyMode) {
+      if (!e.isTrusted || e.isComposing || isClickOnlyMode) {
         return;
       }
-      if (typingRef.current.phase === 'racing' && extractLetter(e.key)) {
+      const keyId = e.code || extractKeyboardEventLetter(e) || '';
+      if (keyId) {
+        const downTs = activeKeyDownPerfRef.current.get(keyId);
+        if (downTs !== undefined) {
+          activeKeyDownPerfRef.current.delete(keyId);
+          if (
+            (typingRef.current.phase === 'racing' || typingRef.current.phase === 'finished') &&
+            keyHoldDurationsMsRef.current.length < 64
+          ) {
+            keyHoldDurationsMsRef.current.push(Math.max(0, Math.round(performance.now() - downTs)));
+          }
+        }
+      }
+      if (settings.keyUpSound && typingRef.current.phase === 'racing' && extractLetter(e.key)) {
         soundEngine.playKeyUp(audioProfile);
       }
     };
@@ -5292,9 +5431,18 @@ function ArenaRoundRunner({
 
         {showFirstRaceHint && typingState.cursor < 4 && typingState.phase !== 'ready' && (
           <div className="rounded-xl border border-accent/25 bg-accent/10 px-3 py-1.5 text-center text-xs font-semibold text-accent">
-            {isClickOnlyMode
-              ? 'Click each letter key below once GO! appears.'
-              : 'Type each letter on your physical keyboard (or click keys below) as soon as GO! appears.'}
+            {isClickOnlyMode ? (
+              'Click each letter key below once GO! appears.'
+            ) : (
+              <>
+                <span className="hidden sm:inline">
+                  Type each letter on your physical keyboard as soon as GO! appears.
+                </span>
+                <span className="sm:hidden">
+                  Tap each letter on the keyboard below as soon as GO! appears.
+                </span>
+              </>
+            )}
           </div>
         )}
 
@@ -5418,7 +5566,13 @@ function ArenaRoundRunner({
             keyDisplayMap={trollKeyDisplayMap}
             modeBadge={keyboardModeBadge}
             countdownSprint={countdownSprint}
-            onLetterPress={(l) => handleLetterInput(l, undefined, { inputMethod: 'pointer' })}
+            blockDesktopMouse={!isClickOnlyMode}
+            onMouseBlocked={showHardwareKeyboardRequiredWarning}
+            onUntrustedEvent={handleUntrustedInputEvent}
+            onPointerRelease={handlePointerRelease}
+            onLetterPress={(l, meta) =>
+              handleLetterInput(l, undefined, { inputMethod: 'pointer', pointerMeta: meta })
+            }
           />
         </div>
 

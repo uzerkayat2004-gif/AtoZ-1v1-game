@@ -14,6 +14,7 @@ import type {
   GameSettings,
   GhostRun,
   InitPayload,
+  InputIntegrityTelemetry,
   KeyLogEntry,
   LeaderboardResponse,
   LivePulseData,
@@ -392,6 +393,7 @@ export const apiClient = {
     if (
       isRemoteMultiplayerConfigured() &&
       res.accepted &&
+      !res.unverified &&
       hasSubmittableScore &&
       !res.isPractice &&
       !body.practiceGuideUsed &&
@@ -415,6 +417,7 @@ export const apiClient = {
             monthKey: dayKey.slice(0, 7),
             keyLog: body.keyLog,
             inputMode: body.inputMode,
+            inputIntegrity: body.inputIntegrity,
             falseStarted: body.falseStarted,
           },
           claim
@@ -471,6 +474,7 @@ export const apiClient = {
             monthKey: dayKey.slice(0, 7),
             keyLog: body.keyLog,
             inputMode: body.inputMode,
+            inputIntegrity: body.inputIntegrity,
             falseStarted: body.falseStarted,
           },
           claim
@@ -502,6 +506,7 @@ export const apiClient = {
             monthKey: dayKey.slice(0, 7),
             keyLog: body.keyLog,
             inputMode: body.inputMode,
+            inputIntegrity: body.inputIntegrity,
             falseStarted: body.falseStarted,
           },
           claim
@@ -642,6 +647,8 @@ export const apiClient = {
     falseStarted: boolean;
     timedOut: boolean;
     practiceGuideUsed?: boolean;
+    inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
+    inputIntegrity?: InputIntegrityTelemetry | undefined;
   }): Promise<{
     finished: boolean;
     session: CupStartMatchResponse;
@@ -903,6 +910,7 @@ export const apiClient = {
                 entry: myEntry,
                 keyLog: body.keyLog,
                 inputMode: body.inputMode,
+                inputIntegrity: body.inputIntegrity,
                 falseStarted: body.falseStarted,
               },
               claim
@@ -1269,6 +1277,7 @@ export const apiClient = {
     falseStarted: boolean;
     timedOut?: boolean;
     inputMode?: 'keyboard' | 'pointer' | 'mixed';
+    inputIntegrity?: InputIntegrityTelemetry | undefined;
   }): Promise<{ match: MatchState; serverNow: number }> {
     if (!isRemoteMatchId(body.matchId)) {
       return localStore.finishMatchRound(body);

@@ -151,6 +151,7 @@ import type {
   GameSettings,
   GhostRun,
   InitPayload,
+  InputIntegrityTelemetry,
   KeyLogEntry,
   LeaderboardResponse,
   LeaderboardRow,
@@ -866,6 +867,7 @@ function evaluateRunKeyLog(params: {
   startedAtMs?: number | null | undefined;
   nowMs?: number | undefined;
   mistakeStunMs?: number | undefined;
+  inputIntegrity?: InputIntegrityTelemetry | undefined;
 }): NormalizedKeyLogResult {
   const nowMs = params.nowMs ?? nowSyncedMs();
   const startedAtMs =
@@ -887,6 +889,7 @@ function evaluateRunKeyLog(params: {
       ? { maxKeyTimestampMs: params.limitMs + 1500 }
       : {}),
     mistakeStunMs: params.mistakeStunMs,
+    ...(params.inputIntegrity ? { inputIntegrity: params.inputIntegrity } : {}),
   };
   const res = validateKeyLog(input);
   if (res.valid) {
@@ -1849,6 +1852,7 @@ export const localStore = {
       startedAtMs: race?.startedAt ?? null,
       nowMs: nowSyncedMs(),
       mistakeStunMs: rule?.typoTaxMs !== undefined ? 0 : undefined,
+      inputIntegrity: body.inputIntegrity,
     });
 
     const mistakeCount = body.keyLog.filter((e) => !e[2]).length;
@@ -1882,7 +1886,7 @@ export const localStore = {
 
     let isNewPb = false;
     let improvedToday = false;
-    if (passed && !isPractice) {
+    if (passed && !isPractice && !validation.flaggedUnverified) {
       const offsets = extractOffsetsFromKeyLog(body.keyLog);
       accumulateLetterStats(state.profile, sequence, body.keyLog);
 
@@ -2271,6 +2275,7 @@ export const localStore = {
     falseStarted: boolean;
     timedOut?: boolean;
     inputMode?: 'keyboard' | 'pointer' | 'mixed';
+    inputIntegrity?: InputIntegrityTelemetry | undefined;
   }): Promise<{ match: MatchState; serverNow: number }> {
     const state = loadPersistedState();
     const match = activeMatches.get(body.matchId);
@@ -2298,17 +2303,18 @@ export const localStore = {
       timedOut: Boolean(body.timedOut),
       startedAtMs: match.roundStartAt,
       nowMs: nowSyncedMs(),
+      inputIntegrity: body.inputIntegrity,
     });
 
     const selfSub: RoundSubmission = {
       userId: selfId,
       finished: true,
-      validTimeMs: val.accepted && val.completed ? val.timeMs : null,
-      cursor: val.reachedIndex,
+      validTimeMs: val.accepted && val.completed && !val.flaggedUnverified ? val.timeMs : null,
+      cursor: val.flaggedUnverified ? 0 : val.reachedIndex,
       mistakes: body.mistakes ?? body.keyLog.filter((k) => !k[2]).length,
       accuracyPct: val.accuracyPct,
       forfeited: false,
-      unverified: !val.accepted,
+      unverified: !val.accepted || val.flaggedUnverified,
       submittedAtMs: Date.now(),
     };
     const oppSub: RoundSubmission = {
@@ -2831,6 +2837,8 @@ export const localStore = {
     falseStarted: boolean;
     timedOut: boolean;
     practiceGuideUsed?: boolean;
+    inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
+    inputIntegrity?: InputIntegrityTelemetry | undefined;
   }): Promise<{
     finished: boolean;
     session: CupStartMatchResponse;
@@ -2927,10 +2935,13 @@ export const localStore = {
     const val = evaluateRunKeyLog({
       expectedLength: roundData.sequence.length,
       keyLog: body.keyLog,
+      inputMode: body.inputMode,
       falseStarted: body.falseStarted,
       timedOut: body.timedOut,
+      inputIntegrity: body.inputIntegrity,
     });
-    const playerTimeMs = val.accepted && val.completed ? val.timeMs : null;
+    const playerTimeMs =
+      val.accepted && val.completed && !val.flaggedUnverified ? val.timeMs : null;
     const ghostCompleted = roundData.ghost.completed !== false;
     const ghostTimeMs = ghostCompleted ? roundData.ghost.totalMs : null;
     const ghostCursor = ghostCompleted
@@ -3469,9 +3480,10 @@ export const localStore = {
       falseStarted: body.falseStarted,
       timedOut: Boolean(body.timedOut),
       startedAtMs: race?.startedAt ?? null,
+      inputIntegrity: body.inputIntegrity,
     });
     const completed = !sdEval.suddenDeathDied && val.completed;
-    const passed = val.accepted && completed;
+    const passed = val.accepted && !val.flaggedUnverified && completed;
     const timeMs = passed ? val.timeMs : null;
     const isPractice = Boolean(body.practiceGuideUsed);
     const bossTargetMs = race?.bossTargetMs ?? twist.defaultBossMs;
@@ -3720,6 +3732,7 @@ export const localStore = {
       serverNowMs: nowSyncedMs(),
       fakeGoPenaltyMs: body.fakeGoPenaltyMs ?? 0,
       allowIncomplete: Boolean(body.timedOut),
+      inputIntegrity: body.inputIntegrity,
     });
     const blockedByClickOnly =
       Boolean(race?.clickOnly) &&
@@ -3735,7 +3748,7 @@ export const localStore = {
       : rawVal;
     const isPractice = Boolean(body.practiceGuideUsed) || Boolean(race?.isPracticeVariant);
     const targetMs = race?.gremlinTargetMs ?? computeGremlinTargetMs(pranks, [], dk);
-    const passed = val.valid && val.completed;
+    const passed = val.valid && !val.flaggedUnverified && val.completed;
     const finalTimeMs = passed ? val.totalTimeMs : null;
     const beatGremlin = !isPractice && passed && finalTimeMs !== null && finalTimeMs < targetMs;
 
@@ -4210,6 +4223,7 @@ export const localStore = {
     falseStarted: boolean;
     timedOut?: boolean;
     inputMode?: 'keyboard' | 'pointer' | 'mixed';
+    inputIntegrity?: InputIntegrityTelemetry | undefined;
   }): Promise<{
     accepted: boolean;
     isHostSetup: true;
@@ -4249,10 +4263,11 @@ export const localStore = {
         falseStarted: body.falseStarted,
         timedOut: Boolean(body.timedOut),
         startedAtMs: race.startedAt,
+        inputIntegrity: body.inputIntegrity,
       });
       const completed = !sdEval.suddenDeathDied && val.completed;
       const withinLimit = val.timeMs !== null && val.timeMs <= race.limitMs;
-      const passed = val.accepted && completed && withinLimit;
+      const passed = val.accepted && !val.flaggedUnverified && completed && withinLimit;
       const timeMs = passed ? val.timeMs : null;
 
       if (val.accepted) {
@@ -4633,6 +4648,7 @@ export const localStore = {
     falseStarted: boolean;
     timedOut?: boolean;
     inputMode?: 'keyboard' | 'pointer' | 'mixed';
+    inputIntegrity?: InputIntegrityTelemetry | undefined;
     deferHostLock?: boolean | undefined;
   }): Promise<{
     accepted: boolean;
@@ -4680,11 +4696,12 @@ export const localStore = {
         falseStarted: body.falseStarted,
         timedOut: Boolean(body.timedOut),
         startedAtMs: race.startedAt,
+        inputIntegrity: body.inputIntegrity,
       });
 
       const completed = !sdEval.suddenDeathDied && val.completed;
       const withinLimit = val.timeMs !== null && val.timeMs <= race.limitMs;
-      const passed = val.accepted && completed && withinLimit;
+      const passed = val.accepted && !val.flaggedUnverified && completed && withinLimit;
       const timeMs = passed ? val.timeMs : null;
       const uid = state.profile.userId;
       const now = Date.now();

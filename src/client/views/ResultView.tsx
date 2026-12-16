@@ -1233,7 +1233,7 @@ export function ResultView({
                   <span>
                     {!data.accepted && data.reason
                       ? data.reason
-                      : 'Sub-2.6s pace flagged as unverified for anti-cheat review'}
+                      : 'Run flagged as unverified for anti-cheat review'}
                   </span>
                 </div>
               )}

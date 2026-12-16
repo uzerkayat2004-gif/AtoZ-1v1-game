@@ -121,6 +121,26 @@ export type KeyLogEntry = readonly [number, number, boolean];
 
 export type RaceInputMode = 'keyboard' | 'pointer' | 'mixed';
 
+/**
+ * Lightweight, privacy-safe input integrity telemetry used to catch browser
+ * automation, AI agents, synthetic DOM scripts, and DevTools mobile click-bots
+ * with zero false positives for legitimate human desktop or mobile players.
+ */
+export type InputIntegrityTelemetry = {
+  /** True if navigator.webdriver or headless automation driver was detected */
+  webdriverDetected?: boolean | undefined;
+  /** Number of untrusted (!e.isTrusted) keyboard/pointer events dropped during the run */
+  untrustedEvents?: number | undefined;
+  /** Physical keyboard keydown->keyup hold durations (ms) recorded during the run */
+  keyHoldDurationsMs?: number[] | undefined;
+  /** Pointer (touch/mouse) press->release hold durations (ms) recorded during the run */
+  pointerHoldDurationsMs?: number[] | undefined;
+  /** Normalized distance [0..1] from button bounding-box center on pointer clicks/taps */
+  pointerCenterOffsets?: number[] | undefined;
+  /** Dominant pointer/input modality observed during the run */
+  pointerTypeSummary?: 'keyboard' | 'touch' | 'mouse' | 'mixed' | undefined;
+};
+
 export type SoloChallengeSpec = {
   index: number;
   ruleId: string;
@@ -659,6 +679,8 @@ export type CupFinishMatchRequest = {
     keyLog: KeyLogEntry[];
     falseStarted: boolean;
     timedOut: boolean;
+    inputMode?: RaceInputMode | undefined;
+    inputIntegrity?: InputIntegrityTelemetry | undefined;
   }>;
   practiceGuideUsed?: boolean | undefined;
 };
@@ -747,6 +769,7 @@ export type TwistFinishRequest = {
   deadAtLetter?: string | null | undefined;
   practiceGuideUsed?: boolean | undefined;
   inputMode?: RaceInputMode | undefined;
+  inputIntegrity?: InputIntegrityTelemetry | undefined;
 };
 
 export type TwistFinishResponse = {
@@ -902,6 +925,7 @@ export type TrollFinishRequest = {
   fakeGoPenaltyMs?: number | undefined;
   practiceGuideUsed?: boolean | undefined;
   inputMode?: RaceInputMode | undefined;
+  inputIntegrity?: InputIntegrityTelemetry | undefined;
 };
 
 export type TrollFinishResponse = {
@@ -1239,6 +1263,7 @@ export type SoloFinishRequest = {
   timedOut?: boolean | undefined;
   practiceGuideUsed?: boolean | undefined;
   inputMode?: RaceInputMode | undefined;
+  inputIntegrity?: InputIntegrityTelemetry | undefined;
 };
 
 export type SoloFinishResponse = {

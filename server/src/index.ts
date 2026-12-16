@@ -13,7 +13,11 @@ import type {
   QueueType,
   RaceInputMode,
 } from '../../src/shared/types';
-import { describeValidationRejection, validateKeyLog } from '../../src/shared/validation';
+import {
+  describeValidationRejection,
+  sanitizeInputIntegrity,
+  validateKeyLog,
+} from '../../src/shared/validation';
 import {
   createRaceStartReceiptD1,
   fetchGlobalBoards,
@@ -256,6 +260,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         monthKey: parsed.data.monthKey ?? getUtcDayKey(Date.now(), null).slice(0, 7),
         keyLog: parsed.data.keyLog,
         inputMode: parsed.data.inputMode,
+        inputIntegrity: sanitizeInputIntegrity(parsed.data.inputIntegrity),
         falseStarted: parsed.data.falseStarted,
       });
       return jsonResponse(res, res.ok ? 200 : 400, request, env);
@@ -421,6 +426,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           participant?: import('../../src/shared/types').CustomChallengeParticipant;
           keyLog?: KeyLogEntry[];
           inputMode?: RaceInputMode;
+          inputIntegrity?: unknown;
           falseStarted?: boolean;
         }>(request, 32768);
         if (!parsed.ok) return jsonResponse({ error: parsed.error }, parsed.status, request, env);
@@ -452,6 +458,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
             }
             const lastT = effectiveKeyLog[effectiveKeyLog.length - 1]?.[1] ?? 0;
             const firstT = effectiveKeyLog[0]?.[1] ?? 0;
+            const cleanIntegrity = sanitizeInputIntegrity(parsed.data.inputIntegrity);
             const check = validateKeyLog({
               keyLog: effectiveKeyLog,
               expectedLength: existing.sequence.length,
@@ -460,6 +467,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
               falseStarted: Boolean(parsed.data.falseStarted),
               clickOnly: Boolean(existing.clickOnly || existing.mirrored),
               ...(parsed.data.inputMode ? { inputMode: parsed.data.inputMode } : {}),
+              ...(cleanIntegrity ? { inputIntegrity: cleanIntegrity } : {}),
+              strictBotHeuristics: true,
             });
             if (!check.valid) {
               return jsonResponse(

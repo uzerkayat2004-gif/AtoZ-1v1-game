@@ -848,6 +848,7 @@ export class MatchDO extends DurableObject<Env> {
         falseStarted: boolean;
         timedOut?: boolean;
         inputMode?: 'keyboard' | 'pointer' | 'mixed';
+        inputIntegrity?: unknown;
       }>(request);
       if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);
 
@@ -872,6 +873,10 @@ export class MatchDO extends DurableObject<Env> {
         falseStarted: Boolean(parsed.data.falseStarted),
         timedOut: Boolean(parsed.data.timedOut),
         inputMode: parsed.data.inputMode,
+        inputIntegrity: parsed.data.inputIntegrity as
+          | import('../../src/shared/types').InputIntegrityTelemetry
+          | undefined,
+        strictBotHeuristics: true,
         nowMs: now,
       });
       match.submissions[callerId] = sub;

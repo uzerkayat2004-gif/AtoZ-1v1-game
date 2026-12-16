@@ -11,6 +11,7 @@ import type {
   FriendRoom,
   FriendRoomCreateRequest,
   GhostRun,
+  InputIntegrityTelemetry,
   KeyLogEntry,
   LeaderboardResponse,
   LivePulseData,
@@ -728,6 +729,7 @@ export const remoteMultiplayer = {
       falseStarted: boolean;
       timedOut?: boolean;
       inputMode?: 'keyboard' | 'pointer' | 'mixed';
+      inputIntegrity?: InputIntegrityTelemetry | undefined;
     },
     claim: RemotePlayerClaim
   ): Promise<{ match: MatchState; serverNow: number }> {
@@ -811,6 +813,7 @@ export const remoteMultiplayer = {
       monthKey: string;
       keyLog: KeyLogEntry[];
       inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
+      inputIntegrity?: InputIntegrityTelemetry | undefined;
       falseStarted?: boolean | undefined;
     },
     claim: RemotePlayerClaim
@@ -881,6 +884,7 @@ export const remoteMultiplayer = {
       participant?: CustomChallengeParticipant | undefined;
       keyLog?: KeyLogEntry[] | undefined;
       inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
+      inputIntegrity?: InputIntegrityTelemetry | undefined;
       falseStarted?: boolean | undefined;
     },
     claim: RemotePlayerClaim
@@ -1017,6 +1021,8 @@ export const remoteMultiplayer = {
       falseStarted: boolean;
       timedOut: boolean;
       practiceGuideUsed?: boolean;
+      inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
+      inputIntegrity?: InputIntegrityTelemetry | undefined;
     },
     claim: RemotePlayerClaim
   ): Promise<{

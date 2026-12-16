@@ -6,6 +6,7 @@ import { hash32, mulberry32, seededRange } from './rng';
 import { ALPHABET } from './sequences';
 import type {
   GhostRun,
+  InputIntegrityTelemetry,
   KeyLogEntry,
   TrollChaosVariantId,
   TrollChaosVariantSpec,
@@ -13,6 +14,7 @@ import type {
   TrollPrankSpec,
   TrollVoiceCategory,
 } from './types';
+import { evaluateInputIntegrity } from './validation';
 
 export const TROLL_LIMIT_MS = 50_000;
 export const TROLL_FAKE_GO_PENALTY_MS = 1_000;
@@ -607,6 +609,8 @@ export function validateTrollKeyLog(params: {
   fakeGoPenaltyMs?: number | undefined;
   allowIncomplete?: boolean | undefined;
   maxWallClockLagMs?: number | undefined;
+  inputIntegrity?: InputIntegrityTelemetry | undefined;
+  strictBotHeuristics?: boolean | undefined;
 }): {
   valid: boolean;
   reason?: string | undefined;
@@ -759,7 +763,14 @@ export function validateTrollKeyLog(params: {
   }
 
   const equivalent26Ms = (rawTypingMs * 26) / expectedSequenceLength;
-  const flaggedUnverified = equivalent26Ms < 2_600;
+  const integrityCheck = evaluateInputIntegrity({
+    keyLog,
+    clickOnly: true,
+    inputMode: 'pointer',
+    telemetry: params.inputIntegrity,
+    strictBotHeuristics: params.strictBotHeuristics,
+  });
+  const flaggedUnverified = equivalent26Ms < 2_600 || integrityCheck.flaggedUnverified;
 
   void expectedCorrectHits;
   const totalTimeMs = rawTypingMs + penaltyMs;

@@ -15,6 +15,7 @@ import { generateSequence, getDailyDuelRoundInfo } from '../../src/shared/sequen
 import type {
   BotRoundSchedule,
   EloChangeSummary,
+  InputIntegrityTelemetry,
   KeyLogEntry,
   MatchState,
   QueueParticipant,
@@ -24,6 +25,7 @@ import type {
 } from '../../src/shared/types';
 import {
   describeValidationRejection,
+  sanitizeInputIntegrity,
   validateKeyLog,
   type KeyLogValidationInput,
 } from '../../src/shared/validation';
@@ -267,6 +269,8 @@ export function validateMatchRoundSubmission(params: {
   timedOut: boolean;
   mistakes?: number | undefined;
   inputMode?: 'keyboard' | 'pointer' | 'mixed' | undefined;
+  inputIntegrity?: InputIntegrityTelemetry | undefined;
+  strictBotHeuristics?: boolean | undefined;
   nowMs: number;
 }): RoundSubmission {
   if (!params.match.roundStartAt || params.match.roundStartAt <= 0 || params.nowMs < params.match.roundStartAt) {
@@ -288,6 +292,7 @@ export function validateMatchRoundSubmission(params: {
   const clickOnly = Boolean(
     params.match.clickOnly || params.match.mirrored
   );
+  const cleanIntegrity = sanitizeInputIntegrity(params.inputIntegrity);
   const input: KeyLogValidationInput = {
     keyLog: params.keyLog,
     expectedLength: params.match.sequence.length,
@@ -300,6 +305,8 @@ export function validateMatchRoundSubmission(params: {
     wallClockToleranceMs: 1200,
     maxWallClockLagMs: Math.max(15_000, params.match.roundLimitMs + 15_000),
     mistakeStunMs: undefined,
+    ...(cleanIntegrity ? { inputIntegrity: cleanIntegrity } : {}),
+    ...(params.strictBotHeuristics ? { strictBotHeuristics: true } : {}),
   };
 
   const val = validateKeyLog(input);

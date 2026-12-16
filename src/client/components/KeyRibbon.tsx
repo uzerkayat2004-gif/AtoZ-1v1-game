@@ -6,7 +6,10 @@ import {
   getRunSliceInfo,
 } from '../../shared/qwertyLayout';
 import type { RoundPhase } from '../../shared/typingEngine';
-import { createKeyboardPointerController } from '../utils/keyboardHitTest';
+import {
+  createKeyboardPointerController,
+  type KeyboardPointerMeta,
+} from '../utils/keyboardHitTest';
 import { MechanicalKeyboard3D } from './MechanicalKeyboard3D';
 
 type KeyRibbonProps = {
@@ -44,7 +47,11 @@ type KeyRibbonProps = {
   spaceLabel?: string | undefined;
   hideRunProgress?: boolean | undefined;
   countdownSprint?: boolean | undefined;
-  onLetterPress?: ((letter: string) => void) | undefined;
+  blockDesktopMouse?: boolean | undefined;
+  onMouseBlocked?: (() => void) | undefined;
+  onUntrustedEvent?: (() => void) | undefined;
+  onPointerRelease?: ((pointerId: number, tsPerf: number) => void) | undefined;
+  onLetterPress?: ((letter: string, meta?: KeyboardPointerMeta) => void) | undefined;
 };
 
 function PhoneQwertyKeyboard({
@@ -62,6 +69,11 @@ function PhoneQwertyKeyboard({
   hideActiveHighlight = false,
   showKeyGuide = false,
   customRows,
+  clickOnly = false,
+  blockDesktopMouse = false,
+  onMouseBlocked,
+  onUntrustedEvent,
+  onPointerRelease,
   onLetterPress,
   keyDisplayMap,
 }: {
@@ -91,7 +103,11 @@ function PhoneQwertyKeyboard({
       >
     | undefined;
   modeBadge?: string | null | undefined;
-  onLetterPress?: ((letter: string) => void) | undefined;
+  blockDesktopMouse?: boolean | undefined;
+  onMouseBlocked?: (() => void) | undefined;
+  onUntrustedEvent?: (() => void) | undefined;
+  onPointerRelease?: ((pointerId: number, tsPerf: number) => void) | undefined;
+  onLetterPress?: ((letter: string, meta?: KeyboardPointerMeta) => void) | undefined;
 }) {
   const dockRef = useRef<HTMLDivElement | null>(null);
   const controller = useMemo(
@@ -99,6 +115,14 @@ function PhoneQwertyKeyboard({
     []
   );
   useEffect(() => () => controller.reset(), [controller]);
+  const pointerGuard = useMemo(
+    () => ({
+      blockMouse: blockDesktopMouse && !clickOnly,
+      onMouseBlocked,
+      onUntrustedEvent,
+    }),
+    [blockDesktopMouse, clickOnly, onMouseBlocked, onUntrustedEvent]
+  );
 
   const rows = customRows ?? getQwertyRowsForDisplay(mirrored);
   const effectiveGuide = Boolean(showKeyGuide && !blackout && !hideActiveHighlight);
@@ -124,7 +148,27 @@ function PhoneQwertyKeyboard({
       onPointerDown={
         onLetterPress
           ? (e) => {
-              controller.handleGridPointerDown(dockRef.current, e, onLetterPress, 28);
+              controller.handleGridPointerDown(
+                dockRef.current,
+                e,
+                onLetterPress,
+                28,
+                pointerGuard
+              );
+            }
+          : undefined
+      }
+      onPointerUp={
+        onPointerRelease
+          ? (e) => {
+              onPointerRelease(e.pointerId, performance.now());
+            }
+          : undefined
+      }
+      onPointerCancel={
+        onPointerRelease
+          ? (e) => {
+              onPointerRelease(e.pointerId, performance.now());
             }
           : undefined
       }
@@ -169,14 +213,14 @@ function PhoneQwertyKeyboard({
                   onPointerDown={
                     onLetterPress
                       ? (e) => {
-                          controller.handleKeyPointerDown(letter, e, onLetterPress);
+                          controller.handleKeyPointerDown(letter, e, onLetterPress, pointerGuard);
                         }
                       : undefined
                   }
                   onClick={
                     onLetterPress
                       ? (e) => {
-                          controller.handleKeyClick(letter, e, onLetterPress);
+                          controller.handleKeyClick(letter, e, onLetterPress, pointerGuard);
                         }
                       : undefined
                   }
@@ -237,6 +281,10 @@ export function KeyRibbon({
   spaceLabel: customSpaceLabel,
   hideRunProgress = false,
   countdownSprint = false,
+  blockDesktopMouse = false,
+  onMouseBlocked,
+  onUntrustedEvent,
+  onPointerRelease,
   onLetterPress,
   keyDisplayMap,
 }: KeyRibbonProps) {
@@ -329,10 +377,15 @@ export function KeyRibbon({
           shakeKey={shakeKey}
           mirrored={mirrored}
           blackout={blackout}
+          clickOnly={clickOnly}
           hideActiveHighlight={hideActiveHighlight}
           showKeyGuide={effectiveGuide}
           customRows={customRows}
           keyDisplayMap={keyDisplayMap}
+          blockDesktopMouse={blockDesktopMouse}
+          onMouseBlocked={onMouseBlocked}
+          onUntrustedEvent={onUntrustedEvent}
+          onPointerRelease={onPointerRelease}
           onLetterPress={onLetterPress}
         />
       </div>
@@ -361,6 +414,10 @@ export function KeyRibbon({
           onToggleShift={requireShift ? onToggleShift : undefined}
           spaceLabel={spaceLabel}
           modeBadge={modeBadge}
+          blockDesktopMouse={blockDesktopMouse}
+          onMouseBlocked={onMouseBlocked}
+          onUntrustedEvent={onUntrustedEvent}
+          onPointerRelease={onPointerRelease}
           onLetterPress={onLetterPress}
         />
       </div>

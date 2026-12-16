@@ -4,17 +4,50 @@ const POINTER_CLICK_DEDUPE_WINDOW_MS = 1000;
 
 export type PointerDownLike = {
   pointerType: string;
+  pointerId?: number | undefined;
   button: number;
   clientX: number;
   clientY: number;
+  isTrusted?: boolean | undefined;
   target: EventTarget | null;
+  currentTarget?: EventTarget | null | undefined;
   preventDefault: () => void;
   stopPropagation: () => void;
 };
 
 export type ClickLike = {
+  isTrusted?: boolean | undefined;
+  detail?: number | undefined;
   preventDefault?: (() => void) | undefined;
 };
+
+export type KeyboardPointerMeta = {
+  pointerType: string;
+  pointerId?: number | undefined;
+  centerOffsetNorm?: number | undefined;
+};
+
+export type KeyboardPointerGuard = {
+  /** When true, desktop mouse clicks on letter keys are blocked (touch/pen still allowed). */
+  blockMouse?: boolean | undefined;
+  onMouseBlocked?: (() => void) | undefined;
+  onUntrustedEvent?: (() => void) | undefined;
+};
+
+function computeCenterOffsetNorm(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; right: number; top: number; bottom: number; width?: number; height?: number }
+): number | undefined {
+  const w = rect.width ?? rect.right - rect.left;
+  const h = rect.height ?? rect.bottom - rect.top;
+  if (w <= 0 || h <= 0) return undefined;
+  const cx = rect.left + w / 2;
+  const cy = rect.top + h / 2;
+  const dx = (clientX - cx) / (w / 2);
+  const dy = (clientY - cy) / (h / 2);
+  return Math.round(Math.hypot(dx, dy) * 1000) / 1000;
+}
 
 /**
  * Collects screen-space bounding boxes for every visible `[data-key]` button
@@ -91,38 +124,78 @@ export function createKeyboardPointerController(options?: {
     handleKeyPointerDown(
       letter: string,
       e: PointerDownLike,
-      onLetterPress?: (letter: string) => void
+      onLetterPress?: (letter: string, meta?: KeyboardPointerMeta) => void,
+      guard?: KeyboardPointerGuard
     ): boolean {
       if (!onLetterPress) return false;
+      if (e.isTrusted === false) {
+        e.preventDefault();
+        e.stopPropagation();
+        guard?.onUntrustedEvent?.();
+        return false;
+      }
       if (e.pointerType === 'mouse' && e.button !== 0) return false;
+      if (guard?.blockMouse && e.pointerType === 'mouse') {
+        e.preventDefault();
+        e.stopPropagation();
+        recordPointerTrigger(letter, nowMs());
+        guard.onMouseBlocked?.();
+        return false;
+      }
       e.preventDefault();
       e.stopPropagation();
       recordPointerTrigger(letter, nowMs());
-      onLetterPress(letter);
+      let centerOffsetNorm: number | undefined;
+      const el = e.currentTarget as { getBoundingClientRect?: () => DOMRect } | null | undefined;
+      if (el && typeof el.getBoundingClientRect === 'function') {
+        centerOffsetNorm = computeCenterOffsetNorm(e.clientX, e.clientY, el.getBoundingClientRect());
+      }
+      onLetterPress(letter, {
+        pointerType: e.pointerType,
+        ...(typeof e.pointerId === 'number' ? { pointerId: e.pointerId } : {}),
+        ...(centerOffsetNorm !== undefined ? { centerOffsetNorm } : {}),
+      });
       return true;
     },
 
     handleKeyClick(
       letter: string,
       e: ClickLike,
-      onLetterPress?: (letter: string) => void
+      onLetterPress?: (letter: string, meta?: KeyboardPointerMeta) => void,
+      guard?: KeyboardPointerGuard
     ): boolean {
       if (!onLetterPress) return false;
+      if (e.isTrusted === false) {
+        e.preventDefault?.();
+        guard?.onUntrustedEvent?.();
+        return false;
+      }
       if (consumePendingPointerTrigger(letter, nowMs())) {
         return false;
       }
+      if (guard?.blockMouse && typeof e.detail === 'number' && e.detail > 0) {
+        e.preventDefault?.();
+        guard.onMouseBlocked?.();
+        return false;
+      }
       e.preventDefault?.();
-      onLetterPress(letter);
+      onLetterPress(letter, { pointerType: 'click' });
       return true;
     },
 
     handleGridPointerDown(
       gridEl: ParentNode | null,
       e: PointerDownLike,
-      onLetterPress?: (letter: string) => void,
-      maxDistancePx = defaultMaxGapPx
+      onLetterPress?: (letter: string, meta?: KeyboardPointerMeta) => void,
+      maxDistancePx = defaultMaxGapPx,
+      guard?: KeyboardPointerGuard
     ): string | null {
       if (!onLetterPress || !gridEl) return null;
+      if (e.isTrusted === false) {
+        e.preventDefault();
+        guard?.onUntrustedEvent?.();
+        return null;
+      }
       if (e.pointerType === 'mouse' && e.button !== 0) return null;
 
       // Never intercept clicks that landed directly on any control or letter <button>.
@@ -138,8 +211,22 @@ export function createKeyboardPointerController(options?: {
       const matched = resolveNearestKeyFromRects(e.clientX, e.clientY, rects, maxDistancePx);
       if (!matched) return null;
 
+      if (guard?.blockMouse && e.pointerType === 'mouse') {
+        e.preventDefault();
+        guard.onMouseBlocked?.();
+        return null;
+      }
+
       e.preventDefault();
-      onLetterPress(matched);
+      const matchedRect = rects.find((r) => r.letter === matched);
+      const centerOffsetNorm = matchedRect
+        ? computeCenterOffsetNorm(e.clientX, e.clientY, matchedRect)
+        : undefined;
+      onLetterPress(matched, {
+        pointerType: e.pointerType,
+        ...(typeof e.pointerId === 'number' ? { pointerId: e.pointerId } : {}),
+        ...(centerOffsetNorm !== undefined ? { centerOffsetNorm } : {}),
+      });
       return matched;
     },
 

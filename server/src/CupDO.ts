@@ -35,7 +35,7 @@ import type {
   CupTournamentView,
   KeyLogEntry,
 } from '../../src/shared/types';
-import { validateKeyLog } from '../../src/shared/validation';
+import { sanitizeInputIntegrity, validateKeyLog } from '../../src/shared/validation';
 import { incrementCupWinD1 } from './d1Store';
 import { internalJson, readBoundedJson } from './security';
 import type { Env, PlayerClaim } from './types';
@@ -1239,6 +1239,8 @@ export class CupDO extends DurableObject<Env> {
         falseStarted?: boolean;
         timedOut?: boolean;
         practiceGuideUsed?: boolean;
+        inputMode?: 'keyboard' | 'pointer' | 'mixed';
+        inputIntegrity?: unknown;
       }>(request, 32768);
       if (!parsed.ok) return internalJson({ error: parsed.error }, parsed.status);
 
@@ -1354,15 +1356,19 @@ export class CupDO extends DurableObject<Env> {
 
       const startedAtMs = session.roundStartAt;
 
+      const cleanIntegrity = sanitizeInputIntegrity(parsed.data.inputIntegrity);
       const val = validateKeyLog({
         keyLog,
         expectedLength: roundData.sequence.length,
         startedAtMs,
         serverNowMs: now,
         falseStarted,
+        ...(parsed.data.inputMode ? { inputMode: parsed.data.inputMode } : {}),
         allowIncomplete: true,
         wallClockToleranceMs: 2500,
         maxWallClockLagMs: Math.max(45_000, (session.limitMs || 30_000) + 15_000),
+        ...(cleanIntegrity ? { inputIntegrity: cleanIntegrity } : {}),
+        strictBotHeuristics: true,
       });
 
       const playerTimeMs =

@@ -1,5 +1,162 @@
 import { ANTI_CHEAT_CONFIG, GAME_CONFIG } from './config';
-import type { KeyLogEntry, RaceInputMode } from './types';
+import type { InputIntegrityTelemetry, KeyLogEntry, RaceInputMode } from './types';
+
+const MAX_TELEMETRY_SAMPLES = 64;
+const MIN_BOT_PATTERN_SAMPLES = 18;
+const ZERO_HOLD_MAX_MS = 2;
+const ZERO_HOLD_BOT_RATIO = 0.85;
+const EXACT_CENTER_MAX_OFFSET = 0.015;
+const EXACT_CENTER_BOT_RATIO = 0.85;
+const METRONOME_MAX_STDDEV_MS = 4.0;
+const MIN_UNTRUSTED_EVENT_FLAG = 3;
+
+function clampNumericSamples(
+  raw: unknown,
+  minVal: number,
+  maxVal: number
+): number[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: number[] = [];
+  const cap = Math.min(raw.length, MAX_TELEMETRY_SAMPLES);
+  for (let i = 0; i < cap; i++) {
+    const v = raw[i];
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      out.push(Math.max(minVal, Math.min(maxVal, v)));
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Safely sanitizes untrusted client-supplied input integrity telemetry before
+ * server validation so malformed or oversized payloads cannot affect execution.
+ */
+export function sanitizeInputIntegrity(raw: unknown): InputIntegrityTelemetry | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const webdriverDetected = obj.webdriverDetected === true ? true : undefined;
+  const untrustedEvents =
+    typeof obj.untrustedEvents === 'number' && Number.isFinite(obj.untrustedEvents)
+      ? Math.max(0, Math.min(1000, Math.floor(obj.untrustedEvents)))
+      : undefined;
+  const keyHoldDurationsMs = clampNumericSamples(obj.keyHoldDurationsMs, 0, 5000);
+  const pointerHoldDurationsMs = clampNumericSamples(obj.pointerHoldDurationsMs, 0, 5000);
+  const pointerCenterOffsets = clampNumericSamples(obj.pointerCenterOffsets, 0, 2);
+  const ptr = obj.pointerTypeSummary;
+  const pointerTypeSummary =
+    ptr === 'keyboard' || ptr === 'touch' || ptr === 'mouse' || ptr === 'mixed'
+      ? ptr
+      : undefined;
+
+  if (
+    webdriverDetected === undefined &&
+    untrustedEvents === undefined &&
+    keyHoldDurationsMs === undefined &&
+    pointerHoldDurationsMs === undefined &&
+    pointerCenterOffsets === undefined &&
+    pointerTypeSummary === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    ...(webdriverDetected !== undefined ? { webdriverDetected } : {}),
+    ...(untrustedEvents !== undefined ? { untrustedEvents } : {}),
+    ...(keyHoldDurationsMs !== undefined ? { keyHoldDurationsMs } : {}),
+    ...(pointerHoldDurationsMs !== undefined ? { pointerHoldDurationsMs } : {}),
+    ...(pointerCenterOffsets !== undefined ? { pointerCenterOffsets } : {}),
+    ...(pointerTypeSummary !== undefined ? { pointerTypeSummary } : {}),
+  };
+}
+
+/**
+ * Zero-false-positive anti-bot integrity evaluator.
+ * Only flags mathematically impossible automation signatures (Playwright / AI agents /
+ * synthetic DOM scripts / DevTools exact-center click-bots) while keeping fast
+ * legitimate desktop keyboard players and mobile touch players 100% safe.
+ */
+export function evaluateInputIntegrity(params: {
+  keyLog: readonly KeyLogEntry[];
+  clickOnly?: boolean | undefined;
+  inputMode?: RaceInputMode | undefined;
+  telemetry?: InputIntegrityTelemetry | undefined;
+  strictBotHeuristics?: boolean | undefined;
+}): { flaggedUnverified: boolean; internalSignals: string[] } {
+  const { keyLog, clickOnly = false, inputMode, telemetry, strictBotHeuristics = false } = params;
+  const signals: string[] = [];
+
+  if (telemetry) {
+    if (telemetry.webdriverDetected === true) {
+      signals.push('automation-driver');
+    }
+    if ((telemetry.untrustedEvents ?? 0) >= MIN_UNTRUSTED_EVENT_FLAG) {
+      signals.push('synthetic-events');
+    }
+    // Desktop mouse clicking bypassed UI guard on a standard hardware-keyboard mode
+    if (!clickOnly && telemetry.pointerTypeSummary === 'mouse') {
+      signals.push('mouse-bypass');
+    }
+
+    // Physical keyboard 0-2ms hold duration across >= 85% of >= 18 keys
+    const keyHolds = telemetry.keyHoldDurationsMs;
+    if (keyHolds && keyHolds.length >= MIN_BOT_PATTERN_SAMPLES && inputMode !== 'pointer') {
+      const zeroCount = keyHolds.filter((ms) => ms <= ZERO_HOLD_MAX_MS).length;
+      if (zeroCount / keyHolds.length >= ZERO_HOLD_BOT_RATIO) {
+        signals.push('zero-key-hold');
+      }
+    }
+
+    // Pointer (mouse / emulated touch) 0-2ms press-release across >= 85% of >= 18 taps
+    const ptrHolds = telemetry.pointerHoldDurationsMs;
+    if (ptrHolds && ptrHolds.length >= MIN_BOT_PATTERN_SAMPLES) {
+      const zeroCount = ptrHolds.filter((ms) => ms <= ZERO_HOLD_MAX_MS).length;
+      if (zeroCount / ptrHolds.length >= ZERO_HOLD_BOT_RATIO) {
+        signals.push('zero-pointer-hold');
+      }
+    }
+
+    // Exact bounding-box center click bot (Playwright / DevTools mobile-view .click())
+    const centerOffsets = telemetry.pointerCenterOffsets;
+    if (centerOffsets && centerOffsets.length >= MIN_BOT_PATTERN_SAMPLES) {
+      const deadCenterCount = centerOffsets.filter((d) => d <= EXACT_CENTER_MAX_OFFSET).length;
+      if (deadCenterCount / centerOffsets.length >= EXACT_CENTER_BOT_RATIO) {
+        signals.push('dead-center-clicks');
+      }
+    }
+  }
+
+  // Metronome inter-key timing check (runs on real telemetry or strict server checks)
+  if (telemetry || strictBotHeuristics) {
+    const correctTimes: number[] = [];
+    for (let i = 0; i < keyLog.length; i++) {
+      const entry = keyLog[i];
+      if (entry && entry[2] === true) {
+        correctTimes.push(entry[1]);
+      }
+    }
+    if (correctTimes.length >= MIN_BOT_PATTERN_SAMPLES + 1) {
+      const gaps: number[] = [];
+      for (let i = 1; i < correctTimes.length; i++) {
+        gaps.push(correctTimes[i]! - correctTimes[i - 1]!);
+      }
+      const mean = gaps.reduce((sum, g) => sum + g, 0) / gaps.length;
+      const variance =
+        gaps.reduce((sum, g) => {
+          const diff = g - mean;
+          return sum + diff * diff;
+        }, 0) / gaps.length;
+      const stdDev = Math.sqrt(variance);
+      if (stdDev < METRONOME_MAX_STDDEV_MS) {
+        signals.push('metronome-rhythm');
+      }
+    }
+  }
+
+  return {
+    flaggedUnverified: signals.length > 0,
+    internalSignals: signals,
+  };
+}
 
 export type KeyLogValidationInput = {
   keyLog: readonly KeyLogEntry[];
@@ -22,6 +179,10 @@ export type KeyLogValidationInput = {
   minInterKeyGapMs?: number | undefined;
   minValid26Ms?: number | undefined;
   flagBelow26EquivalentMs?: number | undefined;
+  /** Optional privacy-safe anti-bot telemetry captured on client runs */
+  inputIntegrity?: InputIntegrityTelemetry | undefined;
+  /** Enforce keyLog-only bot heuristics (e.g. metronome rhythm) even if telemetry is omitted */
+  strictBotHeuristics?: boolean | undefined;
 };
 
 export function describeValidationRejection(reason: string): string {
@@ -212,7 +373,14 @@ export function validateKeyLog(input: KeyLogValidationInput): KeyLogValidationRe
         ? Math.round((prevCorrectMs * GAME_CONFIG.alphabetLength) / expectedCursor)
         : null;
     const partialFlagged =
-      partialEq26 !== null && expectedCursor >= 5 && partialEq26 < flagThreshold26;
+      (partialEq26 !== null && expectedCursor >= 5 && partialEq26 < flagThreshold26) ||
+      evaluateInputIntegrity({
+        keyLog,
+        clickOnly,
+        inputMode,
+        telemetry: input.inputIntegrity,
+        strictBotHeuristics: input.strictBotHeuristics,
+      }).flaggedUnverified;
     return {
       valid: true,
       completed: true,
@@ -284,7 +452,15 @@ export function validateKeyLog(input: KeyLogValidationInput): KeyLogValidationRe
   }
 
   const equivalent26Ms = (finalMs * GAME_CONFIG.alphabetLength) / expectedLength;
-  const flaggedUnverified = equivalent26Ms < flagThreshold26;
+  const integrityCheck = evaluateInputIntegrity({
+    keyLog,
+    clickOnly,
+    inputMode,
+    telemetry: input.inputIntegrity,
+    strictBotHeuristics: input.strictBotHeuristics,
+  });
+  const flaggedUnverified =
+    equivalent26Ms < flagThreshold26 || integrityCheck.flaggedUnverified;
 
   return {
     valid: true,

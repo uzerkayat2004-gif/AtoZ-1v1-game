@@ -4,7 +4,10 @@ import {
   getQwertyRowsForDisplay,
   getRunSliceInfo,
 } from '../../shared/qwertyLayout';
-import { createKeyboardPointerController } from '../utils/keyboardHitTest';
+import {
+  createKeyboardPointerController,
+  type KeyboardPointerMeta,
+} from '../utils/keyboardHitTest';
 
 type MechanicalKeyboard3DProps = {
   sequence: string[];
@@ -37,7 +40,11 @@ type MechanicalKeyboard3DProps = {
   onToggleShift?: (() => void) | undefined;
   spaceLabel?: string | undefined;
   modeBadge?: string | null | undefined;
-  onLetterPress?: ((letter: string) => void) | undefined;
+  blockDesktopMouse?: boolean | undefined;
+  onMouseBlocked?: (() => void) | undefined;
+  onUntrustedEvent?: (() => void) | undefined;
+  onPointerRelease?: ((pointerId: number, tsPerf: number) => void) | undefined;
+  onLetterPress?: ((letter: string, meta?: KeyboardPointerMeta) => void) | undefined;
   onReset?: (() => void) | undefined;
   onSpaceClick?: (() => void) | undefined;
   topSlot?: ReactNode | undefined;
@@ -66,6 +73,10 @@ export function MechanicalKeyboard3D({
   onToggleShift,
   spaceLabel = 'A → Z  CUSTOM MECHANICAL',
   modeBadge,
+  blockDesktopMouse = false,
+  onMouseBlocked,
+  onUntrustedEvent,
+  onPointerRelease,
   onLetterPress,
   onReset,
   onSpaceClick,
@@ -78,6 +89,15 @@ export function MechanicalKeyboard3D({
     []
   );
   useEffect(() => () => controller.reset(), [controller]);
+
+  const pointerGuard = useMemo(
+    () => ({
+      blockMouse: blockDesktopMouse && !clickOnly,
+      onMouseBlocked,
+      onUntrustedEvent,
+    }),
+    [blockDesktopMouse, clickOnly, onMouseBlocked, onUntrustedEvent]
+  );
 
   const [row1 = [], row2 = [], row3 = []] = customRows ?? getQwertyRowsForDisplay(mirrored);
   const slice = getRunSliceInfo(sequence, cursor);
@@ -142,14 +162,14 @@ export function MechanicalKeyboard3D({
         onPointerDown={
           onLetterPress
             ? (e) => {
-                controller.handleKeyPointerDown(letter, e, onLetterPress);
+                controller.handleKeyPointerDown(letter, e, onLetterPress, pointerGuard);
               }
             : undefined
         }
         onClick={
           onLetterPress
             ? (e) => {
-                controller.handleKeyClick(letter, e, onLetterPress);
+                controller.handleKeyClick(letter, e, onLetterPress, pointerGuard);
               }
             : undefined
         }
@@ -164,7 +184,7 @@ export function MechanicalKeyboard3D({
                 isMemeWord ? 'text-[10px] leading-none tracking-tight' : 'text-base'
               }`
         } ${
-          onLetterPress ? 'cursor-pointer' : 'cursor-default'
+          onLetterPress && !(blockDesktopMouse && !clickOnly) ? 'cursor-pointer' : 'cursor-default'
         } ${cls}`}
       >
         <span
@@ -295,7 +315,27 @@ export function MechanicalKeyboard3D({
           onPointerDown={
             onLetterPress
               ? (e) => {
-                  controller.handleGridPointerDown(plateRef.current, e, onLetterPress, 24);
+                  controller.handleGridPointerDown(
+                    plateRef.current,
+                    e,
+                    onLetterPress,
+                    24,
+                    pointerGuard
+                  );
+                }
+              : undefined
+          }
+          onPointerUp={
+            onPointerRelease
+              ? (e) => {
+                  onPointerRelease(e.pointerId, performance.now());
+                }
+              : undefined
+          }
+          onPointerCancel={
+            onPointerRelease
+              ? (e) => {
+                  onPointerRelease(e.pointerId, performance.now());
                 }
               : undefined
           }

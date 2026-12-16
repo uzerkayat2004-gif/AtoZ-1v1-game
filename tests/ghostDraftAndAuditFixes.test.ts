@@ -385,7 +385,7 @@ describe('Ghost Draft Flow, Quota Enforcement, Edit Reset, Friend Ghost & Career
       await localStore.finishMatchRound({
         matchId: botMatch.match.matchId,
         round: mRes.match.currentRound,
-        keyLog: makeValidLog(mRes.match.sequence.length, 90, 120),
+        keyLog: makeValidLog(mRes.match.sequence.length, 125, 120),
         mistakes: 0,
         falseStarted: false,
       });
