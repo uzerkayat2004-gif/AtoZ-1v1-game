@@ -40,7 +40,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
-    "flag-icons": "^7.6.0",
+    "flag-icons": "^7.8.0",
     "framer-motion": "^14.14.0",
     "lucide-react": "^1.84.0",
     "react": "19.3.1",
