@@ -78,6 +78,7 @@ import {
 } from '../../shared/rules';
 import {
   computeCountdownSprintGhostsOutcome,
+  computeDuelSeriesLeaderboardScore,
   computeEloHandicapMsByUser,
   computePercentileFaster,
   formatChallengeScore,
@@ -1534,7 +1535,7 @@ export const localStore = {
     const duelStatus: DuelDailyStatus = {
       completed: Boolean(state.duelDailyWinsByDay[todayKey]),
       officialScore: state.duelDailyWinsByDay[todayKey] ? 1 : null,
-      officialTimeMs: null,
+      officialTimeMs: state.duelDailyByDay[todayKey]?.bestMs ?? null,
       streakCount: state.duelDailyWinsByDay[todayKey] ? 1 : 0,
       streakGamesPlayed: state.duelDailyWinsByDay[todayKey] ? 1 : 0,
       streakTimesMs: [],
@@ -2014,7 +2015,7 @@ export const localStore = {
     return {
       accepted: validation.accepted,
       reason: validation.reason,
-      unverified: !validation.accepted,
+      unverified: !validation.accepted || validation.flaggedUnverified,
       timeMs,
       rawTimeMs: !isCountdownSprint ? effectiveTimeMs : null,
       overLimit,
@@ -2375,17 +2376,26 @@ export const localStore = {
       pendingMatchId = null;
 
       if (match.mode === 'duel-daily') {
+        const seriesScore = computeDuelSeriesLeaderboardScore({
+          roundHistory: match.roundHistory,
+          userId: selfId,
+          seriesFormat: match.seriesFormat,
+          winnerUserId: match.winnerUserId,
+        });
         const selfTimes = match.roundHistory
           .map((rh) => rh.players[selfId]?.validTimeMs)
           .filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0);
-        const bestSelfTimeMs = selfTimes.length > 0 ? Math.min(...selfTimes) : null;
-        if (bestSelfTimeMs !== null) {
-          state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), bestSelfTimeMs];
+        const bestSingleMs = selfTimes.length > 0 ? Math.min(...selfTimes) : null;
+        const leaderboardTimeMs = seriesScore.combinedTimeMs;
+        if (bestSingleMs !== null) {
+          state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), bestSingleMs];
+        }
+        if (leaderboardTimeMs !== null) {
           recordModePb(
             state.profile,
             `duel:${match.sequenceMode}`,
             `1v1 · ${match.sequenceMode}`,
-            bestSelfTimeMs,
+            leaderboardTimeMs,
             match.dayKey
           );
         }
@@ -2394,11 +2404,11 @@ export const localStore = {
           state.duelDailyWinsByDay[match.dayKey] = true;
           recordLocalHumanWin(state, match.dayKey);
           awardDailyGrandSlam(state, match.dayKey);
-          if (bestSelfTimeMs !== null) {
+          if (leaderboardTimeMs !== null) {
             const prevDuel = state.duelDailyByDay[match.dayKey];
-            if (!prevDuel || bestSelfTimeMs < prevDuel.bestMs) {
+            if (!prevDuel || leaderboardTimeMs < prevDuel.bestMs) {
               state.duelDailyByDay[match.dayKey] = {
-                bestMs: bestSelfTimeMs,
+                bestMs: leaderboardTimeMs,
                 updatedAt: Date.now(),
               };
             }
@@ -2408,7 +2418,7 @@ export const localStore = {
           id: match.matchId,
           mode: 'Daily 1v1',
           result: match.winnerUserId === selfId ? 'win' : 'loss',
-          timeMs: bestSelfTimeMs,
+          timeMs: leaderboardTimeMs ?? bestSingleMs,
           opponent: opp.username,
           dayKey: match.dayKey,
           atMs: Date.now(),
@@ -5019,13 +5029,22 @@ export const localStore = {
     const bestSelfTimeMs = selfTimes.length > 0 ? Math.min(...selfTimes) : null;
 
     if (match.mode === 'duel-daily') {
+      const seriesScore = computeDuelSeriesLeaderboardScore({
+        roundHistory: match.roundHistory,
+        userId: selfId,
+        seriesFormat: match.seriesFormat,
+        winnerUserId: match.winnerUserId,
+      });
+      const leaderboardTimeMs = seriesScore.combinedTimeMs;
       if (bestSelfTimeMs !== null) {
         state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), bestSelfTimeMs];
+      }
+      if (leaderboardTimeMs !== null) {
         recordModePb(
           state.profile,
           `duel:${match.sequenceMode}`,
           `1v1 · ${match.sequenceMode}`,
-          bestSelfTimeMs,
+          leaderboardTimeMs,
           match.dayKey
         );
       }
@@ -5034,11 +5053,11 @@ export const localStore = {
         state.duelDailyWinsByDay[match.dayKey] = true;
         recordLocalHumanWin(state, match.dayKey);
         awardDailyGrandSlam(state, match.dayKey);
-        if (bestSelfTimeMs !== null) {
+        if (leaderboardTimeMs !== null) {
           const prevDuel = state.duelDailyByDay[match.dayKey];
-          if (!prevDuel || bestSelfTimeMs < prevDuel.bestMs) {
+          if (!prevDuel || leaderboardTimeMs < prevDuel.bestMs) {
             state.duelDailyByDay[match.dayKey] = {
-              bestMs: bestSelfTimeMs,
+              bestMs: leaderboardTimeMs,
               updatedAt: Date.now(),
             };
           }
@@ -5048,7 +5067,7 @@ export const localStore = {
         id: match.matchId,
         mode: 'Daily 1v1',
         result: selfWon ? 'win' : 'loss',
-        timeMs: bestSelfTimeMs,
+        timeMs: leaderboardTimeMs ?? bestSelfTimeMs,
         opponent: opp.username,
         dayKey: match.dayKey,
         atMs: Date.now(),

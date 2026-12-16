@@ -118,8 +118,14 @@ export function processTypingKey(
     return { type: 'ignored' };
   }
 
-  const minFloorMs =
-    state.keyLog.length === 0 && state.falseStarted ? FALSE_START_STUN_MS : 1;
+  const mistakeStunMs = options?.mistakeStunMs ?? MISTAKE_STUN_MS;
+  const lastEntry = state.keyLog[state.keyLog.length - 1];
+  const postStunFloorMs =
+    lastEntry && !lastEntry[2] && mistakeStunMs > 0 ? lastEntry[1] + mistakeStunMs : 0;
+  const minFloorMs = Math.max(
+    state.keyLog.length === 0 && state.falseStarted ? FALSE_START_STUN_MS : 1,
+    postStunFloorMs
+  );
   const elapsedMs = nextMonotonicElapsed(state.startTimeMs, nowMs, state.keyLog, minFloorMs);
 
   if (letter === expectedKey) {
@@ -143,8 +149,11 @@ export function processTypingKey(
     };
   }
 
-  const mistakeStunMs = options?.mistakeStunMs ?? MISTAKE_STUN_MS;
   const missEntry: KeyLogEntry = [state.cursor, elapsedMs, false];
+  const stunAnchorMs = Math.max(
+    nowMs,
+    state.startTimeMs !== null ? state.startTimeMs + elapsedMs : nowMs
+  );
   return {
     type: 'miss',
     pressedKey: letter,
@@ -152,7 +161,7 @@ export function processTypingKey(
     state: {
       ...state,
       mistakes: state.mistakes + 1,
-      stunnedUntilMs: mistakeStunMs > 0 ? nowMs + mistakeStunMs : 0,
+      stunnedUntilMs: mistakeStunMs > 0 ? stunAnchorMs + mistakeStunMs : 0,
       keyLog: [...state.keyLog, missEntry],
     },
   };

@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { LIVE_MATCH_CONFIG, MATCH_EMOTES } from '../../src/shared/config';
 import { pickBotReadyDelayMs, markPlayerPresenceInState, markPlayerReadyInState } from '../../src/shared/readyStateMachine';
 import { generateSmartBotRoundSchedule } from '../../src/shared/bots';
-import { resolveRoundOutcome } from '../../src/shared/scoring';
+import { computeDuelSeriesLeaderboardScore, resolveRoundOutcome } from '../../src/shared/scoring';
 import type {
   KeyLogEntry,
   MatchEmote,
@@ -178,27 +178,22 @@ export class MatchDO extends DurableObject<Env> {
         nowMs,
       }).catch(() => undefined);
 
-      if (match.mode === 'duel-daily') {
-        let bestMs: number | null = null;
-        let bestAcc = 100;
-        for (const r of match.roundHistory) {
-          const sub = r.players[p.userId];
-          if (sub && !sub.unverified && typeof sub.validTimeMs === 'number' && sub.validTimeMs >= 1500) {
-            if (bestMs === null || sub.validTimeMs < bestMs) {
-              bestMs = sub.validTimeMs;
-              bestAcc = sub.accuracyPct;
-            }
-          }
-        }
-        if (bestMs !== null) {
+      if (match.mode === 'duel-daily' && won) {
+        const seriesScore = computeDuelSeriesLeaderboardScore({
+          roundHistory: match.roundHistory,
+          userId: p.userId,
+          seriesFormat: match.seriesFormat,
+          winnerUserId: match.winnerUserId,
+        });
+        if (seriesScore.combinedTimeMs !== null) {
           await recordVerifiedDailyScoreD1(this.env.DB, {
             userId: p.userId,
             username: p.username,
             countryCode: p.countryCode,
             boardId: 'today-1v1',
             dayKey: match.dayKey,
-            bestMs,
-            accuracyPct: bestAcc,
+            bestMs: seriesScore.combinedTimeMs,
+            accuracyPct: seriesScore.accuracyPct,
             nowMs,
           }).catch(() => undefined);
         }

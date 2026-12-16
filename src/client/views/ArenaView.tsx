@@ -2501,11 +2501,17 @@ function ArenaRoundRunner({
               countdownBeepRef.current = 0;
               soundEngine.playCountdownTick(0, audioProfile);
             }
+            const serverElapsedMs =
+              isServerTimed && targetStartMs !== null && targetStartMs > 0
+                ? Math.max(0, refNow - targetStartMs)
+                : null;
             const resumeOffsetMs =
               elapsedSinceGoMs > 0
-                ? elapsedSinceGoMs
-                : targetStartMs && targetStartMs > 0 && refNow > targetStartMs + 50
-                  ? refNow - targetStartMs
+                ? serverElapsedMs !== null
+                  ? Math.min(elapsedSinceGoMs, serverElapsedMs)
+                  : elapsedSinceGoMs
+                : serverElapsedMs !== null && serverElapsedMs > 50
+                  ? serverElapsedMs
                   : 0;
             const started = beginRace(st, Math.max(0, perfNow - resumeOffsetMs));
             typingRef.current = started;
@@ -2787,7 +2793,16 @@ function ArenaRoundRunner({
       if (!frame.isGo) {
         return { started: false, elapsedSinceGoMs: 0 };
       }
-      return { started: true, elapsedSinceGoMs: Math.max(0, frame.elapsedSinceGoMs) };
+      const rawElapsed = Math.max(0, frame.elapsedSinceGoMs);
+      const maxServerElapsed =
+        isServerTimed && targetStartMs !== null && targetStartMs > 0
+          ? Math.max(0, refNow - targetStartMs)
+          : null;
+      return {
+        started: true,
+        elapsedSinceGoMs:
+          maxServerElapsed !== null ? Math.min(rawElapsed, maxServerElapsed) : rawElapsed,
+      };
     }
 
     if (targetStartMs !== null && targetStartMs > 0 && refNow >= targetStartMs) {

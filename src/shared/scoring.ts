@@ -1,5 +1,5 @@
-import { BOARD_CONFIG } from './config';
-import type { GhostRun, RoundSubmission } from './types';
+import { ANTI_CHEAT_CONFIG, BOARD_CONFIG, GAME_CONFIG } from './config';
+import type { GhostRun, MatchRoundSummary, RoundSubmission, SeriesFormat } from './types';
 
 export function formatChallengeScore(score: number, unit?: 'ms' | 'letters'): string {
   if (unit === 'letters') {
@@ -86,6 +86,83 @@ export function computeBo3WinningTimesSum(
   wonRoundTimesMs: readonly number[]
 ): number {
   return wonRoundTimesMs.reduce((sum, ms) => sum + Math.round(ms), 0);
+}
+
+export type DuelSeriesLeaderboardScore = {
+  combinedTimeMs: number | null;
+  winningRoundTimesMs: number[];
+  accuracyPct: number;
+  roundsCounted: number;
+  neededWins: number;
+};
+
+/**
+ * Computes the official Daily 1v1 leaderboard score for a finished series.
+ * - For 1-round duels (`neededWins = 1`), uses the winner's winning round time.
+ * - For Best-of-3 (`neededWins = 2`) and Best-of-5 (`neededWins = 3`), sums the
+ *   exact verified times of the `neededWins` rounds won by the match winner
+ *   (e.g. R1 5.0s + R2 4.0s = 9.0s combined).
+ * - Losers and incomplete/forfeit wins with fewer than `neededWins` verified
+ *   winning rounds return `combinedTimeMs: null` so they never post a short time.
+ */
+export function computeDuelSeriesLeaderboardScore(params: {
+  roundHistory: readonly MatchRoundSummary[];
+  userId: string;
+  seriesFormat: SeriesFormat;
+  winnerUserId: string | null;
+}): DuelSeriesLeaderboardScore {
+  const neededWins = Math.max(1, Math.ceil(params.seriesFormat / 2));
+  if (params.winnerUserId !== params.userId) {
+    return {
+      combinedTimeMs: null,
+      winningRoundTimesMs: [],
+      accuracyPct: 100,
+      roundsCounted: 0,
+      neededWins,
+    };
+  }
+
+  const winningRoundTimesMs: number[] = [];
+  const winningAccs: number[] = [];
+
+  for (const r of params.roundHistory) {
+    if (r.replayed || r.winnerUserId !== params.userId) continue;
+    const sub = r.players[params.userId];
+    if (!sub || sub.unverified) continue;
+    const t = sub.validTimeMs;
+    const letterCount = r.letterCount > 0 ? r.letterCount : GAME_CONFIG.alphabetLength;
+    const minRoundMs = Math.round(
+      (letterCount / GAME_CONFIG.alphabetLength) * ANTI_CHEAT_CONFIG.minValid26Ms
+    );
+    if (typeof t !== 'number' || !Number.isFinite(t) || t < minRoundMs) continue;
+    winningRoundTimesMs.push(Math.round(t));
+    winningAccs.push(typeof sub.accuracyPct === 'number' ? sub.accuracyPct : 100);
+    if (winningRoundTimesMs.length >= neededWins) break;
+  }
+
+  if (winningRoundTimesMs.length < neededWins) {
+    return {
+      combinedTimeMs: null,
+      winningRoundTimesMs,
+      accuracyPct: 100,
+      roundsCounted: winningRoundTimesMs.length,
+      neededWins,
+    };
+  }
+
+  const combinedTimeMs = computeBo3WinningTimesSum(winningRoundTimesMs);
+  const accuracyPct =
+    winningAccs.length > 0
+      ? Math.round((winningAccs.reduce((a, b) => a + b, 0) / winningAccs.length) * 10) / 10
+      : 100;
+
+  return {
+    combinedTimeMs,
+    winningRoundTimesMs,
+    accuracyPct,
+    roundsCounted: winningRoundTimesMs.length,
+    neededWins,
+  };
 }
 
 /**
