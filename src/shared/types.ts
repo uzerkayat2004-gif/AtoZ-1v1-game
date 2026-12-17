@@ -774,7 +774,11 @@ export type TwistFinishRequest = {
 
 export type TwistFinishResponse = {
   accepted: boolean;
+  reason?: string | undefined;
+  unverified?: boolean | undefined;
   timeMs: number | null;
+  rawTimeMs?: number | null | undefined;
+  overLimit?: boolean | undefined;
   completed: boolean;
   passed: boolean;
   beatBoss: boolean;
@@ -930,7 +934,11 @@ export type TrollFinishRequest = {
 
 export type TrollFinishResponse = {
   accepted: boolean;
+  reason?: string | undefined;
+  unverified?: boolean | undefined;
   timeMs: number | null;
+  rawTimeMs?: number | null | undefined;
+  overLimit?: boolean | undefined;
   rawTypingMs: number | null;
   penaltyMs: number;
   completed: boolean;

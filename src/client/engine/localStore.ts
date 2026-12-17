@@ -104,8 +104,8 @@ import {
   getDailyTrollVariant,
   getTrollVariantById,
   getTrollWeekdayDifficulty,
+  GREMLIN_LINES,
   isTrollKeyboardDay,
-  pickGremlinIntroLine,
   TROLL_LIMIT_MS,
   validateTrollKeyLog,
 } from '../../shared/troll';
@@ -3483,24 +3483,31 @@ export const localStore = {
       inputIntegrity: body.inputIntegrity,
     });
     const completed = !sdEval.suddenDeathDied && val.completed;
-    const passed = val.accepted && !val.flaggedUnverified && completed;
+    const limitMs = race?.limitMs ?? twist.limitMs;
+    const withinLimit = val.timeMs !== null && val.timeMs <= limitMs;
+    const overLimit = Boolean(
+      val.accepted && completed && val.timeMs !== null && val.timeMs > limitMs
+    );
+    const unverified = !val.accepted || val.flaggedUnverified;
+    const passed = val.accepted && !val.flaggedUnverified && completed && withinLimit;
     const timeMs = passed ? val.timeMs : null;
+    const rawTimeMs = val.accepted && completed ? val.timeMs : null;
     const isPractice = Boolean(body.practiceGuideUsed);
     const bossTargetMs = race?.bossTargetMs ?? twist.defaultBossMs;
-    const beatBoss =
-      !isPractice &&
-      didBeatDailyBoss({
-        completed,
-        passed,
-        timeMs,
-        bossTargetMs,
-      });
+    const beatBoss = didBeatDailyBoss({
+      completed,
+      passed,
+      timeMs,
+      bossTargetMs,
+    });
 
+    let prevBeatBoss = false;
     if (passed && timeMs !== null && !isPractice) {
       const offsets = extractOffsetsFromKeyLog(body.keyLog);
       accumulateLetterStats(state.profile, seq, body.keyLog);
       state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), timeMs];
       const prev = state.twistByDay[dk];
+      prevBeatBoss = Boolean(prev?.beatBoss);
       if (!prev || timeMs < prev.timeMs) {
         state.twistByDay[dk] = {
           timeMs,
@@ -3532,11 +3539,13 @@ export const localStore = {
       }
       advanceDailyStreakWithFreeze(state.profile, dk);
       if (beatBoss) {
-        state.profile.bossesBeaten = (state.profile.bossesBeaten ?? 0) + 1;
         const badges = new Set(state.profile.bossBadges ?? []);
         badges.add(boss.id);
         state.profile.bossBadges = Array.from(badges);
-        recordLocalHumanWin(state, dk);
+        if (!prevBeatBoss) {
+          state.profile.bossesBeaten = (state.profile.bossesBeaten ?? 0) + 1;
+          recordLocalHumanWin(state, dk);
+        }
       }
       awardDailyGrandSlam(state, dk);
       recordRecentMatch(state.profile, {
@@ -3557,7 +3566,11 @@ export const localStore = {
     }
     return {
       accepted: val.accepted,
+      ...(val.reason ? { reason: val.reason } : {}),
+      unverified,
       timeMs,
+      rawTimeMs,
+      overLimit,
       completed,
       passed,
       beatBoss,
@@ -3675,7 +3688,8 @@ export const localStore = {
     });
     const rawPranks = getDailyTrollPranks(dk);
     const pranks = chosenVariant.reverseSequence ? adaptTrollPranksToSequence(rawPranks, seq) : rawPranks;
-    const soloBest = state.soloDailyByDay[dk]?.bestMs;
+    const soloRec = state.soloDailyByDay[dk];
+    const soloBest = soloRec && soloRec.scoreUnit !== 'letters' ? soloRec.bestMs : undefined;
     const targetMs = computeGremlinTargetMs(pranks, soloBest ? [soloBest] : [], dk);
     const raceId = makeUid('troll');
     activeTrollRaces.set(raceId, {
@@ -3732,6 +3746,8 @@ export const localStore = {
       serverNowMs: nowSyncedMs(),
       fakeGoPenaltyMs: body.fakeGoPenaltyMs ?? 0,
       allowIncomplete: Boolean(body.timedOut),
+      clickOnly: race?.clickOnly ?? false,
+      ...(body.inputMode ? { inputMode: body.inputMode } : {}),
       inputIntegrity: body.inputIntegrity,
     });
     const blockedByClickOnly =
@@ -3747,15 +3763,30 @@ export const localStore = {
         }
       : rawVal;
     const isPractice = Boolean(body.practiceGuideUsed) || Boolean(race?.isPracticeVariant);
+    const limitMs = race?.limitMs ?? TROLL_LIMIT_MS;
     const targetMs = race?.gremlinTargetMs ?? computeGremlinTargetMs(pranks, [], dk);
-    const passed = val.valid && !val.flaggedUnverified && val.completed;
+    const withinLimit =
+      val.valid && val.completed && val.totalTimeMs !== null && val.totalTimeMs <= limitMs;
+    const overLimit = Boolean(
+      val.valid && val.completed && val.totalTimeMs !== null && val.totalTimeMs > limitMs
+    );
+    const unverified = !val.valid || val.flaggedUnverified;
+    const rawTimeMs = val.valid && val.completed ? val.totalTimeMs : null;
+    const passed = val.valid && !val.flaggedUnverified && val.completed && withinLimit;
     const finalTimeMs = passed ? val.totalTimeMs : null;
-    const beatGremlin = !isPractice && passed && finalTimeMs !== null && finalTimeMs < targetMs;
+    const beatGremlin = passed && finalTimeMs !== null && finalTimeMs <= targetMs;
+    const prevTroll = state.trollByDay[dk];
+    const badgeNewlyUnlocked = !isPractice && beatGremlin && !prevTroll?.beatGremlin;
+    const rejectReason = blockedByClickOnly
+      ? describeValidationRejection('keyboard-not-allowed')
+      : !val.valid && val.reason
+        ? describeValidationRejection(val.reason)
+        : undefined;
 
     if (passed && finalTimeMs !== null && !isPractice) {
       accumulateLetterStats(state.profile, seq, body.keyLog);
       state.profile.recentTimes = [...state.profile.recentTimes.slice(-9), finalTimeMs];
-      const prev = state.trollByDay[dk];
+      const prev = prevTroll;
       if (!prev || finalTimeMs < prev.timeMs) {
         state.trollByDay[dk] = {
           timeMs: finalTimeMs,
@@ -3775,9 +3806,11 @@ export const localStore = {
       }
       advanceDailyStreakWithFreeze(state.profile, dk);
       if (beatGremlin) {
-        state.profile.gremlinsSlain = (state.profile.gremlinsSlain ?? 0) + 1;
         state.profile.gremlinBadgeUnlocked = true;
-        recordLocalHumanWin(state, dk);
+        if (!prev?.beatGremlin) {
+          state.profile.gremlinsSlain = (state.profile.gremlinsSlain ?? 0) + 1;
+          recordLocalHumanWin(state, dk);
+        }
       }
       awardDailyGrandSlam(state, dk);
       recordRecentMatch(state.profile, {
@@ -3799,15 +3832,19 @@ export const localStore = {
     }
     return {
       accepted: val.valid,
+      ...(rejectReason ? { reason: rejectReason } : {}),
+      unverified,
       timeMs: finalTimeMs,
+      rawTimeMs,
+      overLimit,
       rawTypingMs: val.rawTypingMs,
       penaltyMs: val.penaltyMs,
       completed: val.completed,
       passed,
       beatGremlin,
-      badgeNewlyUnlocked: beatGremlin,
+      badgeNewlyUnlocked,
       gremlinTargetMs: targetMs,
-      limitMs: TROLL_LIMIT_MS,
+      limitMs,
       reachedIndex: val.reachedIndex,
       totalLetters: seq.length + (detourPrank ? 1 : 0),
       accuracyPct: val.accuracyPct,
@@ -3818,7 +3855,7 @@ export const localStore = {
       trollStreak: state.profile.trollStreak ?? 0,
       bestTrollStreak: state.profile.bestTrollStreak ?? 0,
       beatenByCount: 0,
-      gremlinLine: pickGremlinIntroLine(dk),
+      gremlinLine: beatGremlin ? GREMLIN_LINES.win : GREMLIN_LINES.lose,
       profile: state.profile,
     };
     } finally {
@@ -4226,9 +4263,13 @@ export const localStore = {
     inputIntegrity?: InputIntegrityTelemetry | undefined;
   }): Promise<{
     accepted: boolean;
+    reason?: string | undefined;
+    unverified?: boolean | undefined;
     isHostSetup: true;
     isDraftSetup: true;
     timeMs: number | null;
+    rawTimeMs?: number | null | undefined;
+    overLimit?: boolean | undefined;
     completed: boolean;
     passed: boolean;
     beatHost: false;
@@ -4267,8 +4308,13 @@ export const localStore = {
       });
       const completed = !sdEval.suddenDeathDied && val.completed;
       const withinLimit = val.timeMs !== null && val.timeMs <= race.limitMs;
+      const overLimit = Boolean(
+        val.accepted && completed && val.timeMs !== null && val.timeMs > race.limitMs
+      );
+      const unverified = !val.accepted || val.flaggedUnverified;
       const passed = val.accepted && !val.flaggedUnverified && completed && withinLimit;
       const timeMs = passed ? val.timeMs : null;
+      const rawTimeMs = val.accepted && completed ? val.timeMs : null;
 
       if (val.accepted) {
         activeDraftGhostRaces.delete(body.raceId);
@@ -4289,9 +4335,13 @@ export const localStore = {
 
       return {
         accepted: val.accepted,
+        ...(val.reason ? { reason: val.reason } : {}),
+        unverified,
         isHostSetup: true,
         isDraftSetup: true,
         timeMs,
+        rawTimeMs,
+        overLimit,
         completed,
         passed,
         beatHost: false,
@@ -4652,11 +4702,15 @@ export const localStore = {
     deferHostLock?: boolean | undefined;
   }): Promise<{
     accepted: boolean;
+    reason?: string | undefined;
+    unverified?: boolean | undefined;
     isHostSetup: boolean;
     isHostReplay?: boolean | undefined;
     hostReclaimedCrown?: boolean | undefined;
     tookLead?: boolean | undefined;
     timeMs: number | null;
+    rawTimeMs?: number | null | undefined;
+    overLimit?: boolean | undefined;
     completed: boolean;
     passed: boolean;
     beatHost: boolean;
@@ -4701,8 +4755,13 @@ export const localStore = {
 
       const completed = !sdEval.suddenDeathDied && val.completed;
       const withinLimit = val.timeMs !== null && val.timeMs <= race.limitMs;
+      const overLimit = Boolean(
+        val.accepted && completed && val.timeMs !== null && val.timeMs > race.limitMs
+      );
+      const unverified = !val.accepted || val.flaggedUnverified;
       const passed = val.accepted && !val.flaggedUnverified && completed && withinLimit;
       const timeMs = passed ? val.timeMs : null;
+      const rawTimeMs = val.accepted && completed ? val.timeMs : null;
       const uid = state.profile.userId;
       const now = Date.now();
       const isHostReplay = !race.isHostSetup && uid === challenge.hostUserId;
@@ -4725,8 +4784,12 @@ export const localStore = {
             : undefined;
         return {
           accepted: val.accepted,
+          ...(val.reason ? { reason: val.reason } : {}),
+          unverified,
           isHostSetup: true,
           timeMs,
+          rawTimeMs,
+          overLimit,
           completed,
           passed,
           beatHost: false,
@@ -4817,11 +4880,15 @@ export const localStore = {
       }
       return {
         accepted: val.accepted,
+        ...(val.reason ? { reason: val.reason } : {}),
+        unverified,
         isHostSetup: race.isHostSetup,
         isHostReplay,
         hostReclaimedCrown,
         tookLead,
         timeMs,
+        rawTimeMs,
+        overLimit,
         completed,
         passed,
         beatHost: Boolean(

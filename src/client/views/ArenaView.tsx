@@ -166,12 +166,16 @@ export type CustomChallengeStartPayload = {
 
 export type CustomChallengeFinishPayload = {
   accepted: boolean;
+  reason?: string | undefined;
+  unverified?: boolean | undefined;
   isHostSetup: boolean;
   isDraftSetup?: boolean | undefined;
   isHostReplay?: boolean | undefined;
   hostReclaimedCrown?: boolean | undefined;
   tookLead?: boolean | undefined;
   timeMs: number | null;
+  rawTimeMs?: number | null | undefined;
+  overLimit?: boolean | undefined;
   completed: boolean;
   passed: boolean;
   beatHost: boolean;
@@ -1648,7 +1652,7 @@ function ArenaRoundRunner({
         stateSnapshot.startTimeMs !== null && stateSnapshot.finishTimeMs !== null
           ? Math.max(100, lastKeyMs ?? Math.round(stateSnapshot.finishTimeMs - stateSnapshot.startTimeMs))
           : null;
-      const acc = computeAccuracy(stateSnapshot.sequence.length, stateSnapshot.mistakes);
+      const acc = computeAccuracy(stateSnapshot.cursor, stateSnapshot.mistakes);
 
       const exec = async () => {
         setSubmitting(true);

@@ -544,6 +544,8 @@ export async function submitGlobalScore(
       startedAtMs: startRow.started_at,
       serverNowMs: now,
       maxWallClockLagMs: 60_000,
+      clickOnly: rules.clickOnly,
+      ...(payload.inputMode ? { inputMode: payload.inputMode } : {}),
       ...(cleanIntegrity ? { inputIntegrity: cleanIntegrity } : {}),
       strictBotHeuristics: true,
     });

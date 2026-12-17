@@ -8,6 +8,7 @@ import type {
   GhostRun,
   InputIntegrityTelemetry,
   KeyLogEntry,
+  RaceInputMode,
   TrollChaosVariantId,
   TrollChaosVariantSpec,
   TrollPrankKind,
@@ -609,6 +610,8 @@ export function validateTrollKeyLog(params: {
   fakeGoPenaltyMs?: number | undefined;
   allowIncomplete?: boolean | undefined;
   maxWallClockLagMs?: number | undefined;
+  clickOnly?: boolean | undefined;
+  inputMode?: RaceInputMode | undefined;
   inputIntegrity?: InputIntegrityTelemetry | undefined;
   strictBotHeuristics?: boolean | undefined;
 }): {
@@ -763,10 +766,11 @@ export function validateTrollKeyLog(params: {
   }
 
   const equivalent26Ms = (rawTypingMs * 26) / expectedSequenceLength;
+  const effectiveClickOnly = params.clickOnly ?? true;
   const integrityCheck = evaluateInputIntegrity({
     keyLog,
-    clickOnly: true,
-    inputMode: 'pointer',
+    clickOnly: effectiveClickOnly,
+    ...(params.inputMode !== undefined ? { inputMode: params.inputMode } : {}),
     telemetry: params.inputIntegrity,
     strictBotHeuristics: params.strictBotHeuristics,
   });

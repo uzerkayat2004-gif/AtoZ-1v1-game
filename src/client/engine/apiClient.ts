@@ -1,5 +1,6 @@
 import { getUtcDayKey, getUtcMonthKey } from '../../shared/calendar';
 import { computePercentileFaster } from '../../shared/scoring';
+import { getDailyTrollVariant } from '../../shared/troll';
 import type {
   BoardTabId,
   CupFinishMatchRequest,
@@ -379,7 +380,8 @@ export const apiClient = {
     variantId?: Parameters<typeof localStore.startTroll>[1]
   ): ReturnType<typeof localStore.startTroll> {
     const res = await localStore.startTroll(dayKey, variantId);
-    if (!variantId) {
+    const isDailyVariant = !variantId || variantId === getDailyTrollVariant(res.dayKey).id;
+    if (isDailyVariant) {
       registerRemoteRaceStartBestEffort(res.raceId, 'today-troll', res.dayKey);
     }
     return res;
@@ -456,7 +458,14 @@ export const apiClient = {
 
   async finishTwist(body: TwistFinishRequest): Promise<TwistFinishResponse> {
     const res = await localStore.finishTwist(body);
-    if (isRemoteMultiplayerConfigured() && res.accepted && res.timeMs !== null) {
+    if (
+      isRemoteMultiplayerConfigured() &&
+      res.accepted &&
+      !res.unverified &&
+      res.timeMs !== null &&
+      !res.isPractice &&
+      !body.practiceGuideUsed
+    ) {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
       try {
@@ -479,6 +488,24 @@ export const apiClient = {
           },
           claim
         );
+        const boardsRes = await rm.remoteMultiplayer.fetchGlobalBoards(
+          {
+            dayKey,
+            monthKey: dayKey.slice(0, 7),
+            scope: 'world',
+            countryCode: profile.countryCode,
+            userId: profile.userId,
+          },
+          claim
+        );
+        const remoteBoard = boardsRes.boards['today-twist'];
+        if (remoteBoard) {
+          return {
+            ...res,
+            rank: remoteBoard.currentUserRow?.rank ?? res.rank,
+            totalPlayers: remoteBoard.totalPlayers,
+          };
+        }
       } catch {
         // Best-effort global sync
       }
@@ -488,7 +515,13 @@ export const apiClient = {
 
   async finishTroll(body: TrollFinishRequest): Promise<TrollFinishResponse> {
     const res = await localStore.finishTroll(body);
-    if (isRemoteMultiplayerConfigured() && res.accepted && !res.isPractice && res.timeMs !== null) {
+    if (
+      isRemoteMultiplayerConfigured() &&
+      res.accepted &&
+      !res.unverified &&
+      !res.isPractice &&
+      res.timeMs !== null
+    ) {
       const profile = localStore.getLocalProfileSnapshot();
       const dayKey = getUtcDayKey();
       try {
@@ -511,6 +544,24 @@ export const apiClient = {
           },
           claim
         );
+        const boardsRes = await rm.remoteMultiplayer.fetchGlobalBoards(
+          {
+            dayKey,
+            monthKey: dayKey.slice(0, 7),
+            scope: 'world',
+            countryCode: profile.countryCode,
+            userId: profile.userId,
+          },
+          claim
+        );
+        const remoteBoard = boardsRes.boards['today-troll'];
+        if (remoteBoard) {
+          return {
+            ...res,
+            rank: remoteBoard.currentUserRow?.rank ?? res.rank,
+            totalPlayers: remoteBoard.totalPlayers,
+          };
+        }
       } catch {
         // Best-effort global sync
       }

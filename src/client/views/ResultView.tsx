@@ -614,24 +614,31 @@ export function ResultView({
     if (result.kind === 'solo') {
       const { data } = result;
       const isCountdownBlitz = Boolean(data.countdownSprint || data.scoreUnit === 'letters');
-      const soloFailed = isCountdownBlitz ? !data.passed : !data.passed || !data.completed;
+      const beatLost = Boolean(
+        activeBeatChallenge &&
+          (!data.completed || data.timeMs === null || data.timeMs > activeBeatChallenge.timeMs)
+      );
+      const soloFailed =
+        (isCountdownBlitz ? !data.passed : !data.passed || !data.completed) || beatLost;
       const closeSoloLoss =
         !isCountdownBlitz &&
+        !beatLost &&
         soloFailed &&
         data.reachedIndex >= Math.max(1, data.totalLetters - 4) &&
         data.reachedIndex < data.totalLetters;
-      if (data.isNewPb && data.passed) {
+      if (data.isNewPb && data.passed && !beatLost) {
         window.setTimeout(() => setPbShake(false), 750);
       }
       const sting = audioProfile === 'mute' ? null : soloFailed ? 'lose' : data.isNewPb ? 'pb' : 'win';
       void soundEngine.playResultAudioSequence({
         sting,
         voice: {
-          tookRank1: data.tookRank1Today,
-          enteredTop5: data.enteredTop5Today,
-          isNewPb: data.isNewPb,
+          tookRank1: !beatLost && data.tookRank1Today,
+          enteredTop5: !beatLost && data.enteredTop5Today,
+          isNewPb: !beatLost && data.isNewPb,
           closeLoss: closeSoloLoss,
-          soloFailed: soloFailed && !closeSoloLoss,
+          lostToHuman: beatLost,
+          soloFailed: soloFailed && !closeSoloLoss && !beatLost,
           keptStreak: data.streak,
           lossDeckKey: `solo:${result.mode}:${result.dayKey ?? 'daily'}`,
         },
@@ -895,7 +902,7 @@ export function ResultView({
     return () => {
       soundEngine.cancelResultSequence();
     };
-  }, [audioProfile, result]);
+  }, [activeBeatChallenge, audioProfile, result]);
 
   // Smoothly animate Elo bar from before -> after
   useEffect(() => {
@@ -1726,7 +1733,9 @@ export function ResultView({
                     ? `DEAD at ${data.deadAtLetter}`
                     : data.completed && data.timeMs !== null
                       ? formatMs(data.timeMs)
-                      : 'TIME UP'}
+                      : data.completed && data.rawTimeMs !== null && data.rawTimeMs !== undefined
+                        ? formatMs(data.rawTimeMs)
+                        : 'TIME UP'}
               </div>
 
               <div className="text-xs font-semibold text-ink-2">
@@ -1734,10 +1743,23 @@ export function ResultView({
                   ? `Left early at ${data.reachedIndex} / ${data.totalLetters} letters`
                   : data.deadAtLetter
                     ? `Reached ${data.reachedIndex} / ${data.totalLetters} letters before missing ${data.deadAtLetter}`
-                    : data.completed
-                      ? `${data.accuracyPct}% accuracy · ${formatLimitSeconds(data.limitMs)} limit`
-                      : `${data.reachedIndex} / ${data.totalLetters} letters reached`}
+                    : data.overLimit
+                      ? `Over ${formatLimitSeconds(data.limitMs)} limit · ${data.accuracyPct}% accuracy`
+                      : data.completed
+                        ? `${data.accuracyPct}% accuracy · ${formatLimitSeconds(data.limitMs)} limit`
+                        : `${data.reachedIndex} / ${data.totalLetters} letters reached`}
               </div>
+
+              {data.unverified && !result.leftEarly && (
+                <div className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {!data.accepted && data.reason
+                      ? data.reason
+                      : 'Run flagged as unverified for anti-cheat review'}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Boss Duel Outcome */}
@@ -1762,6 +1784,11 @@ export function ResultView({
                 </span>
               </div>
               <p className="mt-1.5 text-xs italic text-ink-2">“{bossLine}”</p>
+              {data.beatBoss && data.isPractice && (
+                <p className="mt-1 text-[11px] font-semibold text-win">
+                  Practice win · Official rank &amp; Boss Badge unlock without Key Guide in Daily Twist.
+                </p>
+              )}
             </div>
 
             {/* Independent Twist Rank & Streak */}
@@ -1907,20 +1934,35 @@ export function ResultView({
                   ? 'LEFT EARLY'
                   : data.completed && data.timeMs !== null
                     ? formatMs(data.timeMs)
-                    : 'TIME UP'}
+                    : data.completed && data.rawTimeMs !== null && data.rawTimeMs !== undefined
+                      ? formatMs(data.rawTimeMs)
+                      : 'TIME UP'}
               </div>
 
               <div className="text-xs font-semibold text-ink-2">
                 {result.leftEarly
                   ? `Left early at ${data.reachedIndex} / ${data.totalLetters} letters`
-                  : data.completed
-                    ? `${data.accuracyPct}% accuracy${
-                        data.penaltyMs > 0
-                          ? ` · includes +${(data.penaltyMs / 1000).toFixed(1)}s Fake GO penalty`
-                          : ''
-                      }`
-                    : `${data.reachedIndex} / ${data.totalLetters} letters reached`}
+                  : data.overLimit
+                    ? `Over ${formatLimitSeconds(data.limitMs)} limit · ${data.accuracyPct}% accuracy`
+                    : data.completed
+                      ? `${data.accuracyPct}% accuracy${
+                          data.penaltyMs > 0
+                            ? ` · includes +${(data.penaltyMs / 1000).toFixed(1)}s Fake GO penalty`
+                            : ''
+                        }`
+                      : `${data.reachedIndex} / ${data.totalLetters} letters reached`}
               </div>
+
+              {data.unverified && !result.leftEarly && (
+                <div className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {!data.accepted && data.reason
+                      ? data.reason
+                      : 'Run flagged as unverified for anti-cheat review'}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div
@@ -1944,6 +1986,11 @@ export function ResultView({
                 </span>
               </div>
               <p className="mt-1.5 text-xs italic text-ink-2">“{data.gremlinLine}”</p>
+              {data.beatGremlin && data.isPractice && (
+                <p className="mt-1 text-[11px] font-semibold text-win">
+                  Practice win · Official rank &amp; badge unlock in today&apos;s main Daily Troll.
+                </p>
+              )}
             </div>
 
             {/* Post-run "You survived" prank recap */}
@@ -2189,32 +2236,51 @@ export function ResultView({
                     ? `DEAD at ${data.deadAtLetter}`
                     : data.completed && data.timeMs !== null
                       ? formatMs(data.timeMs)
-                      : 'TIME UP'}
+                      : data.completed && data.rawTimeMs !== null && data.rawTimeMs !== undefined
+                        ? formatMs(data.rawTimeMs)
+                        : 'TIME UP'}
               </div>
               <div className="text-xs font-semibold text-ink-2">
                 {result.leftEarly
                   ? `Left early at ${data.reachedIndex} / ${data.totalLetters} letters — tap Play again to retry`
-                  : data.isDraftSetup
-                    ? data.passed && data.timeMs !== null
-                      ? `Base time preview (${data.accuracyPct}% acc · 0 quota used yet). Satisfied with this run, or try for faster?`
-                      : `Finish within ${formatLimitSeconds(customSession.limitMs)} to set your base ghost, or go back to Create Challenge.`
-                    : data.isHostSetup
-                      ? data.passed
-                        ? 'Preview run complete — lock this time as your challenge ghost below, or play again to go faster.'
-                        : 'Finish within the time limit to set your challenge ghost.'
-                      : data.isHostReplay
-                        ? data.hostReclaimedCrown
-                          ? `New host best locked at ${data.timeMs !== null ? formatMs(data.timeMs) : '—'}`
-                          : challengeView?.hostBeatenByUsername &&
-                              challengeView.hostBeatenByTimeMs !== null
-                            ? `Leader to beat: ${challengeView.hostBeatenByUsername} (${formatMs(challengeView.hostBeatenByTimeMs)})`
-                            : 'Your best host time stays #1.'
-                        : data.beatHost
-                          ? `${formatMs(data.timeMs ?? 0)} vs ${
-                              hostTime !== null ? formatMs(hostTime) : '—'
-                            }${beatHostFasterLabel ? ` · ${beatHostFasterLabel} faster!` : ''}`
-                          : `Target to beat: ${hostTime !== null ? formatMs(hostTime) : '—'}`}
+                  : data.overLimit
+                    ? `Over ${formatLimitSeconds(customSession.limitMs)} limit · ${data.accuracyPct}% acc`
+                    : data.isDraftSetup
+                      ? data.passed && data.timeMs !== null
+                        ? `Base time preview (${data.accuracyPct}% acc · 0 quota used yet). Satisfied with this run, or try for faster?`
+                        : `Finish within ${formatLimitSeconds(customSession.limitMs)} to set your base ghost, or go back to Create Challenge.`
+                      : data.isHostSetup
+                        ? data.passed
+                          ? 'Preview run complete — lock this time as your challenge ghost below, or play again to go faster.'
+                          : 'Finish within the time limit to set your challenge ghost.'
+                        : data.isHostReplay
+                          ? data.hostReclaimedCrown
+                            ? `New host best locked at ${data.timeMs !== null ? formatMs(data.timeMs) : '—'}`
+                            : challengeView?.hostBeatenByUsername &&
+                                challengeView.hostBeatenByTimeMs !== null
+                              ? `Leader to beat: ${challengeView.hostBeatenByUsername} (${formatMs(challengeView.hostBeatenByTimeMs)})`
+                              : 'Your best host time stays #1.'
+                          : data.beatHost
+                            ? `${formatMs(data.timeMs ?? 0)} vs ${
+                                hostTime !== null ? formatMs(hostTime) : '—'
+                              }${beatHostFasterLabel ? ` · ${beatHostFasterLabel} faster!` : ''}`
+                            : data.passed &&
+                                data.timeMs !== null &&
+                                hostTime !== null &&
+                                data.timeMs === hostTime
+                              ? `Tied ${customSession.hostUsername} (${formatMs(hostTime)}) — 1ms faster steals it!`
+                              : `Target to beat: ${hostTime !== null ? formatMs(hostTime) : '—'}`}
               </div>
+              {data.unverified && !result.leftEarly && (
+                <div className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {!data.accepted && data.reason
+                      ? data.reason
+                      : 'Run flagged as unverified for anti-cheat review'}
+                  </span>
+                </div>
+              )}
             </div>
 
             {data.isDraftSetup && (
